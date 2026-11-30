@@ -34,7 +34,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$EVENT_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # Stable vX.Y.Z or a release candidate vX.Y.Z-rc.N; anything else is rejected.
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
           TAG_REF="refs/tags/$RELEASE_TAG"
           TAG_OBJECT_SHA="$(git rev-parse "$TAG_REF^{tag}")"
           SOURCE_SHA="$(git rev-parse "$TAG_REF^{commit}")"
@@ -70,4 +71,11 @@ jobs:
       - run: npm run oss:check
       - run: npm run package:check
       - name: Publish through npm trusted publishing
-        run: npm publish --access public --provenance
+        # A prerelease (e.g. 0.18.0-rc.1) goes to the "next" dist-tag so `latest` keeps the last stable release.
+        run: |
+          VERSION="$(node -p 'require("./package.json").version')"
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            npm publish --access public --provenance --tag next
+          else
+            npm publish --access public --provenance
+          fi
