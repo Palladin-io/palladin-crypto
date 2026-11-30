@@ -90,6 +90,35 @@ export type {
   SealPairingInput,
 } from './device-pairing'
 
+// --- Passwordless QR sign-in (qr-sign-in v1) ---
+export {
+  QR_SIGN_IN_PROTOCOL_VERSION,
+  QR_SIGN_IN_QR_PREFIX,
+  QR_SIGN_IN_ENVELOPE_SUITE_ID,
+  QrSignInError,
+  generateQrSignInKeyPair,
+  qrSignInRecipientKeyDigest,
+  encodeQrSignInQr,
+  parseQrSignInQr,
+  encodeQrSignInOffer,
+  computeQrSignInSas,
+  sealQrSignInEnvelope,
+  openQrSignInEnvelope,
+  assertQrSignInMemberKey,
+} from './qr-sign-in'
+export type {
+  QrSignInErrorCode,
+  QrSignInKeyPair,
+  QrSignInRequest,
+  QrSignInQr,
+  QrSignInSession,
+  QrSignInEnvelope,
+  QrSignInApprovedClaim,
+  QrSignInMaterial,
+  QrSignInAccountMemberKey,
+  SealQrSignInInput,
+} from './qr-sign-in'
+
 // --- Browser device wrapper for the Account Secret (web panel and extension) ---
 export {
   DeviceWrapperError,

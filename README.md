@@ -322,6 +322,23 @@ after the user confirms the SAS; in `recipient-shows-qr` the scanned key digest
 must match the relayed key) and `openPairingEnvelope` (recipient). Errors throw
 `PairingError`.
 
+**QR sign-in.** Passwordless browser sign-in approved on a signed-in phone
+(palladin-protocol `contracts/qr-sign-in/v1`). Browser:
+`generateQrSignInKeyPair`, then `encodeQrSignInQr({ signInId, challenge,
+keyPair })` with the values from `POST api/auth/qr-sign-ins`
+(`palladin-qr-sign-in:v1:` prefix). Phone: `parseQrSignInQr`, then
+`sealQrSignInEnvelope({ accountId, scanned, served, sasConfirmed: true },
+material)` after the SAS and biometric approval; the served challenge and key
+must match the scanned QR code. Both sides show `computeQrSignInSas`.
+`openQrSignInEnvelope(request, boundAccountId, approved)` uses only the
+browser's own request and the bound `accountId`, and returns the member private
+key, `memberKeyVersion`, `memberKeySuiteId` and the Secret Key.
+`assertQrSignInMemberKey(material, account)` must pass against the
+authenticated account response before the material is used; on a mismatch it
+wipes the material and the caller discards the session. Labels are separate
+from device pairing, so neither protocol accepts the other's QR codes or
+envelopes. Errors throw `QrSignInError`.
+
 **Browser device wrapper.** `storeAccountSecretOnDevice`,
 `loadAccountSecretFromDevice` and `deleteAccountSecretFromDevice` keep the
 Account Secret in IndexedDB `palladin-device`/`account-secrets` as AES-256-GCM

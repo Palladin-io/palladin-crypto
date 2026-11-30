@@ -146,10 +146,15 @@ export function encodePairingOffer(session: PairingSession): Uint8Array {
   return concatBytes(OFFER_MAGIC, VERSION, accountId, transferId, challenge, recipientDigest)
 }
 
+/** SAS function shared with QR sign-in: first 50 bits of SHA-256(offerBytes), lowercase Crockford base32, 5-5. */
+export function shortAuthenticationString(offerBytes: Uint8Array): string {
+  const symbols = encodeCrockfordBits(sha256Digest(offerBytes), 50).toLowerCase()
+  return `${symbols.slice(0, 5)}-${symbols.slice(5)}`
+}
+
 /** Short authentication string both devices display, e.g. `942en-qbszg`. */
 export function computePairingSas(session: PairingSession): string {
-  const symbols = encodeCrockfordBits(sha256Digest(encodePairingOffer(session)), 50).toLowerCase()
-  return `${symbols.slice(0, 5)}-${symbols.slice(5)}`
+  return shortAuthenticationString(encodePairingOffer(session))
 }
 
 export type SealPairingInput = PairingSession & {
