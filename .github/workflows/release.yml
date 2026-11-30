@@ -70,4 +70,11 @@ jobs:
       - run: npm run oss:check
       - run: npm run package:check
       - name: Publish through npm trusted publishing
-        run: npm publish --access public --provenance
+        # A prerelease (e.g. 0.18.0-rc.1) goes to the "next" dist-tag so `latest` keeps the last stable release.
+        run: |
+          VERSION="$(node -p 'require("./package.json").version')"
+          if [[ "$VERSION" == *-* ]]; then
+            npm publish --access public --provenance --tag next
+          else
+            npm publish --access public --provenance
+          fi
