@@ -133,7 +133,8 @@ export async function deriveIdentityV2(
   if (password.length > IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES) throw new RangeError('password-too-long')
   const provider = getCryptoProvider()
   await provider.ready()
-  const passwordBytes = encodeUtf8(password)
+  // The contract hashes the exact user input: no normalization or NUL rejection.
+  const passwordBytes = new TextEncoder().encode(password)
   let prehash: Uint8Array | undefined
   let accountRoot: Uint8Array | undefined
   try {

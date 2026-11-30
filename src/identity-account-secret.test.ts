@@ -59,6 +59,19 @@ describe('Identity Account Secret KDF v2', () => {
     expect(legacy.authCredential).not.toEqual(outputs.authCredential)
   })
 
+  it('hashes the exact UTF-8 password bytes without normalization', async () => {
+    const decomposed = 'cafe\u0301\0'
+    const outputs = await deriveIdentityV2(decomposed, secret, input.accountId, salt)
+    const root = await getCryptoProvider().deriveKey(
+      accountSecretPasswordPrehash(new TextEncoder().encode(decomposed), secret),
+      salt,
+      { memorySize: 32_768, iterations: 2, parallelism: 1, hashLength: 32 },
+    )
+    expect(outputs).toEqual(deriveAccountSecretOutputsFromRoot(root, input.accountId, salt))
+    const composed = await deriveIdentityV2('caf\u00e9\0', secret, input.accountId, salt)
+    expect(composed.authCredential).not.toEqual(outputs.authCredential)
+  })
+
   it('requires the Account Secret and a bounded password before any KDF', async () => {
     await expect(deriveIdentityV2(input.password, new Uint8Array(16), input.accountId, salt)).rejects.toThrow('account-secret-required')
     await expect(deriveIdentityV2('🔐'.repeat(257), secret, input.accountId, salt)).rejects.toThrow('password-too-long')
