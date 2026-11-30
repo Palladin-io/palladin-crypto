@@ -69,3 +69,63 @@ condition = "AND"
 regexTarget = "line"
 paths = ['''^src/fixtures/account-recovery-challenge-v1/vectors\.json$''']
 regexes = ['''"secret": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"''']
+
+[[allowlists]]
+description = "Exact synthetic Account Secret (bytes 0x01..0x20) in identity-kdf v2/v3 and qr-sign-in v1 protocol vectors"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^src/fixtures/identity\-kdf\-v2/derivation\-vectors\.json$''',
+  '''^src/fixtures/identity\-kdf\-v3/vectors\.json$''',
+  '''^src/fixtures/qr\-sign\-in\-v1/vectors\.json$''',
+]
+regexes = [
+  '''^AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA$''',
+]
+
+[[allowlists]]
+description = "Exact synthetic identity-kdf v2 derivation outputs from the palladin-protocol vector"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^src/fixtures/identity\-kdf\-v2/derivation\-vectors\.json$''',
+]
+regexes = [
+  '''^\-H5RzHzdhlwaNS\-KDaUgeHWhH\-DODMBcZYeN2pUqc2k$''',
+  '''^GfluE1P0DH4qBYvrGx8brXYLcWd\-vkER1h3Pwbn5LgI$''',
+  '''^mgd1_1YGawbQ1UhggrVt2ME0M1CysLSXHTF3ytdUyXU$''',
+]
+
+[[allowlists]]
+description = "Exact synthetic key-wrapper v1 KEM shared secrets and wrapped keys from the palladin-protocol vectors"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^src/fixtures/key\-wrapper\-v1/vectors\.json$''',
+]
+regexes = [
+  '''^0f961dceeda3cb02a3a40ede7a9f1300096df4a6749d47dabc91aa919c399a87$''',
+  '''^1240c94ecf3348eb9a561d2b292cf6ca3f1de3f8cd2cb301e8d336a4d6f0e6f0$''',
+  '''^1a9c6f3b39ac9082f442d130afd75286fe00e852dc7d1bc354a9f0359420c246$''',
+  '''^1c28963c0183702bf6a9b79ffd9fa5057ca08b54001f277600de9886d6af7b2d$''',
+  '''^211fb6976046f01409d8c59f042d3ef9884e408c16180de05191228f73b934c8$''',
+  '''^449c7e14c279b93082b3abd338f820a033e1112fc96f4cfd0c79d8100a03bb42$''',
+  '''^46b7427fabd4754302ecf5999b06d0e54dd7e33979eb8eb48673837dfc2b42a8$''',
+  '''^5670d548d979b52707b210f204b8b6dc77204610eaf1b1ce382cb5a1bd6f967e$''',
+  '''^6c6fc0e9addf9ec8f81cae7bf96ba14045c25438b8093d314c5fe037bc5a1713$''',
+  '''^72392b807773020941c9daca10ac7c80b966ff2f48fb5c26db5a230c88ffa80d$''',
+  '''^7f24a53e2273fa8d4e951e3b136893d9b9f5966dd1c968ce4fa126de09af4816$''',
+  '''^86077e64a283ec0d6a82765789ce84bbf46ba89cfa32dc9156970d5f63fe34fb$''',
+  '''^88f47544f0b8b51b3202326716f2383d4e633289005783751797da802e0b26dc$''',
+  '''^8d5d4f72a6a373d3f6576e5167299ff8a3778e28b5f41309270603d053712a72$''',
+  '''^d0dc72f29dfdefcbdd541dc0e00c63a11b594046dd69a6d5c64722cff9d823b5$''',
+  '''^d2df0522128f09dd8e2c92b1e905c793d8f57a54c3da25861f10bf4ca613e384$''',
+  '''^d3f9ae14cb0017810e093f1bbb8b20d922caedc90b83b23cd49f3a294f4652f3$''',
+  '''^e2927fb996fd7cb9e4549dfb8ac8d7d126cb86476e5910cfe8ce3168b41327f0$''',
+  '''^e42f9d30b5fa29fd6ee4d1517596ecc7108600179ce0f2a7c1efc66c7c24551f$''',
+  '''^eed0c7fc8c6b728ad250d9e042f3af5a1bc6fa56eaed33e55a7015f04d064600$''',
+  '''^fe21cbdd39aafc3f20e15840530d7e378ed509d05876b6bcb66ae144690b198f$''',
+]
