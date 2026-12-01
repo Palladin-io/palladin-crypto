@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parsePairingQr } from './device-pairing'
 import { fromBase64Url, toBase64Url } from './encoding'
 import vectors from './fixtures/qr-sign-in-v1/vectors.json'
@@ -134,17 +134,37 @@ describe('QR sign-in v1 vectors', () => {
 
   it.each(vectors.browserSessionNegative)('rejects approved claims $name and wipes the key', async ({ claimsAtSeconds, error }) => {
     const keyPair = { ...request.keyPair, privateKey: request.keyPair.privateKey.slice() }
-    const browser = createQrSignInBrowserSession({ ...request, keyPair }, 0)
+    const createdAt = Date.now()
+    const browser = createQrSignInBrowserSession({ ...request, keyPair }, createdAt)
     const errors = []
-    for (const seconds of claimsAtSeconds) errors.push(await errorCode(() => browser.open(vector.accountId, approved, seconds * 1000)))
+    for (const seconds of claimsAtSeconds) errors.push(await errorCode(() => browser.open(vector.accountId, approved, createdAt + seconds * 1000)))
     expect(errors.at(-1)).toBe(error)
     expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
   })
 
   it('opens one approved claim at the end of the session lifetime', async () => {
     const keyPair = { ...request.keyPair, privateKey: request.keyPair.privateKey.slice() }
-    const browser = createQrSignInBrowserSession({ ...request, keyPair }, 0)
-    expect(await browser.open(vector.accountId, approved, QR_SIGN_IN_SESSION_LIFETIME_SECONDS * 1000)).toEqual(material())
+    const createdAt = Date.now()
+    const browser = createQrSignInBrowserSession({ ...request, keyPair }, createdAt)
+    expect(await browser.open(vector.accountId, approved, createdAt + QR_SIGN_IN_SESSION_LIFETIME_SECONDS * 1000)).toEqual(material())
+  })
+
+  it('wipes the one-time key when the lifetime ends without an approved claim', async () => {
+    vi.useFakeTimers()
+    const keyPair = { ...request.keyPair, privateKey: request.keyPair.privateKey.slice() }
+    const browser = createQrSignInBrowserSession({ ...request, keyPair })
+    vi.advanceTimersByTime(QR_SIGN_IN_SESSION_LIFETIME_SECONDS * 1000)
+    expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
+    expect(await errorCode(() => browser.open(vector.accountId, approved))).toBe('sign-in-expired')
+    vi.useRealTimers()
+  })
+
+  it('wipes the one-time key when the session is disposed', async () => {
+    const keyPair = { ...request.keyPair, privateKey: request.keyPair.privateKey.slice() }
+    const browser = createQrSignInBrowserSession({ ...request, keyPair })
+    browser.dispose()
+    expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
+    expect(await errorCode(() => browser.open(vector.accountId, approved))).toBe('sign-in-consumed')
   })
 
   it.each(vectors.memberKeyNegative)('rejects and wipes on $name', ({ account: other, error }) => {

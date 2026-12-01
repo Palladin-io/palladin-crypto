@@ -404,19 +404,23 @@ export function assertQrSignInMemberKey(material: QrSignInMaterial, account: QrS
 export interface QrSignInBrowserSession {
   /** Opens the one approved claim of this session; `atMs` defaults to the current time. */
   open(boundAccountId: string, approved: QrSignInApprovedClaim, atMs?: number): Promise<QrSignInMaterial>
+  /** Ends the session without a claim, for example on rejection or cancel, and wipes the one-time key. */
+  dispose(): void
 }
 
 /**
  * Browser over the whole session: opens at most one approved claim within
  * `QR_SIGN_IN_SESSION_LIFETIME_SECONDS` of `createdAtMs` and wipes the
- * one-time key after the first claim, whether it succeeds, expires or fails.
+ * one-time key after the first claim, whether it succeeds, expires or fails,
+ * and at the end of the lifetime even when no claim arrives.
  */
 export function createQrSignInBrowserSession(request: QrSignInRequest, createdAtMs: number = Date.now()): QrSignInBrowserSession {
-  const claim = singleUseSession<QrSignInMaterial>(request.keyPair.privateKey, createdAtMs, QR_SIGN_IN_SESSION_LIFETIME_SECONDS, {
+  const gate = singleUseSession<QrSignInMaterial>(request.keyPair.privateKey, createdAtMs, QR_SIGN_IN_SESSION_LIFETIME_SECONDS, {
     expired: () => new QrSignInError('sign-in-expired'),
     consumed: () => new QrSignInError('sign-in-consumed'),
   })
   return {
-    open: (boundAccountId, approved, atMs = Date.now()) => claim(atMs, () => openQrSignInEnvelope(request, boundAccountId, approved)),
+    open: (boundAccountId, approved, atMs = Date.now()) => gate.claim(atMs, () => openQrSignInEnvelope(request, boundAccountId, approved)),
+    dispose: gate.dispose,
   }
 }

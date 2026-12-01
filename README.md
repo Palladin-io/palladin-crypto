@@ -329,7 +329,8 @@ after the user confirms the SAS; in `recipient-shows-qr` the scanned key digest
 must match the relayed key) and `openPairingEnvelope` (recipient; the envelope
 has exactly `kemCiphertext` and `ciphertext`). `createPairingRecipientSession`
 opens at most one envelope within 300 seconds (`expired-session`,
-`consumed-session`) and wipes the pairing key after the first claim. Errors
+`consumed-session`) and wipes the pairing key after the first claim, at the end
+of the lifetime or on `dispose()`. Errors
 throw `PairingError`. `openAccountRecoveryChallengeV2` failures carry
 `malformed-envelope` or `aead-failure` as `AccountRecoveryChallengeError.code`.
 
@@ -351,7 +352,8 @@ claim, uses only the browser's own request and the bound `accountId`, and
 returns the member private key, `memberKeyVersion`, `memberKeySuiteId` and the
 Secret Key. `createQrSignInBrowserSession` opens at most one approved claim
 within 300 seconds (`sign-in-expired`, `sign-in-consumed`) and wipes the
-one-time key after the first claim.
+one-time key after the first claim, at the end of the lifetime or on
+`dispose()`.
 `assertQrSignInMemberKey(material, account)` must pass against the
 authenticated account response before the material is used; on a mismatch it
 wipes the material and the caller discards the session. Labels are separate

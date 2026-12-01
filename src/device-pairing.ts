@@ -236,21 +236,27 @@ export async function openPairingEnvelope(
 export interface PairingRecipientSession {
   /** Opens the one claim of this session; `atMs` defaults to the current time. */
   open(envelope: PairingEnvelope, atMs?: number): Promise<Uint8Array>
+  /** Ends the session without a claim, for example when the user cancels, and wipes the pairing key. */
+  dispose(): void
 }
 
 /**
  * Recipient side over the whole session: opens at most one envelope within
  * `DEVICE_PAIRING_SESSION_LIFETIME_SECONDS` of `createdAtMs` and wipes the
- * pairing key after the first claim, whether it succeeds, expires or fails.
+ * pairing key after the first claim, whether it succeeds, expires or fails,
+ * and at the end of the lifetime even when no claim arrives.
  */
 export function createPairingRecipientSession(
   session: Omit<PairingSession, 'recipientPublicKey'>,
   keyPair: PairingKeyPair,
   createdAtMs: number = Date.now(),
 ): PairingRecipientSession {
-  const claim = singleUseSession<Uint8Array>(keyPair.privateKey, createdAtMs, DEVICE_PAIRING_SESSION_LIFETIME_SECONDS, {
+  const gate = singleUseSession<Uint8Array>(keyPair.privateKey, createdAtMs, DEVICE_PAIRING_SESSION_LIFETIME_SECONDS, {
     expired: () => new PairingError('expired-session'),
     consumed: () => new PairingError('consumed-session'),
   })
-  return { open: (envelope, atMs = Date.now()) => claim(atMs, () => openPairingEnvelope(session, keyPair, envelope)) }
+  return {
+    open: (envelope, atMs = Date.now()) => gate.claim(atMs, () => openPairingEnvelope(session, keyPair, envelope)),
+    dispose: gate.dispose,
+  }
 }

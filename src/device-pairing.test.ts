@@ -1,5 +1,5 @@
 import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   computePairingSas,
   createPairingRecipientSession,
@@ -78,30 +78,53 @@ describe('device pairing v2 vectors', () => {
 })
 
 describe('device pairing v2 negative vectors', () => {
+  afterEach(() => vi.useRealTimers())
+
   it.each(vector.envelopeNegative)('rejects envelope $name', async ({ envelope, error }) => {
     expect(await pairingErrorCode(() => openPairingEnvelope(session, recipientKeyPair, envelope as never))).toBe(error)
   })
 
   it('opens one claim at the end of the session lifetime', async () => {
-    const recipient = createPairingRecipientSession(session, { ...recipientKeyPair, privateKey: recipientKeyPair.privateKey.slice() }, 0)
-    expect(await recipient.open(vector.envelope, DEVICE_PAIRING_SESSION_LIFETIME_SECONDS * 1000)).toEqual(accountSecret)
+    const createdAt = Date.now()
+    const recipient = createPairingRecipientSession(session, { ...recipientKeyPair, privateKey: recipientKeyPair.privateKey.slice() }, createdAt)
+    expect(await recipient.open(vector.envelope, createdAt + DEVICE_PAIRING_SESSION_LIFETIME_SECONDS * 1000)).toEqual(accountSecret)
   })
 
   it.each(vector.sessionNegative)('rejects claims $name', async ({ claimsAtSeconds, error }) => {
     const keyPair = { ...recipientKeyPair, privateKey: recipientKeyPair.privateKey.slice() }
-    const recipient = createPairingRecipientSession(session, keyPair, 0)
+    const createdAt = Date.now()
+    const recipient = createPairingRecipientSession(session, keyPair, createdAt)
     const errors = []
-    for (const seconds of claimsAtSeconds) errors.push(await pairingErrorCode(() => recipient.open(vector.envelope, seconds * 1000)))
+    for (const seconds of claimsAtSeconds) errors.push(await pairingErrorCode(() => recipient.open(vector.envelope, createdAt + seconds * 1000)))
     expect(errors.at(-1)).toBe(error)
     expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
   })
 
   it('wipes the pairing key after a failed claim and refuses another', async () => {
     const keyPair = { ...recipientKeyPair, privateKey: recipientKeyPair.privateKey.slice() }
-    const recipient = createPairingRecipientSession(session, keyPair, 0)
-    expect(await pairingErrorCode(() => recipient.open(vector.envelopeNegative[0].envelope as never, 1000))).toBe('aead-failure')
+    const recipient = createPairingRecipientSession(session, keyPair)
+    expect(await pairingErrorCode(() => recipient.open(vector.envelopeNegative[0].envelope as never))).toBe('aead-failure')
     expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
-    expect(await pairingErrorCode(() => recipient.open(vector.envelope, 2000))).toBe('consumed-session')
+    expect(await pairingErrorCode(() => recipient.open(vector.envelope))).toBe('consumed-session')
+  })
+
+  it('wipes the pairing key when the lifetime ends without a claim', async () => {
+    vi.useFakeTimers()
+    const keyPair = { ...recipientKeyPair, privateKey: recipientKeyPair.privateKey.slice() }
+    const recipient = createPairingRecipientSession(session, keyPair)
+    vi.advanceTimersByTime(DEVICE_PAIRING_SESSION_LIFETIME_SECONDS * 1000 - 1)
+    expect(keyPair.privateKey.some((byte) => byte !== 0)).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
+    expect(await pairingErrorCode(() => recipient.open(vector.envelope))).toBe('expired-session')
+  })
+
+  it('wipes the pairing key when the session is disposed', async () => {
+    const keyPair = { ...recipientKeyPair, privateKey: recipientKeyPair.privateKey.slice() }
+    const recipient = createPairingRecipientSession(session, keyPair)
+    recipient.dispose()
+    expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
+    expect(await pairingErrorCode(() => recipient.open(vector.envelope))).toBe('consumed-session')
   })
 })
 
