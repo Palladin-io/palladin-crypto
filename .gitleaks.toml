@@ -129,3 +129,11 @@ regexes = [
   '''^eed0c7fc8c6b728ad250d9e042f3af5a1bc6fa56eaed33e55a7015f04d064600$''',
   '''^fe21cbdd39aafc3f20e15840530d7e378ed509d05876b6bcb66ae144690b198f$''',
 ]
+
+[[allowlists]]
+description = "Exact synthetic key-wrapper v1 sealed package prefix of the kem-ciphertext-byte-flipped negative vector (palladin-protocol 942f3bb)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^src/fixtures/key\-wrapper\-v1/vectors\.json$''']
+regexes = ['''^6kDgR1EwGol2KCYUq4qO_D9crbem8Vw3lU0I9Y8SNyBLh5UVdnTyLiokHO9ZUPqIfrCnUa12wuXunU\-898b0KzAtqn2YRlkryGEU_VQkaAX4dliF0Qplo_qO4kKGq4_Y$''']
