@@ -71,6 +71,7 @@ export type { SecretKeyErrorCode } from './identity-account-secret'
 // --- Secret Key transfer between devices (device pairing v2) ---
 export {
   DEVICE_PAIRING_PROTOCOL_VERSION,
+  DEVICE_PAIRING_SESSION_LIFETIME_SECONDS,
   PairingError,
   generatePairingKeyPair,
   encodePairingQr,
@@ -80,6 +81,7 @@ export {
   computePairingSas,
   sealAccountSecretForPairing,
   openPairingEnvelope,
+  createPairingRecipientSession,
 } from './device-pairing'
 export type {
   PairingErrorCode,
@@ -87,6 +89,7 @@ export type {
   PairingQr,
   PairingSession,
   PairingEnvelope,
+  PairingRecipientSession,
   SealPairingInput,
 } from './device-pairing'
 
@@ -95,6 +98,7 @@ export {
   QR_SIGN_IN_PROTOCOL_VERSION,
   QR_SIGN_IN_QR_PREFIX,
   QR_SIGN_IN_ENVELOPE_SUITE_ID,
+  QR_SIGN_IN_SESSION_LIFETIME_SECONDS,
   QrSignInError,
   generateQrSignInKeyPair,
   qrSignInRecipientKeyDigest,
@@ -103,7 +107,9 @@ export {
   encodeQrSignInOffer,
   computeQrSignInSas,
   sealQrSignInEnvelope,
+  parseQrSignInApprovedClaim,
   openQrSignInEnvelope,
+  createQrSignInBrowserSession,
   assertQrSignInMemberKey,
 } from './qr-sign-in'
 export type {
@@ -116,6 +122,7 @@ export type {
   QrSignInApprovedClaim,
   QrSignInMaterial,
   QrSignInAccountMemberKey,
+  QrSignInBrowserSession,
   SealQrSignInInput,
 } from './qr-sign-in'
 

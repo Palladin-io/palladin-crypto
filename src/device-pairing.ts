@@ -14,11 +14,13 @@ import {
 import { equalBytes } from './key-wrapper/suites/x25519-sealed-box-v1'
 import { deriveHkdfSha256, sha256Digest } from './portable-sha256'
 import { getCryptoProvider } from './provider/active-provider'
+import { singleUseSession } from './single-use-session'
 import { wipe } from './sodium'
 import { concatBytes, decodeUuid, encodeU16, encodeUtf8 } from './vault-v2-bytes'
 
 /** Device pairing protocol 2 of palladin-protocol `identity-kdf/v3` (Secret Key transfer). */
 export const DEVICE_PAIRING_PROTOCOL_VERSION = 2
+export const DEVICE_PAIRING_SESSION_LIFETIME_SECONDS = 300
 
 export type PairingErrorCode =
   | 'malformed-qr'
@@ -26,6 +28,8 @@ export type PairingErrorCode =
   | 'sas-not-confirmed'
   | 'recipient-key-digest-mismatch'
   | 'aead-failure'
+  | 'expired-session'
+  | 'consumed-session'
 
 /** Carries only a contract error code; never key material. */
 export class PairingError extends Error {
@@ -75,6 +79,7 @@ const TRANSFER_ID_BYTES = 16
 const CHALLENGE_BYTES = 32
 const DIGEST_BYTES = 32
 const CIPHERTEXT_BYTES = ACCOUNT_SECRET_BYTES + 16
+const ENVELOPE_FIELDS = 'ciphertext,kemCiphertext'
 
 function exact(value: unknown, length: number, code: PairingErrorCode): Uint8Array {
   try {
@@ -205,9 +210,12 @@ export async function openPairingEnvelope(
   keyPair: PairingKeyPair,
   envelope: PairingEnvelope,
 ): Promise<Uint8Array> {
+  if (typeof envelope !== 'object' || envelope === null || Object.keys(envelope).sort().join() !== ENVELOPE_FIELDS) {
+    throw new PairingError('malformed-envelope')
+  }
   if (keyPair.privateKey.length !== XWING_SEED_BYTES) throw new PairingError('aead-failure')
-  const kemCiphertext = exact(envelope?.kemCiphertext, XWING_CIPHERTEXT_BYTES, 'malformed-envelope')
-  const ciphertext = exact(envelope?.ciphertext, CIPHERTEXT_BYTES, 'malformed-envelope')
+  const kemCiphertext = exact(envelope.kemCiphertext, XWING_CIPHERTEXT_BYTES, 'malformed-envelope')
+  const ciphertext = exact(envelope.ciphertext, CIPHERTEXT_BYTES, 'malformed-envelope')
   await getCryptoProvider().ready()
   const recipientPublicKey = xwingPublicKey(keyPair.privateKey)
   const transcript = transcriptHash({ ...session, recipientPublicKey }, kemCiphertext)
@@ -223,4 +231,26 @@ export async function openPairingEnvelope(
     if (sharedSecret) wipe(sharedSecret)
     if (kek) wipe(kek)
   }
+}
+
+export interface PairingRecipientSession {
+  /** Opens the one claim of this session; `atMs` defaults to the current time. */
+  open(envelope: PairingEnvelope, atMs?: number): Promise<Uint8Array>
+}
+
+/**
+ * Recipient side over the whole session: opens at most one envelope within
+ * `DEVICE_PAIRING_SESSION_LIFETIME_SECONDS` of `createdAtMs` and wipes the
+ * pairing key after the first claim, whether it succeeds, expires or fails.
+ */
+export function createPairingRecipientSession(
+  session: Omit<PairingSession, 'recipientPublicKey'>,
+  keyPair: PairingKeyPair,
+  createdAtMs: number = Date.now(),
+): PairingRecipientSession {
+  const claim = singleUseSession<Uint8Array>(keyPair.privateKey, createdAtMs, DEVICE_PAIRING_SESSION_LIFETIME_SECONDS, {
+    expired: () => new PairingError('expired-session'),
+    consumed: () => new PairingError('consumed-session'),
+  })
+  return { open: (envelope, atMs = Date.now()) => claim(atMs, () => openPairingEnvelope(session, keyPair, envelope)) }
 }

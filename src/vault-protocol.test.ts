@@ -53,7 +53,6 @@ async function createEncryptedVaultProjection(
     resourceRevision: String(vaultKeyVersion), wrappedKeyVersion: vaultKeyVersion,
     memberKeyGeneration, recipientKeyKind: 5, recipientKeyVersion: 1,
     recipientFingerprint: toBase64Url(computeRecipientFingerprint(suite, 5, memberKey.publicKey)),
-    parentDescriptorHash: null,
   }, encodedSealedKeyPackage: '' } }
   const descriptor0 = memberContract.wrappedVaultKey.descriptor
   // Existing read-only envelopes are produced directly by the frozen suite; sealKey refuses it.

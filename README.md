@@ -147,7 +147,7 @@ document/generation, authorization or expired inherited limits. Persistent
 markers, copied tokens and possession of an MK cannot authorize a new session.
 
 The candidate contract and generated synthetic vectors are owned by
-[palladin-protocol](https://github.com/Palladin-io/palladin-protocol/tree/2eae10ac35d57b0bcdaea5b3b5e207ad16120221/contracts/shared-unlock).
+[palladin-protocol](https://github.com/Palladin-io/palladin-protocol/tree/942f3bb9c416f6df8db94fd1c72c81c3602bd93b/contracts/shared-unlock).
 The fixture copy in `src/fixtures/shared-unlock-v1/` is test-only and excluded
 from the package. The contract remains candidate pending the complete Identity
 bootstrap/lifecycle contract, browser integration and release verification;
@@ -212,7 +212,7 @@ Pinned synthetic fixture SHA-256 digests (excluded from the npm package):
 
 - `fixtures.json`: `a601282fec02f545ccf03dc5d3ddbe078ed7589965a7b0ae40af95854780c332`
 - `identity-proof-fixtures.json`: `0ffa563b9f72db2ca68b9197c4fb7dbfc907294dec6b61861ab57e41c83e426f`
-- `key-context-fixtures.json`: `9ce4c1b5626b899f21518c16657afb690e12fc6ddd1d213cacaf35cfad491020`
+- `key-context-fixtures.json`: `9edb3ee852dd1f9d3dd5dfffae46376a7be3d6b729864c4f11552a29023dd12d`
 
 ### Optional card CVV (0.9.0 candidate)
 
@@ -283,9 +283,12 @@ openable. Breaking signatures:
   `recipientKeyKind: "memberEncryption"`, …). Unknown names fail closed with
   `unsupported-purpose` or `malformed-descriptor`.
 
-Byte contracts: palladin-protocol `contracts/key-wrapper/v1` and
-`contracts/identity-kdf/v2` + `v3`. Copies of the registry and vectors live in
-`src/fixtures/` (test-only, excluded from the package).
+Byte contracts: palladin-protocol `contracts/key-wrapper/v1`,
+`contracts/identity-kdf/v2` + `v3` and `contracts/qr-sign-in/v1`. Copies of the
+registry and vectors live in `src/fixtures/` (test-only, excluded from the
+package). The `key-wrapper-v1`, `identity-kdf-v3`, `qr-sign-in-v1` and
+`shared-unlock-v1` copies are byte-identical to palladin-protocol commit
+`942f3bb9c416f6df8db94fd1c72c81c3602bd93b`.
 
 **Key wrapper.** `sealKey(descriptor, key, recipient)` returns the base64url
 package; `openKey(descriptor, package, recipient)` returns the 32-byte key.
@@ -297,7 +300,9 @@ manifest). Senders pick `descriptor.wrapperSuiteId` with
 active fails with `key-migration-pending`. A publication suite that differs from
 `descriptor.wrapperSuiteId` fails as `recipient-mismatch`. Only
 the `active` suite seals; `read-only` suites only open; unknown or retired
-suites, purposes and descriptor fields fail closed. Failures throw
+suites, purposes and descriptor fields fail closed. An absent optional field
+or unselected scope identifier is omitted; an explicit `null` is a present
+field and fails with `malformed-descriptor`. Failures throw
 `KeyWrapperError` with a registry `code`. `KEY_WRAPPER_PURPOSE` and
 `RECIPIENT_KEY_KIND` keys are the neutral backend JSON enum names (for example
 `memberVaultKey`, `memberEncryption`) mapped to their numeric context values. `generateRecipientKeyPair` creates an
@@ -311,7 +316,9 @@ lengths are checked before the KEM.
 
 **Secret Key.** `deriveIdentityV2(password, accountSecret, accountId, salt)`
 implements `identity-argon2id-account-secret-v2`; `identityKdfProfileVersion`
-accepts only the password-only v1 profile (for migration) and the v2 profile.
+accepts only the v2 profile; a security version 1 (password-only) account fails
+with `upgrade-required` before any KDF, because identity-kdf v3 withdrew the
+in-place migration.
 `formatSecretKey` / `parseSecretKey` handle the account-bound PSK2 text and
 `encodeEmergencyKitQr` / `parseEmergencyKitQr` the kit QR. Errors throw
 `SecretKeyError`.
@@ -319,8 +326,12 @@ accepts only the password-only v1 profile (for migration) and the v2 profile.
 **Device pairing.** `generatePairingKeyPair`, `encodePairingQr` /
 `parsePairingQr`, `computePairingSas`, `sealAccountSecretForPairing` (sender,
 after the user confirms the SAS; in `recipient-shows-qr` the scanned key digest
-must match the relayed key) and `openPairingEnvelope` (recipient). Errors throw
-`PairingError`.
+must match the relayed key) and `openPairingEnvelope` (recipient; the envelope
+has exactly `kemCiphertext` and `ciphertext`). `createPairingRecipientSession`
+opens at most one envelope within 300 seconds (`expired-session`,
+`consumed-session`) and wipes the pairing key after the first claim. Errors
+throw `PairingError`. `openAccountRecoveryChallengeV2` failures carry
+`malformed-envelope` or `aead-failure` as `AccountRecoveryChallengeError.code`.
 
 **QR sign-in.** Passwordless browser sign-in approved on a signed-in phone
 (palladin-protocol `contracts/qr-sign-in/v1`). Browser:
@@ -330,9 +341,17 @@ keyPair })` with the values from `POST api/auth/qr-sign-ins`
 `sealQrSignInEnvelope({ accountId, scanned, served, sasConfirmed: true },
 material)` after the SAS and biometric approval; the served challenge and key
 must match the scanned QR code. Both sides show `computeQrSignInSas`.
-`openQrSignInEnvelope(request, boundAccountId, approved)` uses only the
-browser's own request and the bound `accountId`, and returns the member private
-key, `memberKeyVersion`, `memberKeySuiteId` and the Secret Key.
+`parseQrSignInApprovedClaim(response, sessionFields)` splits the
+`200 approved` response of `POST api/browser/auth/qr-sign-ins/{signInId}/claim`
+into the claim (exactly `state: "approved"`, `accountId`, `kemCiphertext`,
+`ciphertext`) and the named session fields; anything else fails with
+`malformed-envelope` before decapsulation.
+`openQrSignInEnvelope(request, boundAccountId, approved)` requires that exact
+claim, uses only the browser's own request and the bound `accountId`, and
+returns the member private key, `memberKeyVersion`, `memberKeySuiteId` and the
+Secret Key. `createQrSignInBrowserSession` opens at most one approved claim
+within 300 seconds (`sign-in-expired`, `sign-in-consumed`) and wipes the
+one-time key after the first claim.
 `assertQrSignInMemberKey(material, account)` must pass against the
 authenticated account response before the material is used; on a mismatch it
 wipes the material and the caller discards the session. Labels are separate

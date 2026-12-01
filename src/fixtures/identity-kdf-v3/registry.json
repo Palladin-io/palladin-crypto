@@ -4,10 +4,10 @@
   "addendumVersion": 3,
   "securityVersion": 2,
   "status": "accepted-implementation-pending",
-  "summary": "Addendum to v2. The Account Secret derivation of identity-argon2id-account-secret-v2 is unchanged and keeps the v2 vectors. v3 replaces the X25519 device pairing with X-Wing, adds the browser device wrapper, the Secret Key display and Emergency Kit encodings, the X-Wing account recovery challenge and the in-place migration from the production password-only profile.",
+  "summary": "Addendum to v2. The Account Secret derivation of identity-argon2id-account-secret-v2 is unchanged and keeps the v2 vectors. v3 replaces the X25519 device pairing with X-Wing, adds the browser device wrapper, the Secret Key display and Emergency Kit encodings and the X-Wing account recovery challenge, and withdraws the v2 in-place migration: security version 1 accounts are not converted and fail closed.",
   "supersedes": {
     "v2.devicePairing": "devicePairing (protocolVersion 2); protocolVersion 1 is not implemented and is rejected",
-    "v2.migration.sourceProfile": "migration.sourceProfile",
+    "v2.migration": "withdrawn; see securityVersion1Accounts",
     "v2.deviceAssistance": "deviceAssistance (adds browserNonExtractableWrapper)"
   },
   "productName": {
@@ -63,7 +63,8 @@
     },
     "flows": {
       "recipient-shows-qr": "The recipient creates the session anonymously and shows the QR; the sender scans it.",
-      "sender-shows-qr": "The authenticated sender creates the session and shows the QR; the recipient scans it and attaches its public key anonymously."
+      "sender-shows-qr": "The authenticated sender creates the session and shows the QR; the recipient scans it and attaches its public key anonymously.",
+      "recipient-shows-qr-before-sign-in": "The recipient creates the session anonymously and shows the QR before the user typed an e-mail, so it does not know the account. It learns accountId and the e-mail only from the not-sealed poll response after a sender is bound, computes offerBytes and the SAS with that accountId, must reject a final claim whose accountId differs from the hinted one, and uses the e-mail only as a display and sign-in hint."
     },
     "session": {
       "transferId": "CSPRNG-16-bytes",
@@ -73,6 +74,19 @@
       "maximumLifetimeSeconds": 300,
       "singleUse": true,
       "senderBinding": "the first authenticated sender to read the session is bound; other accounts get not-found"
+    },
+    "recipientPoll": {
+      "authentication": "pollToken only; the recipient is anonymous",
+      "notSealed": "HTTP 202 { accountId: null, email: null } before a sender is bound; HTTP 202 { accountId: uuid, email: string } with the bound sender account after binding",
+      "sealed": "HTTP 200 { accountId: uuid, kemCiphertext: base64url[1120], ciphertext: base64url[48] }",
+      "expiredOrConsumed": "HTTP 410",
+      "unknownOrWrongPollToken": "HTTP 404 without any account hint",
+      "hintRules": [
+        "accountId and email are unauthenticated server hints; no other account data is exposed",
+        "the recipient computes offerBytes and the SAS with the hinted accountId; the user compares the SAS on both devices, so a server that lies about accountId changes the SAS",
+        "the sealed accountId must equal the hinted accountId; otherwise the recipient discards the envelope",
+        "email is display and sign-in convenience only and never enters key derivation, offerBytes, the transcript or AAD"
+      ]
     },
     "qrPayloads": {
       "recipient-shows-qr": "palladin-pair:v2:r: || base64url(transferId[16]) || . || base64url(SHA-256(recipientPublicKey))",
@@ -95,7 +109,7 @@
       "wire": "{ kemCiphertext: base64url[1120], ciphertext: base64url[48] }"
     },
     "afterDelivery": "The recipient stores the Account Secret with its device wrapper, derives AuthCredential from the password and signs in normally. A wrong Account Secret only fails sign-in.",
-    "reject": ["expired-session", "consumed-session", "sas-not-confirmed", "recipient-key-digest-mismatch", "challenge-mismatch", "malformed-envelope", "aead-failure"]
+    "reject": ["expired-session", "consumed-session", "sas-not-confirmed", "recipient-key-digest-mismatch", "challenge-mismatch", "malformed-envelope", "aead-failure", "claimed-account-mismatch"]
   },
   "recoveryChallenge": {
     "version": 2,
@@ -115,39 +129,21 @@
       "decrypt the member private key with the recovery key client-side",
       "generate a new Account Secret, KDF salt and recovery phrase client-side",
       "derive the new AuthCredential and MasterKey; wrap the unchanged member private key under the new MasterKey and the new recovery key",
+      "store the new Account Secret with the device wrapper as pending",
+      "show the new Emergency Kit and the new recovery phrase and require the recovery phrase confirmation",
       "atomically replace credential, KDF metadata, private-key wrappers and recovery material; revoke every session",
       "delete every device wrapper of the old Account Secret on this device; other devices fail sign-in until they receive the new Secret Key",
-      "show the new Emergency Kit and the new recovery phrase",
       "send the account-recovered e-mail"
     ],
+    "pendingAccountSecret": "The new Account Secret is durable on the device before the irreversible recovery write, so a crash or lost response never leaves a committed profile whose Secret Key exists only in memory. After a lost response the client retries with the same request values. The pending Account Secret becomes current when recovery succeeds or the retry reports it as already applied; after any other recovery-conflict the client deletes it.",
+    "forbiddenUploads": ["AccountSecret", "AccountRoot", "MasterKey", "privateKey", "recoveryPhrase", "VK", "VDK"],
     "notification": "be:identity:account-recovered; the e-mail contains time, approximate client and a security contact, never key material"
   },
-  "migration": {
-    "sourceProfile": {
-      "id": "identity-argon2id-password-v1",
-      "securityVersion": 1,
-      "algorithm": "Argon2id-1.3",
-      "memoryKiB": 32768,
-      "iterations": 2,
-      "parallelism": 1,
-      "outputs": "HKDF-SHA-256(ikm = AccountRoot, salt = accountId[16], info = palladin/identity/password-v1/auth-credential | palladin/identity/password-v1/master-key)"
-    },
-    "targetProfile": "identity-argon2id-account-secret-v2",
-    "trigger": "first unlock of a security version 1 account by a client that supports version 2",
-    "clientSteps": [
-      "unlock with the source profile and decrypt the X25519 member private key in memory",
-      "generate the Account Secret, a new KDF salt, a new X-Wing member key pair and a new recovery phrase",
-      "derive the v2 AuthCredential and MasterKey",
-      "wrap the new member private key under the v2 MasterKey and the new recovery key; keep the X25519 private key only in memory for re-wrapping",
-      "submit the atomic security upgrade",
-      "re-wrap every Vault member envelope addressed to the old key as the next member key generation (key-wrapper purpose 1, suite palladin-xwing-v1)",
-      "store the Account Secret with the device wrapper and show the recovery phrase confirmation and the Emergency Kit"
-    ],
-    "atomicServerWrite": ["securityVersion", "minimumSecurityVersion", "kdfProfileId", "kdfSalt", "credentialRevision", "serverAuthVerifier", "memberPublicKey", "memberPublicKeySuite", "memberKeyVersion", "privateKeyWrapRevision", "encryptedPrivateKey", "recoveryMaterial"],
-    "compareAndSwap": ["accountId", "baseCredentialRevision", "basePrivateKeyWrapRevision", "sourceSecurityVersion", "baseMemberKeyVersion"],
-    "proof": "currentAuthCredential of the source profile",
-    "resume": "If the upgrade committed but re-wrapping did not finish, the next unlock with the v2 profile re-wraps the remaining envelopes; the old X25519 private key is kept only as a wrapped legacy-key record under the v2 MasterKey until no envelope addresses it.",
-    "forbiddenUploads": ["AccountSecret", "AccountRoot", "MasterKey", "privateKey", "recoveryPhrase", "VK", "VDK"]
+  "securityVersion1Accounts": {
+    "profile": "identity-argon2id-password-v1 (password only, X25519 member key)",
+    "support": "none; no in-place conversion, security upgrade write or migration user interface exists",
+    "signInAndUnlock": "The backend rejects sign-in and every client rejects sign-in and unlock of a security version 1 account with upgrade-required, before deriving keys or opening ciphertext.",
+    "dataTransfer": "The owner exports palladin-json before the deployment and imports it into a new security version 2 account afterwards; the security version 1 account is then deleted."
   },
   "errors": [
     "account-secret-required",
@@ -156,6 +152,7 @@
     "pairing-expired",
     "pairing-consumed",
     "pairing-sas-mismatch",
-    "security-upgrade-conflict"
+    "recovery-conflict",
+    "upgrade-required"
   ]
 }

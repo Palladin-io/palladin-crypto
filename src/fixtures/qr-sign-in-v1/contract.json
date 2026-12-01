@@ -35,17 +35,18 @@
     "envelopeRetention": "the backend deletes the envelope when the browser claims it or the session expires"
   },
   "endpoints": [
-    { "method": "POST", "path": "api/auth/qr-sign-ins", "boundary": "anonymous, rate-limited per IP", "request": "{ recipientPublicKey }", "response": "{ signInId, challenge, pollToken, expiresAt }" },
+    { "method": "POST", "path": "api/auth/qr-sign-ins", "boundary": "anonymous, rate-limited per IP; no browser headers, because it issues no session or refresh cookie", "request": "{ recipientPublicKey }", "response": "{ signInId, challenge, pollToken, expiresAt }" },
     { "method": "GET", "path": "api/account/qr-sign-ins/{signInId}", "boundary": "member JWT", "response": "{ challenge, recipientPublicKey, requester }", "rule": "the first read binds the account" },
     { "method": "POST", "path": "api/account/qr-sign-ins/{signInId}/approve", "boundary": "member JWT of the bound account and session", "request": "{ kemCiphertext, ciphertext }" },
     { "method": "DELETE", "path": "api/account/qr-sign-ins/{signInId}", "boundary": "member JWT of the bound account and session", "rule": "reject on the phone" },
-    { "method": "POST", "path": "api/auth/qr-sign-ins/{signInId}/claim", "boundary": "anonymous, pollToken", "responses": {
+    { "method": "POST", "path": "api/browser/auth/qr-sign-ins/{signInId}/claim", "boundary": "browser session boundary of api/browser/auth/login: exactly one Origin header equal to an allowed web origin and X-Palladin-Browser: 1, otherwise 403 before any binding, state change or Set-Cookie; then anonymous with pollToken, rate-limited per IP and by a durable poll limit of 120 per minute", "request": "{ pollToken }", "responseHeaders": "Cache-Control: no-store on every response", "responses": {
       "202": "pending: no account is bound",
       "200 bound": "{ state: \"bound\", accountId } once a phone is bound; accountId is an unauthenticated hint that enters the SAS",
-      "200 approved": "{ state: \"approved\", accountId, kemCiphertext, ciphertext } plus the session (access token; refresh token in an HttpOnly cookie as for password sign-in), returned once",
+      "200 approved": "{ state: \"approved\", accountId, kemCiphertext, ciphertext } plus the session (access token; refresh token in the HttpOnly __Host-palladin-refresh cookie as for api/browser/auth/login), returned once",
       "404": "unknown signInId or wrong pollToken, without any account hint",
-      "410": "rejected, expired or already claimed"
-    } }
+      "410": "rejected, expired or already claimed",
+      "403": "missing, foreign or repeated Origin, or X-Palladin-Browser missing or not 1; no Set-Cookie and the session state is unchanged"
+    }, "rule": "only api/browser/ endpoints issue or use the browser refresh cookie; api/auth/qr-sign-ins/{signInId}/claim does not exist and returns 404" }
   ],
   "qrPayload": {
     "format": "palladin-qr-sign-in:v1: || base64url(signInId[16]) || . || base64url(challenge[32]) || . || base64url(SHA-256(recipientPublicKey))",
@@ -102,6 +103,7 @@
   "browserRules": [
     "keep the one-time key pair in memory only and wipe it when the session ends, expires or fails",
     "compute the SAS with the accountId from the bound claim response; the approved accountId must equal it, otherwise claimed-account-mismatch",
+    "the approved claim carries exactly state = approved, accountId, kemCiphertext and ciphertext, besides the session fields of the password sign-in response; any other field, a missing field or another state fails with malformed-envelope before decapsulation",
     "open the envelope only with its own signInId, challenge and key pair, never with values echoed by the backend",
     "before using the material, fetch the authenticated account and require that the X-Wing public key derived from memberPrivateKey equals the account's member public key and that memberKeyVersion and memberKeySuiteId equal the account's; otherwise wipe the material, discard the session and fail with member-key-mismatch",
     "keep memberPrivateKey in memory only; store accountSecret with the identity-kdf v3 browser device wrapper so a later password sign-in works without the phone",

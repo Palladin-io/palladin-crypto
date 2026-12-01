@@ -103,9 +103,10 @@ async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2
     approvedMethods, deliveryPolicy, fieldSetCommitment: toBase64Url(commitment),
     expiresAt: input.expiresAt ?? null, remainingUses: input.remainingUses ?? null,
   }
+  const scope = { organizationId: input.organizationId, vaultId: input.vaultId, entryId: input.entryId, grantOrRequestId: input.grantId, agentId: input.agentId }
   const descriptor: EnvelopeDescriptorContract<typeof binding> = {
     protocolVersion: 2, cryptoSuiteId: VAULT_XCHACHA20_POLY1305_V1, purpose: ENVELOPE_PURPOSE.grant,
-    scope: { organizationId: input.organizationId, vaultId: input.vaultId, entryId: input.entryId, grantOrRequestId: input.grantId, agentId: input.agentId },
+    scope,
     resourceRevision: input.grantEnvelopeRevision, keyVersion: input.grantKeyVersion,
     memberKeyGeneration: input.memberKeyGeneration, binding,
   }
@@ -131,7 +132,7 @@ async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2
     try {
       const wrapperDescriptor = {
         protocolVersion: KEY_WRAPPER_PROTOCOL_VERSION, wrapperSuiteId, purpose: KEY_WRAPPER_PURPOSE.grantDek,
-        scope: descriptor.scope, resourceRevision: input.grantEnvelopeRevision,
+        scope, resourceRevision: input.grantEnvelopeRevision,
         wrappedKeyVersion: input.grantKeyVersion,
         memberKeyGeneration: input.memberKeyGeneration, recipientKeyKind: RECIPIENT_KEY_KIND.agentEncryption,
         recipientKeyVersion: input.recipientKeyVersion, recipientFingerprint: toBase64Url(fingerprint),

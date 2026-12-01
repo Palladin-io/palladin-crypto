@@ -23,6 +23,10 @@ describe('openAccountRecoveryChallengeV2', () => {
     await expect(openAccountRecoveryChallengeV2(challenge, userId, key)).rejects.toThrow(AccountRecoveryChallengeError)
   })
 
+  it.each(vector.packageNegative)('rejects package $name', async ({ package: challenge, error }) => {
+    await expect(openAccountRecoveryChallengeV2(challenge, vector.userId, seed())).rejects.toThrowError(expect.objectContaining({ code: error }))
+  })
+
   it('cannot open a key-wrapper package addressed to the same member key', async () => {
     const wrapper = keyWrapperVectors.positive.find(({ name }) => name === 'palladin-xwing-v1:member-vault-key:key-kind-5')!
     await expect(openAccountRecoveryChallengeV2(

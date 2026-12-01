@@ -2,6 +2,8 @@ import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js'
 import { describe, expect, it } from 'vitest'
 import {
   computePairingSas,
+  createPairingRecipientSession,
+  DEVICE_PAIRING_SESSION_LIFETIME_SECONDS,
   encodePairingOffer,
   encodePairingQr,
   generatePairingKeyPair,
@@ -72,6 +74,34 @@ describe('device pairing v2 vectors', () => {
     expect(await pairingErrorCode(() => openPairingEnvelope(
       { ...session, challenge: wrongChallenge.challengeBase64url! }, recipientKeyPair, vector.envelope,
     ))).toBe('aead-failure')
+  })
+})
+
+describe('device pairing v2 negative vectors', () => {
+  it.each(vector.envelopeNegative)('rejects envelope $name', async ({ envelope, error }) => {
+    expect(await pairingErrorCode(() => openPairingEnvelope(session, recipientKeyPair, envelope as never))).toBe(error)
+  })
+
+  it('opens one claim at the end of the session lifetime', async () => {
+    const recipient = createPairingRecipientSession(session, { ...recipientKeyPair, privateKey: recipientKeyPair.privateKey.slice() }, 0)
+    expect(await recipient.open(vector.envelope, DEVICE_PAIRING_SESSION_LIFETIME_SECONDS * 1000)).toEqual(accountSecret)
+  })
+
+  it.each(vector.sessionNegative)('rejects claims $name', async ({ claimsAtSeconds, error }) => {
+    const keyPair = { ...recipientKeyPair, privateKey: recipientKeyPair.privateKey.slice() }
+    const recipient = createPairingRecipientSession(session, keyPair, 0)
+    const errors = []
+    for (const seconds of claimsAtSeconds) errors.push(await pairingErrorCode(() => recipient.open(vector.envelope, seconds * 1000)))
+    expect(errors.at(-1)).toBe(error)
+    expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
+  })
+
+  it('wipes the pairing key after a failed claim and refuses another', async () => {
+    const keyPair = { ...recipientKeyPair, privateKey: recipientKeyPair.privateKey.slice() }
+    const recipient = createPairingRecipientSession(session, keyPair, 0)
+    expect(await pairingErrorCode(() => recipient.open(vector.envelopeNegative[0].envelope as never, 1000))).toBe('aead-failure')
+    expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
+    expect(await pairingErrorCode(() => recipient.open(vector.envelope, 2000))).toBe('consumed-session')
   })
 })
 

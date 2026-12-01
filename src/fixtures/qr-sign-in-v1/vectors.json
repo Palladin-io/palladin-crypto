@@ -205,6 +205,41 @@
         "ciphertext": "B-_y6C5nxI88A0f_SQZ0WKu9WSQyxfoJVVAv-sxan0Pm_hhpc6ohg_8f0BAtBvTA_SL8s0LVut1lC0nW05L7W12HwnXWsmEpNGeZ8Fa5rEwF8t9ObuTe-i7NuvdUtyz-HQri83l1Nw"
       },
       "error": "malformed-material"
+    },
+    {
+      "name": "unknown-claim-field",
+      "claimFields": {
+        "protocolVersion": 2
+      },
+      "error": "malformed-envelope"
+    },
+    {
+      "name": "unknown-algorithm-field",
+      "claimFields": {
+        "algorithm": "other"
+      },
+      "error": "malformed-envelope"
+    },
+    {
+      "name": "missing-ciphertext",
+      "omitClaimFields": [
+        "ciphertext"
+      ],
+      "error": "malformed-envelope"
+    },
+    {
+      "name": "missing-state",
+      "omitClaimFields": [
+        "state"
+      ],
+      "error": "malformed-envelope"
+    },
+    {
+      "name": "bound-state",
+      "claimFields": {
+        "state": "bound"
+      },
+      "error": "malformed-envelope"
     }
   ],
   "memberKeyNegative": [
@@ -234,6 +269,330 @@
         "memberKeySuiteId": "palladin-x25519-sealed-box-v1"
       },
       "error": "member-key-mismatch"
+    }
+  ],
+  "lifecycle": [
+    {
+      "name": "approved-once",
+      "steps": [
+        {
+          "op": "claim",
+          "atSeconds": 1
+        },
+        {
+          "op": "read",
+          "atSeconds": 2
+        },
+        {
+          "op": "claim",
+          "atSeconds": 3
+        },
+        {
+          "op": "approve",
+          "atSeconds": 4
+        },
+        {
+          "op": "claim",
+          "atSeconds": 5
+        },
+        {
+          "op": "claim",
+          "atSeconds": 6
+        }
+      ],
+      "responses": [
+        "202",
+        "200 bound",
+        "200 approved",
+        "410"
+      ]
+    },
+    {
+      "name": "rejected-before-approval",
+      "steps": [
+        {
+          "op": "read",
+          "atSeconds": 1
+        },
+        {
+          "op": "reject",
+          "atSeconds": 2
+        },
+        {
+          "op": "claim",
+          "atSeconds": 3
+        }
+      ],
+      "responses": [
+        "410"
+      ]
+    },
+    {
+      "name": "approval-claimed-after-lifetime",
+      "steps": [
+        {
+          "op": "read",
+          "atSeconds": 1
+        },
+        {
+          "op": "approve",
+          "atSeconds": 2
+        },
+        {
+          "op": "claim",
+          "atSeconds": 301
+        }
+      ],
+      "responses": [
+        "410"
+      ]
+    },
+    {
+      "name": "approval-after-lifetime",
+      "steps": [
+        {
+          "op": "read",
+          "atSeconds": 1
+        },
+        {
+          "op": "approve",
+          "atSeconds": 301
+        },
+        {
+          "op": "claim",
+          "atSeconds": 302
+        }
+      ],
+      "responses": [
+        "410"
+      ]
+    },
+    {
+      "name": "approval-without-bound-read",
+      "steps": [
+        {
+          "op": "approve",
+          "atSeconds": 1
+        },
+        {
+          "op": "claim",
+          "atSeconds": 2
+        }
+      ],
+      "responses": [
+        "202"
+      ]
+    }
+  ],
+  "browserBoundary": {
+    "allowedOrigins": [
+      "https://app.example.test"
+    ],
+    "vectors": [
+      {
+        "name": "approved-claim",
+        "state": "approved",
+        "request": {
+          "method": "POST",
+          "path": "api/browser/auth/qr-sign-ins/UVFRUVFRUVFRUVFRUVFRUQ/claim",
+          "origins": [
+            "https://app.example.test"
+          ],
+          "browserHeader": "1"
+        },
+        "expected": {
+          "status": "200 approved",
+          "setCookie": true,
+          "cacheControl": "no-store",
+          "stateAfter": "claimed"
+        }
+      },
+      {
+        "name": "pending-claim",
+        "state": "pending",
+        "request": {
+          "method": "POST",
+          "path": "api/browser/auth/qr-sign-ins/UVFRUVFRUVFRUVFRUVFRUQ/claim",
+          "origins": [
+            "https://app.example.test"
+          ],
+          "browserHeader": "1"
+        },
+        "expected": {
+          "status": "202",
+          "setCookie": false,
+          "cacheControl": "no-store",
+          "stateAfter": "pending"
+        }
+      },
+      {
+        "name": "case-variant-trailing-slash-path",
+        "state": "approved",
+        "request": {
+          "method": "POST",
+          "path": "API/BROWSER/AUTH/QR-SIGN-INS/UVFRUVFRUVFRUVFRUVFRUQ/CLAIM/",
+          "origins": [
+            "https://app.example.test"
+          ],
+          "browserHeader": "1"
+        },
+        "expected": {
+          "status": "200 approved",
+          "setCookie": true,
+          "cacheControl": "no-store",
+          "stateAfter": "claimed"
+        }
+      },
+      {
+        "name": "foreign-origin",
+        "state": "approved",
+        "request": {
+          "method": "POST",
+          "path": "api/browser/auth/qr-sign-ins/UVFRUVFRUVFRUVFRUVFRUQ/claim",
+          "origins": [
+            "https://attacker.example.test"
+          ],
+          "browserHeader": "1"
+        },
+        "expected": {
+          "status": "403",
+          "setCookie": false,
+          "cacheControl": "no-store",
+          "stateAfter": "approved"
+        }
+      },
+      {
+        "name": "missing-origin",
+        "state": "approved",
+        "request": {
+          "method": "POST",
+          "path": "api/browser/auth/qr-sign-ins/UVFRUVFRUVFRUVFRUVFRUQ/claim",
+          "origins": [],
+          "browserHeader": "1"
+        },
+        "expected": {
+          "status": "403",
+          "setCookie": false,
+          "cacheControl": "no-store",
+          "stateAfter": "approved"
+        }
+      },
+      {
+        "name": "repeated-origin",
+        "state": "approved",
+        "request": {
+          "method": "POST",
+          "path": "api/browser/auth/qr-sign-ins/UVFRUVFRUVFRUVFRUVFRUQ/claim",
+          "origins": [
+            "https://app.example.test",
+            "https://app.example.test"
+          ],
+          "browserHeader": "1"
+        },
+        "expected": {
+          "status": "403",
+          "setCookie": false,
+          "cacheControl": "no-store",
+          "stateAfter": "approved"
+        }
+      },
+      {
+        "name": "missing-browser-header",
+        "state": "approved",
+        "request": {
+          "method": "POST",
+          "path": "api/browser/auth/qr-sign-ins/UVFRUVFRUVFRUVFRUVFRUQ/claim",
+          "origins": [
+            "https://app.example.test"
+          ],
+          "browserHeader": null
+        },
+        "expected": {
+          "status": "403",
+          "setCookie": false,
+          "cacheControl": "no-store",
+          "stateAfter": "approved"
+        }
+      },
+      {
+        "name": "browser-header-zero",
+        "state": "approved",
+        "request": {
+          "method": "POST",
+          "path": "api/browser/auth/qr-sign-ins/UVFRUVFRUVFRUVFRUVFRUQ/claim",
+          "origins": [
+            "https://app.example.test"
+          ],
+          "browserHeader": "0"
+        },
+        "expected": {
+          "status": "403",
+          "setCookie": false,
+          "cacheControl": "no-store",
+          "stateAfter": "approved"
+        }
+      },
+      {
+        "name": "case-variant-path-foreign-origin",
+        "state": "approved",
+        "request": {
+          "method": "POST",
+          "path": "API/BROWSER/AUTH/QR-SIGN-INS/UVFRUVFRUVFRUVFRUVFRUQ/CLAIM/",
+          "origins": [
+            "https://attacker.example.test"
+          ],
+          "browserHeader": "1"
+        },
+        "expected": {
+          "status": "403",
+          "setCookie": false,
+          "cacheControl": "no-store",
+          "stateAfter": "approved"
+        }
+      },
+      {
+        "name": "retired-api-auth-route",
+        "state": "approved",
+        "request": {
+          "method": "POST",
+          "path": "api/auth/qr-sign-ins/UVFRUVFRUVFRUVFRUVFRUQ/claim",
+          "origins": [
+            "https://app.example.test"
+          ],
+          "browserHeader": "1"
+        },
+        "expected": {
+          "status": "404",
+          "setCookie": false,
+          "cacheControl": null,
+          "stateAfter": "approved"
+        }
+      }
+    ]
+  },
+  "browserSessionNegative": [
+    {
+      "name": "approved-claim-after-lifetime",
+      "claimsAtSeconds": [
+        301
+      ],
+      "error": "sign-in-expired"
+    },
+    {
+      "name": "replayed-approved-claim",
+      "claimsAtSeconds": [
+        1,
+        2
+      ],
+      "error": "sign-in-consumed"
+    },
+    {
+      "name": "approved-claim-after-expiry",
+      "claimsAtSeconds": [
+        301,
+        302
+      ],
+      "error": "sign-in-consumed"
     }
   ]
 }
