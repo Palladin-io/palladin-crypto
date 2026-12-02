@@ -28,16 +28,17 @@ export interface KeyWrapperDescriptor {
   protocolVersion: number
   wrapperSuiteId: string
   purpose: number
-  scope: Partial<Record<KeyWrapperScopeField, string | null>>
+  /** Only the identifiers the purpose selects; an explicit null is malformed. */
+  scope: Partial<Record<KeyWrapperScopeField, string>>
   /** Positive u64 as canonical decimal text. */
   resourceRevision: string
   wrappedKeyVersion: number
-  memberKeyGeneration?: number | null
+  memberKeyGeneration?: number
   recipientKeyKind: number
   recipientKeyVersion: number
   /** Canonical unpadded base64url of the 32-byte suite fingerprint. */
   recipientFingerprint: string
-  parentDescriptorHash?: string | null
+  parentDescriptorHash?: string
 }
 
 /**
@@ -118,7 +119,7 @@ function validateDescriptor(descriptor: KeyWrapperDescriptor, rule: PurposeRule)
   for (const [field, bit] of SCOPE_FIELDS) {
     const value = scope[field]
     const required = (rule.scopeBitmap & bit) !== 0
-    if (required !== (value != null)) fail('malformed-descriptor')
+    if (required !== (value !== undefined)) fail('malformed-descriptor')
     if (!required) continue
     if (typeof value !== 'string' || !UUID.test(value)) fail('malformed-descriptor')
     scopeIds[field] = value as string
@@ -131,12 +132,12 @@ function validateDescriptor(descriptor: KeyWrapperDescriptor, rule: PurposeRule)
   if (!positiveU32(descriptor.wrappedKeyVersion) || !positiveU32(descriptor.recipientKeyVersion)) fail('malformed-descriptor')
 
   const generation = descriptor.memberKeyGeneration
-  const hasGeneration = generation != null
+  const hasGeneration = generation !== undefined
   if ((rule.memberKeyGeneration === 'required' && !hasGeneration)
     || (rule.memberKeyGeneration === 'forbidden' && hasGeneration)
     || (hasGeneration && !positiveU32(generation))) fail('malformed-descriptor')
 
-  const hasParent = descriptor.parentDescriptorHash != null
+  const hasParent = descriptor.parentDescriptorHash !== undefined
   if ((rule.parentDescriptorHash === 'required') !== hasParent) fail('malformed-descriptor')
   if (!(rule.recipientKeyKinds as readonly number[]).includes(descriptor.recipientKeyKind)) fail('malformed-descriptor')
 

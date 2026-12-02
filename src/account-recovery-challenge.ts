@@ -21,11 +21,25 @@ const USER_ID_OFFSET = MAGIC.length
 const SECRET_OFFSET = USER_ID_OFFSET + 16
 const KEY_BYTES = 32
 
+export type AccountRecoveryChallengeErrorCode = 'malformed-envelope' | 'aead-failure'
+
+/** Carries only a contract error code; never key material. */
 export class AccountRecoveryChallengeError extends Error {
-  constructor() {
+  readonly code: AccountRecoveryChallengeErrorCode
+
+  constructor(code: AccountRecoveryChallengeErrorCode) {
     super('Account recovery challenge rejected')
     this.name = 'AccountRecoveryChallengeError'
+    this.code = code
   }
+}
+
+function decodePackage(value: string, bytes: number): Uint8Array {
+  try {
+    const decoded = fromBase64Url(value, bytes)
+    if (decoded.length === bytes) return decoded
+  } catch { /* mapped below */ }
+  throw new AccountRecoveryChallengeError('malformed-envelope')
 }
 
 function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
@@ -50,25 +64,23 @@ export async function openAccountRecoveryChallenge(
   userId: string,
   recipientPrivateKey: Uint8Array,
 ): Promise<Uint8Array> {
+  const sealed = decodePackage(sealedChallenge, ACCOUNT_RECOVERY_CHALLENGE_SEALED_BYTES)
   let opened: Uint8Array | undefined
   let publicKey: Uint8Array | undefined
   try {
     const expectedUserId = decodeUuid(userId)
-    const sealed = fromBase64Url(sealedChallenge, ACCOUNT_RECOVERY_CHALLENGE_SEALED_BYTES)
-    if (sealed.length !== ACCOUNT_RECOVERY_CHALLENGE_SEALED_BYTES || recipientPrivateKey.length !== KEY_BYTES) {
-      throw new AccountRecoveryChallengeError()
-    }
+    if (recipientPrivateKey.length !== KEY_BYTES) throw new AccountRecoveryChallengeError('aead-failure')
     const sodium = await loadSodium()
     publicKey = sodium.crypto_scalarmult_base(recipientPrivateKey)
     opened = sodium.crypto_box_seal_open(sealed, publicKey, recipientPrivateKey)
     if (opened.length !== ACCOUNT_RECOVERY_CHALLENGE_PLAINTEXT_BYTES
       || !equalBytes(opened.subarray(0, USER_ID_OFFSET), MAGIC)
       || !equalBytes(opened.subarray(USER_ID_OFFSET, SECRET_OFFSET), expectedUserId)) {
-      throw new AccountRecoveryChallengeError()
+      throw new AccountRecoveryChallengeError('aead-failure')
     }
     return opened.slice(SECRET_OFFSET)
   } catch {
-    throw new AccountRecoveryChallengeError()
+    throw new AccountRecoveryChallengeError('aead-failure')
   } finally {
     if (opened) wipe(opened)
     if (publicKey) wipe(publicKey)
@@ -89,14 +101,12 @@ export async function openAccountRecoveryChallengeV2(
   userId: string,
   memberPrivateKey: Uint8Array,
 ): Promise<Uint8Array> {
+  const sealed = decodePackage(challenge, ACCOUNT_RECOVERY_CHALLENGE_V2_BYTES)
   let sharedSecret: Uint8Array | undefined
   let key: Uint8Array | undefined
   try {
     const user = decodeUuid(userId)
-    const sealed = fromBase64Url(challenge, ACCOUNT_RECOVERY_CHALLENGE_V2_BYTES)
-    if (sealed.length !== ACCOUNT_RECOVERY_CHALLENGE_V2_BYTES || memberPrivateKey.length !== XWING_SEED_BYTES) {
-      throw new AccountRecoveryChallengeError()
-    }
+    if (memberPrivateKey.length !== XWING_SEED_BYTES) throw new AccountRecoveryChallengeError('aead-failure')
     await loadSodium()
     const kemCiphertext = sealed.subarray(0, XWING_CIPHERTEXT_BYTES)
     sharedSecret = xwingDecapsulate(kemCiphertext, memberPrivateKey)
@@ -104,7 +114,7 @@ export async function openAccountRecoveryChallengeV2(
     key = deriveHkdfSha256(sharedSecret, new Uint8Array(0), info)
     return openWithSingleUseKey(key, concatBytes(RECOVERY_V2_MAGIC, user), sealed.subarray(XWING_CIPHERTEXT_BYTES))
   } catch {
-    throw new AccountRecoveryChallengeError()
+    throw new AccountRecoveryChallengeError('aead-failure')
   } finally {
     if (sharedSecret) wipe(sharedSecret)
     if (key) wipe(key)

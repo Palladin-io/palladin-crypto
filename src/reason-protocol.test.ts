@@ -116,10 +116,11 @@ async function signedReasonFixture(plaintext = '{"reason":"Synthetic request"}',
   const vaultKey = new Uint8Array(32).fill(5), dek = new Uint8Array(32).fill(3)
   const recipient = await messageKeyPair(suite), signing = sodium.crypto_sign_keypair()
   const fingerprint = computeRecipientFingerprint(suite, 4, recipient.publicKey)
+  const scope = { organizationId: expected.organizationId, vaultId: expected.vaultId, entryId: expected.entryId,
+    grantOrRequestId: expected.grantId, agentId: expected.agentId }
   const descriptor: EncryptedReasonContract['descriptor'] = {
     protocolVersion: 2, cryptoSuiteId: VAULT_XCHACHA20_POLY1305_V1, purpose: ENVELOPE_PURPOSE.reason,
-    scope: { organizationId: expected.organizationId, vaultId: expected.vaultId, entryId: expected.entryId,
-      grantOrRequestId: expected.grantId, agentId: expected.agentId },
+    scope,
     resourceRevision: '1', keyVersion: 1, memberKeyGeneration: 1,
     binding: { wrapperSuiteId: suite, recipientKeyVersion: 1, recipientKeyFingerprint: toBase64Url(fingerprint), requestedMethods: 1 },
   }
@@ -131,7 +132,7 @@ async function signedReasonFixture(plaintext = '{"reason":"Synthetic request"}',
   const aad = encodeCanonicalEnvelopeAad(toEnvelopeDescriptor(descriptor), extension)
   const parentHash = sha256Digest(aad)
   const wrapper: KeyWrapperDescriptor = { protocolVersion: 2, wrapperSuiteId: suite, purpose: 3,
-    scope: descriptor.scope, resourceRevision: '1', wrappedKeyVersion: 1, memberKeyGeneration: 1,
+    scope, resourceRevision: '1', wrappedKeyVersion: 1, memberKeyGeneration: 1,
     recipientKeyKind: 4, recipientKeyVersion: 1, recipientFingerprint: toBase64Url(fingerprint),
     parentDescriptorHash: toBase64Url(parentHash) }
   // The Agent runtime writes this wrapper; the frozen suite is produced directly because sealKey refuses it.

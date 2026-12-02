@@ -1,7 +1,7 @@
 import { hmac } from '@noble/hashes/hmac.js'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { fromBase64Url, toBase64Url } from './encoding'
-import { assertIdentityKdfProfile, type IdentityKdfMetadata, type IdentityKdfOutputs, IDENTITY_KDF_SALT_BYTES, IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES } from './identity-kdf'
+import { IDENTITY_KDF_PROFILE, type IdentityKdfMetadata, type IdentityKdfOutputs, IDENTITY_KDF_SALT_BYTES, IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES } from './identity-kdf'
 import { deriveHkdfSha256, sha256Digest } from './portable-sha256'
 import { getCryptoProvider } from './provider/active-provider'
 import { wipe } from './sodium'
@@ -76,14 +76,15 @@ export function assertIdentityAccountSecretProfile(metadata: IdentityKdfMetadata
   }
 }
 
-/** Accepts the production password-only profile or the Account Secret profile; anything else fails before the KDF. */
-export function identityKdfProfileVersion(metadata: IdentityKdfMetadata): 1 | 2 {
-  if (metadata.securityVersion === IDENTITY_ACCOUNT_SECRET_PROFILE.securityVersion) {
-    assertIdentityAccountSecretProfile(metadata)
-    return 2
-  }
-  assertIdentityKdfProfile(metadata)
-  return 1
+/**
+ * Accepts only the Account Secret profile. A security version 1
+ * (password-only) account fails with `upgrade-required` before any KDF runs:
+ * identity-kdf v3 withdrew its in-place migration.
+ */
+export function identityKdfProfileVersion(metadata: IdentityKdfMetadata): 2 {
+  if (metadata.securityVersion === IDENTITY_KDF_PROFILE.securityVersion) throw new Error('upgrade-required')
+  assertIdentityAccountSecretProfile(metadata)
+  return 2
 }
 
 export async function generateAccountSecret(): Promise<Uint8Array> {

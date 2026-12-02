@@ -77,7 +77,7 @@ describe('Identity Account Secret KDF v2', () => {
     await expect(deriveIdentityV2('🔐'.repeat(257), secret, input.accountId, salt)).rejects.toThrow('password-too-long')
   })
 
-  it('selects only the two registered profiles and rejects tuned parameters', () => {
+  it('selects only the Account Secret profile, fails security version 1 with upgrade-required and rejects tuned parameters', () => {
     const v2 = {
       profileId: IDENTITY_ACCOUNT_SECRET_PROFILE.id,
       securityVersion: 2,
@@ -87,7 +87,7 @@ describe('Identity Account Secret KDF v2', () => {
       parallelism: 1,
     }
     expect(identityKdfProfileVersion(v2)).toBe(2)
-    expect(identityKdfProfileVersion({ ...v2, profileId: IDENTITY_KDF_PROFILE.id, securityVersion: 1 })).toBe(1)
+    expect(() => identityKdfProfileVersion({ ...v2, profileId: IDENTITY_KDF_PROFILE.id, securityVersion: 1 })).toThrow('upgrade-required')
     expect(() => assertIdentityAccountSecretProfile({ ...v2, iterations: 1 })).toThrow('unsupported-kdf-profile')
     expect(() => identityKdfProfileVersion({ ...v2, securityVersion: 3 })).toThrow('upgrade-required')
   })

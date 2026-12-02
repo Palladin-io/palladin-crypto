@@ -15,6 +15,7 @@ import {
 import { equalBytes } from './key-wrapper/suites/x25519-sealed-box-v1'
 import { deriveHkdfSha256, sha256Digest } from './portable-sha256'
 import { getCryptoProvider } from './provider/active-provider'
+import { singleUseSession } from './single-use-session'
 import { wipe } from './sodium'
 import { concatBytes, decodeUuid, encodeU16, encodeU32, encodeUtf8 } from './vault-v2-bytes'
 
@@ -22,6 +23,7 @@ import { concatBytes, decodeUuid, encodeU16, encodeU32, encodeUtf8 } from './vau
 export const QR_SIGN_IN_PROTOCOL_VERSION = 1
 export const QR_SIGN_IN_QR_PREFIX = 'palladin-qr-sign-in:v1:'
 export const QR_SIGN_IN_ENVELOPE_SUITE_ID = 'palladin-qr-sign-in-xwing-v1'
+export const QR_SIGN_IN_SESSION_LIFETIME_SECONDS = 300
 
 export type QrSignInErrorCode =
   | 'malformed-qr'
@@ -34,6 +36,8 @@ export type QrSignInErrorCode =
   | 'malformed-material'
   | 'unsupported-member-key-suite'
   | 'member-key-mismatch'
+  | 'sign-in-expired'
+  | 'sign-in-consumed'
 
 /** Carries only a contract error code; never key material. */
 export class QrSignInError extends Error {
@@ -76,8 +80,9 @@ export interface QrSignInEnvelope {
   ciphertext: string
 }
 
-/** The `approved` claim response. */
+/** The claim fields of the `approved` claim response, without the session fields. */
 export interface QrSignInApprovedClaim extends QrSignInEnvelope {
+  state: 'approved'
   accountId: string
 }
 
@@ -292,6 +297,41 @@ export async function sealQrSignInEnvelope(input: SealQrSignInInput, material: Q
   }
 }
 
+const CLAIM_FIELDS = ['accountId', 'ciphertext', 'kemCiphertext', 'state'] as const
+
+function assertApprovedClaimFields(value: unknown): asserts value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new QrSignInError('malformed-envelope')
+  const keys = Object.keys(value)
+  if (keys.length !== CLAIM_FIELDS.length || !keys.every((key) => (CLAIM_FIELDS as readonly string[]).includes(key))
+    || (value as Record<string, unknown>).state !== 'approved') {
+    throw new QrSignInError('malformed-envelope')
+  }
+}
+
+/**
+ * Browser: splits the `200 approved` claim response into the claim and the
+ * session fields. `sessionFields` names the fields of the password sign-in
+ * response; their values are returned unvalidated. Every other field, a
+ * missing claim field or another state fails with `malformed-envelope`.
+ */
+export function parseQrSignInApprovedClaim<TField extends string>(
+  response: unknown,
+  sessionFields: readonly TField[],
+): { claim: QrSignInApprovedClaim, session: Partial<Record<TField, unknown>> } {
+  if (sessionFields.some((field) => (CLAIM_FIELDS as readonly string[]).includes(field))) {
+    throw new TypeError('Session fields must not include claim fields')
+  }
+  if (typeof response !== 'object' || response === null || Array.isArray(response)) throw new QrSignInError('malformed-envelope')
+  const fields = Object.keys(response)
+  const record = response as Record<string, unknown>
+  const claimFields = fields.filter((field) => !(sessionFields as readonly string[]).includes(field))
+  const claim = Object.fromEntries(claimFields.map((field) => [field, record[field]]))
+  assertApprovedClaimFields(claim)
+  const session: Partial<Record<TField, unknown>> = {}
+  for (const field of sessionFields) if (Object.hasOwn(record, field)) session[field] = record[field]
+  return { claim: claim as unknown as QrSignInApprovedClaim, session }
+}
+
 /**
  * Browser: opens the approved envelope. `request` is the browser's own state
  * and `boundAccountId` the account from the bound claim response that entered
@@ -303,7 +343,8 @@ export async function openQrSignInEnvelope(
   boundAccountId: string,
   approved: QrSignInApprovedClaim,
 ): Promise<QrSignInMaterial> {
-  if (approved?.accountId !== boundAccountId) throw new QrSignInError('claimed-account-mismatch')
+  assertApprovedClaimFields(approved)
+  if (approved.accountId !== boundAccountId) throw new QrSignInError('claimed-account-mismatch')
   if (!(request.keyPair.privateKey instanceof Uint8Array) || request.keyPair.privateKey.length !== XWING_SEED_BYTES) {
     throw new QrSignInError('aead-failure')
   }
@@ -358,4 +399,28 @@ export function assertQrSignInMemberKey(material: QrSignInMaterial, account: QrS
   if (material.memberPrivateKey instanceof Uint8Array) wipe(material.memberPrivateKey)
   if (material.accountSecret instanceof Uint8Array) wipe(material.accountSecret)
   throw new QrSignInError('member-key-mismatch')
+}
+
+export interface QrSignInBrowserSession {
+  /** Opens the one approved claim of this session; `atMs` defaults to the current time. */
+  open(boundAccountId: string, approved: QrSignInApprovedClaim, atMs?: number): Promise<QrSignInMaterial>
+  /** Ends the session without a claim, for example on rejection or cancel, and wipes the one-time key. */
+  dispose(): void
+}
+
+/**
+ * Browser over the whole session: opens at most one approved claim within
+ * `QR_SIGN_IN_SESSION_LIFETIME_SECONDS` of `createdAtMs` and wipes the
+ * one-time key after the first claim, whether it succeeds, expires or fails,
+ * and at the end of the lifetime even when no claim arrives.
+ */
+export function createQrSignInBrowserSession(request: QrSignInRequest, createdAtMs: number = Date.now()): QrSignInBrowserSession {
+  const gate = singleUseSession<QrSignInMaterial>(request.keyPair.privateKey, createdAtMs, QR_SIGN_IN_SESSION_LIFETIME_SECONDS, {
+    expired: () => new QrSignInError('sign-in-expired'),
+    consumed: () => new QrSignInError('sign-in-consumed'),
+  })
+  return {
+    open: (boundAccountId, approved, atMs = Date.now()) => gate.claim(atMs, () => openQrSignInEnvelope(request, boundAccountId, approved)),
+    dispose: gate.dispose,
+  }
 }
