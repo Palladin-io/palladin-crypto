@@ -11,6 +11,7 @@ import {
   XWING_SEED_BYTES,
   xwingDecapsulate,
   xwingEncapsulate,
+  xwingEncapsulateWithRandomness,
   xwingPublicKey,
 } from './xwing-kem'
 
@@ -24,6 +25,37 @@ const EMPTY_SALT = new Uint8Array(0)
 function aeadKey(sharedSecret: Uint8Array, contextHash: Uint8Array, publicKey: Uint8Array, kemCiphertext: Uint8Array): Uint8Array {
   const info = concatBytes(KEY_INFO_MAGIC, contextHash, sha256Digest(publicKey), sha256Digest(kemCiphertext))
   return deriveHkdfSha256(sharedSecret, EMPTY_SALT, info)
+}
+
+function sealEncapsulated(
+  wrappedKey: Uint8Array,
+  publicKey: Uint8Array,
+  contextHash: Uint8Array,
+  { kemCiphertext, sharedSecret }: { kemCiphertext: Uint8Array, sharedSecret: Uint8Array },
+): Uint8Array {
+  const key = aeadKey(sharedSecret, contextHash, publicKey, kemCiphertext)
+  try {
+    return concatBytes(kemCiphertext, sealWithSingleUseKey(key, concatBytes(AAD_MAGIC, contextHash), wrappedKey))
+  } finally {
+    wipe(sharedSecret)
+    wipe(key)
+  }
+}
+
+/** Reproduces a shared vector package byte for byte; never used for production sealing. */
+export function sealXWingPackageWithRandomness(
+  wrappedKey: Uint8Array,
+  publicKey: Uint8Array,
+  contextHash: Uint8Array,
+  encapsulationRandomness: Uint8Array,
+): Uint8Array {
+  let encapsulated: { kemCiphertext: Uint8Array, sharedSecret: Uint8Array }
+  try {
+    encapsulated = xwingEncapsulateWithRandomness(publicKey, encapsulationRandomness)
+  } catch {
+    throw new KeyWrapperError('recipient-mismatch')
+  }
+  return sealEncapsulated(wrappedKey, publicKey, contextHash, encapsulated)
 }
 
 export const xwingV1: KeyWrapperSuiteImplementation = {
@@ -47,14 +79,13 @@ export const xwingV1: KeyWrapperSuiteImplementation = {
   },
 
   async seal(wrappedKey, publicKey, contextHash) {
-    const { kemCiphertext, sharedSecret } = await xwingEncapsulate(publicKey)
-    const key = aeadKey(sharedSecret, contextHash, publicKey, kemCiphertext)
+    let encapsulated: { kemCiphertext: Uint8Array, sharedSecret: Uint8Array }
     try {
-      return concatBytes(kemCiphertext, sealWithSingleUseKey(key, concatBytes(AAD_MAGIC, contextHash), wrappedKey))
-    } finally {
-      wipe(sharedSecret)
-      wipe(key)
+      encapsulated = await xwingEncapsulate(publicKey)
+    } catch {
+      throw new KeyWrapperError('recipient-mismatch')
     }
+    return sealEncapsulated(wrappedKey, publicKey, contextHash, encapsulated)
   },
 
   async open(sealedPackage, publicKey, privateKey, contextHash) {

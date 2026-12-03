@@ -19,14 +19,24 @@ export function xwingPublicKey(seed: Uint8Array): Uint8Array {
 }
 
 export async function xwingEncapsulate(publicKey: Uint8Array): Promise<{ kemCiphertext: Uint8Array, sharedSecret: Uint8Array }> {
-  if (publicKey.length !== XWING_PUBLIC_KEY_BYTES) throw new RangeError('Invalid X-Wing public key length')
   const randomness = await randomBytes(XWING_ENCAPSULATION_RANDOMNESS_BYTES)
   try {
-    const { cipherText, sharedSecret } = xwing.encapsulate(publicKey, randomness)
-    return { kemCiphertext: cipherText, sharedSecret }
+    return xwingEncapsulateWithRandomness(publicKey, randomness)
   } finally {
     wipe(randomness)
   }
+}
+
+/**
+ * Production callers use {@link xwingEncapsulate}; fixed randomness exists only to
+ * reproduce shared cross-implementation vectors. Throws for a wrong-length key and
+ * for a key that fails the FIPS 203 encapsulation-key (modulus) check.
+ */
+export function xwingEncapsulateWithRandomness(publicKey: Uint8Array, randomness: Uint8Array): { kemCiphertext: Uint8Array, sharedSecret: Uint8Array } {
+  if (publicKey.length !== XWING_PUBLIC_KEY_BYTES) throw new RangeError('Invalid X-Wing public key length')
+  if (randomness.length !== XWING_ENCAPSULATION_RANDOMNESS_BYTES) throw new RangeError('Invalid X-Wing encapsulation randomness length')
+  const { cipherText, sharedSecret } = xwing.encapsulate(publicKey, randomness)
+  return { kemCiphertext: cipherText, sharedSecret }
 }
 
 // Lengths are checked before the KEM runs so malformed input never reaches

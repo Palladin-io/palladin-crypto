@@ -28,7 +28,7 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "Exact generated synthetic HKDF outputs in the shared-unlock v1 conformance fixture"
+description = "Exact generated synthetic HKDF outputs in the withdrawn shared-unlock v1 fixture, retained in Git history"
 targetRules = ["generic-api-key"]
 condition = "AND"
 regexTarget = "line"
@@ -36,6 +36,19 @@ paths = ['''^src/fixtures/shared-unlock-v1/fixtures\.json$''']
 regexes = [
   '''"derivedKey": "xuPH9ggKBiyRGfLCU5iV_kBLBZwB0eoD3csScCd7fBQ"''',
   '''"derivedKey": "9FfyDALwGrZQqN3mlVD4Jo2qPRDdk8qC2RIiWS3c8Io"''',
+]
+
+[[allowlists]]
+description = "Exact generated synthetic X-Wing/HKDF outputs in the shared-unlock v2 conformance fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^src/fixtures/shared-unlock-v2/fixtures\.json$''']
+regexes = [
+  '''"sharedSecret": "_9npxFXZYD75KYkVYGzTBwurYsvXhul4Jp8QiNuWPRA"''',
+  '''"derivedKey": "VLFQw4K6d3gmHHaHbZRG_IKu0WCpO24_arEFEp83Va0"''',
+  '''"sharedSecret": "pDF1DI_KJ9mIa356pntATUDowqQNa65el_HemAqz7SI"''',
+  '''"derivedKey": "DIRk03RiTALSb7YvjgPrxGEN2BYz0p8-tibHUg3jjlE"''',
 ]
 
 [[allowlists]]

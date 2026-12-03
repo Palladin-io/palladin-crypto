@@ -1,0 +1,78 @@
+{
+  "warning": "Generated deterministic synthetic Ed25519 test material. Never use in production.",
+  "syntheticSeed": "iIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIg",
+  "positive": [
+    {
+      "name": "web-to-extension/consume",
+      "purpose": "consume",
+      "context": {
+        "operationId": "11111111-1111-4111-8111-111111111111",
+        "challenge": "mZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZk",
+        "transcriptHash": "W5s7pzbrWc-U7vDivRVxE6ZogZ6RUj4y40RMGSQqjmI",
+        "issuedAtMs": 1800000000000,
+        "expiresAtMs": 1800000030000
+      },
+      "recipientProofPublicKey": "skkdlQKuKGMKK6yy4MdFEP_N0yjDNP8-E5PnWy0x59w",
+      "message": "AAAAKHBhbGxhZGluLnNoYXJlZC11bmxvY2suaWRlbnRpdHktcHJvb2YudjEAAAAHY29uc3VtZQAAACQxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEAAAArbVptWm1abVptWm1abVptWm1abVptWm1abVptWm1abVptWm1abVptWm1aawAAACtXNXM3cHpicldjLVU3dkRpdlJWeEU2Wm9nWjZSVWo0eTQwUk1HU1Fxam1JAAAAK3Nra2RsUUt1S0dNS0s2eXk0TWRGRVBfTjB5akROUDgtRTVQbld5MHg1OXcAAAANMTgwMDAwMDAwMDAwMAAAAA0xODAwMDAwMDMwMDAw",
+      "signature": "VnYsnHG8rnC15d_ZICSXlFhLimg6r_xPYsp50Q6trx_IZ6GHMFYMvydzpYNKofzRYLJTiWPOm1_imKcO9EK9BA"
+    },
+    {
+      "name": "web-to-extension/commit",
+      "purpose": "commit",
+      "context": {
+        "operationId": "11111111-1111-4111-8111-111111111111",
+        "challenge": "mZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZk",
+        "transcriptHash": "W5s7pzbrWc-U7vDivRVxE6ZogZ6RUj4y40RMGSQqjmI",
+        "issuedAtMs": 1800000000000,
+        "expiresAtMs": 1800000030000
+      },
+      "recipientProofPublicKey": "skkdlQKuKGMKK6yy4MdFEP_N0yjDNP8-E5PnWy0x59w",
+      "message": "AAAAKHBhbGxhZGluLnNoYXJlZC11bmxvY2suaWRlbnRpdHktcHJvb2YudjEAAAAGY29tbWl0AAAAJDExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMQAAACttWm1abVptWm1abVptWm1abVptWm1abVptWm1abVptWm1abVptWm1abVprAAAAK1c1czdwemJyV2MtVTd2RGl2UlZ4RTZab2daNlJVajR5NDBSTUdTUXFqbUkAAAArc2trZGxRS3VLR01LSzZ5eTRNZEZFUF9OMHlqRE5QOC1FNVBuV3kweDU5dwAAAA0xODAwMDAwMDAwMDAwAAAADTE4MDAwMDAwMzAwMDA",
+      "signature": "XHc_WnqHsC2obktWUGXIkfbnEtTV6CzBW7MuAK_-4TFp6fM9p9Hmw7L0Rfze4mGCP4DvQdy6ftoguzROhiQHDA"
+    },
+    {
+      "name": "extension-to-web/consume",
+      "purpose": "consume",
+      "context": {
+        "operationId": "11111111-1111-4111-8111-111111111111",
+        "challenge": "mZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZk",
+        "transcriptHash": "AxY-9I8z97uKK43AJFIIsGGZpIMpv5zzudFT4Idcj4Y",
+        "issuedAtMs": 1800000000000,
+        "expiresAtMs": 1800000030000
+      },
+      "recipientProofPublicKey": "skkdlQKuKGMKK6yy4MdFEP_N0yjDNP8-E5PnWy0x59w",
+      "message": "AAAAKHBhbGxhZGluLnNoYXJlZC11bmxvY2suaWRlbnRpdHktcHJvb2YudjEAAAAHY29uc3VtZQAAACQxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEAAAArbVptWm1abVptWm1abVptWm1abVptWm1abVptWm1abVptWm1abVptWm1aawAAACtBeFktOUk4ejk3dUtLNDNBSkZJSXNHR1pwSU1wdjV6enVkRlQ0SWRjajRZAAAAK3Nra2RsUUt1S0dNS0s2eXk0TWRGRVBfTjB5akROUDgtRTVQbld5MHg1OXcAAAANMTgwMDAwMDAwMDAwMAAAAA0xODAwMDAwMDMwMDAw",
+      "signature": "gUuUKKdBGrk1G4SuF_ecf8VON0KkIF1k4pal8HEre3b_J2yHdCUv7o_77iw7PluJGRFfiAPCvWI7a-Qo5VMFAA"
+    },
+    {
+      "name": "extension-to-web/commit",
+      "purpose": "commit",
+      "context": {
+        "operationId": "11111111-1111-4111-8111-111111111111",
+        "challenge": "mZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZk",
+        "transcriptHash": "AxY-9I8z97uKK43AJFIIsGGZpIMpv5zzudFT4Idcj4Y",
+        "issuedAtMs": 1800000000000,
+        "expiresAtMs": 1800000030000
+      },
+      "recipientProofPublicKey": "skkdlQKuKGMKK6yy4MdFEP_N0yjDNP8-E5PnWy0x59w",
+      "message": "AAAAKHBhbGxhZGluLnNoYXJlZC11bmxvY2suaWRlbnRpdHktcHJvb2YudjEAAAAGY29tbWl0AAAAJDExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMQAAACttWm1abVptWm1abVptWm1abVptWm1abVptWm1abVptWm1abVptWm1abVprAAAAK0F4WS05STh6OTd1S0s0M0FKRklJc0dHWnBJTXB2NXp6dWRGVDRJZGNqNFkAAAArc2trZGxRS3VLR01LSzZ5eTRNZEZFUF9OMHlqRE5QOC1FNVBuV3kweDU5dwAAAA0xODAwMDAwMDAwMDAwAAAADTE4MDAwMDAwMzAwMDA",
+      "signature": "wbYjm-Cthlza4lPBkV29lv9p3YmIbLxmw9ZskKZTjs5N4gmucjRo4mfJt8vkMHnT9LYI1PN0tDYWSGkdy3HxCg"
+    }
+  ],
+  "negative": [
+    "wrong-purpose",
+    "wrong-operation",
+    "wrong-challenge",
+    "wrong-transcript",
+    "wrong-public-key",
+    "wrong-issuance",
+    "wrong-expiry",
+    "expired",
+    "future",
+    "malformed-signature",
+    "corrupt-signature",
+    "replay",
+    "commit-before-consume",
+    "context-change-before-commit"
+  ]
+}
