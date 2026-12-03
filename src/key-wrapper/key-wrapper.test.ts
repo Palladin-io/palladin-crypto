@@ -27,7 +27,9 @@ import {
   SCOPE_BIT,
   SUITE_LIFECYCLE,
 } from './registry'
+import { wrapperContextHash } from './context'
 import { xwingDecapsulate } from './suites/xwing-kem'
+import { sealXWingPackageWithRandomness } from './suites/xwing-v1'
 import { toBase64Url } from '../encoding'
 
 type VectorRecipient = (typeof vectors.positive)[number]['recipient']
@@ -114,6 +116,24 @@ describe.each([...vectors.positive, ...vectors.legacy])('positive vector $name',
     const sealed = await sealKey(descriptorOf(vector.descriptor), wrappedKey, recipient)
     expect(sealed).not.toBe(vector.encodedSealedKeyPackage)
     expect(await openKey(descriptorOf(vector.descriptor), sealed, recipient)).toEqual(wrappedKey)
+  })
+})
+
+describe('cross-implementation seal check', () => {
+  const published = vectors.positive.filter((vector) => 'encapsulationRandomnessHex' in vector)
+
+  it('covers every positive X-Wing vector', () => {
+    expect(published.length).toBe(vectors.positive.filter((vector) => vector.descriptor.wrapperSuiteId === 'palladin-xwing-v1').length)
+  })
+
+  it.each(published.map((vector) => [vector.name, vector] as const))('%s reproduces the shared package byte for byte', (_name, vector) => {
+    const recipient = recipientOf(vector.recipient)
+    const contextHash = wrapperContextHash(encodeKeyWrapperContext(descriptorOf(vector.descriptor)))
+    const sealed = sealXWingPackageWithRandomness(
+      decodeHex(vector.wrappedKeyHex), recipient.publicKey, contextHash,
+      decodeHex((vector as { encapsulationRandomnessHex: string }).encapsulationRandomnessHex),
+    )
+    expect(toBase64Url(sealed)).toBe(vector.encodedSealedKeyPackage)
   })
 })
 
