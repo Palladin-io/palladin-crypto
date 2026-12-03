@@ -130,14 +130,25 @@ Licensed under [Apache-2.0](./LICENSE). See [NOTICE](./NOTICE),
 [third-party notices](./THIRD_PARTY_NOTICES.md), and the
 [trademark policy](./TRADEMARKS.md).
 
-## Candidate browser shared unlock transport (0.7.0)
+## Candidate browser shared unlock transport (v2, 0.18.0)
 
-`createSharedUnlockOffer(...).bind(expected)` provides one ephemeral, in-memory MK transfer
-using X25519, HKDF-SHA-256 and XChaCha20-Poly1305. The source and recipient use
-independently authorized `SharedUnlockContext` values and peer public keys from
-the verified browser channel. Both transfer directions bind the full context,
-use distinct key derivation domains, and expire within 30 seconds. A participant
-allows one attempt and is disposed on success, failure or explicit cancellation.
+`palladin.shared-unlock.v2` provides one ephemeral, in-memory MK transfer using
+X-Wing (ML-KEM-768 + X25519), HKDF-SHA-256 and XChaCha20-Poly1305, with no
+negotiation and no X25519 fallback. The v1 API (`createSharedUnlockOffer`, X25519)
+is removed. The recipient creates `createSharedUnlockRecipientOffer` (a 1216-byte
+X-Wing public key); the source calls `createSharedUnlockSourceOffer` with that
+verified key and encapsulates once, yielding a 1120-byte `kemCiphertext`. Both
+then `bind(expected, authorizedTranscriptHash)` with the independently authorized
+`SharedUnlockContext` and the transcript hash returned by **their own** Identity
+request; a different hash fails with `binding` before key use, which is how the
+receiver authenticates that the KEM ciphertext came from the authorized source.
+Both transfer directions bind the full context, the complete public key and KEM
+ciphertext, use distinct key derivation domains, and expire within 30 seconds. A
+participant allows one attempt and is disposed on success, failure or explicit
+cancellation. Failures throw `SharedUnlockError` with a contract `code`
+(`protocol`, `public-key`, `kem-ciphertext`, `binding`, `time`, `state`,
+`authority`, `cancelled`, `authentication`, …) and never key material. The X-Wing
+seed and shared secret are wiped on use, failure or disposal.
 
 This API is a crypto primitive, **not a browser authenticator or Identity login
 API**. Callers must implement `assertCurrent`, recheck current authority after
@@ -147,8 +158,8 @@ document/generation, authorization or expired inherited limits. Persistent
 markers, copied tokens and possession of an MK cannot authorize a new session.
 
 The candidate contract and generated synthetic vectors are owned by
-[palladin-protocol](https://github.com/Palladin-io/palladin-protocol/tree/942f3bb9c416f6df8db94fd1c72c81c3602bd93b/contracts/shared-unlock).
-The fixture copy in `src/fixtures/shared-unlock-v1/` is test-only and excluded
+[palladin-protocol](https://github.com/Palladin-io/palladin-protocol/tree/5b97f3a120c05ec45ffe1413af59844fdb7d72a3/contracts/shared-unlock).
+The fixture copy in `src/fixtures/shared-unlock-v2/` is test-only and excluded
 from the package. The contract remains candidate pending the complete Identity
 bootstrap/lifecycle contract, browser integration and release verification;
 The contract source is pinned to the immutable commit above; package release
@@ -162,10 +173,10 @@ challenge and lifetime. `assertCurrent` remains mandatory. This local ordering
 complements the required server-side atomic consume; it does not replace it.
 Independent Node-generated proof vectors are also consumed by the .NET verifier.
 
-Bootstrap starts with `createSharedUnlockOffer`: generate both public DH offers,
-let Identity authorize the resulting transcript, then call `bind(expected)` once
-using that independent authority. `hashSharedUnlockTranscript` supplies the exact
-SHA-256 binding for the receiver proof. Offers expire after 30 seconds even if a
+Bootstrap starts with the recipient offer; the source encapsulates to it, lets
+Identity authorize the resulting transcript, then both call `bind` once using that
+independent authority. `hashSharedUnlockTranscript(expected, recipientPublicKey,
+kemCiphertext)` supplies the exact SHA-256 binding for the receiver proof. Offers expire after 30 seconds even if a
 later operation has a newer expiry; rebinding or disposal cancels their key. An offer itself grants no authority and contains no MK.
 
 `hashSharedUnlockKeyContext` and `encodeSharedUnlockKeyContext` bind Identity's
@@ -180,7 +191,7 @@ vectors cover exact bytes and substitution of every field, with matching .NET
 consumer tests. No plaintext private key or MK is included in this descriptor.
 
 Self-hosted HTTP transport requires an independent, exact-origin opt-in. Pass
-`transportPolicy: { allowHttpOrigins: [...] }` to `createSharedUnlockOffer` and the
+`transportPolicy: { allowHttpOrigins: [...] }` to both offer constructors and the
 same policy as the last argument to transcript encoding/hashing. Populate this
 list only from user-approved client configuration, never from the received
 envelope or peer message. Offers snapshot the policy. Without it, remote HTTP
@@ -210,9 +221,10 @@ the package change alone does not establish HTTP application support.
 
 Pinned synthetic fixture SHA-256 digests (excluded from the npm package):
 
-- `fixtures.json`: `a601282fec02f545ccf03dc5d3ddbe078ed7589965a7b0ae40af95854780c332`
-- `identity-proof-fixtures.json`: `0ffa563b9f72db2ca68b9197c4fb7dbfc907294dec6b61861ab57e41c83e426f`
+- `fixtures.json`: `46e825d31b7cf27d2c011761bc0156ce6822a6eec08c249a0726fcaba23d9cf4`
+- `identity-proof-fixtures.json`: `80ab2581acbf522bbbcf46945c2abb1bd190c4214836cfe8ca450fac04074a44`
 - `key-context-fixtures.json`: `9edb3ee852dd1f9d3dd5dfffae46376a7be3d6b729864c4f11552a29023dd12d`
+- `negative-fixtures.json`: `ad22a8fc69a479265c2c7726c5f62f841f1bf138c8185b787a3745ab933e06e1`
 
 ### Optional card CVV (0.9.0 candidate)
 
@@ -287,8 +299,8 @@ Byte contracts: palladin-protocol `contracts/key-wrapper/v1`,
 `contracts/identity-kdf/v2` + `v3` and `contracts/qr-sign-in/v1`. Copies of the
 registry and vectors live in `src/fixtures/` (test-only, excluded from the
 package). The `key-wrapper-v1`, `identity-kdf-v3`, `qr-sign-in-v1` and
-`shared-unlock-v1` copies are byte-identical to palladin-protocol commit
-`942f3bb9c416f6df8db94fd1c72c81c3602bd93b`.
+`shared-unlock-v2` copies are byte-identical to palladin-protocol commit
+`5b97f3a120c05ec45ffe1413af59844fdb7d72a3`.
 
 **Key wrapper.** `sealKey(descriptor, key, recipient)` returns the base64url
 package; `openKey(descriptor, package, recipient)` returns the 32-byte key.

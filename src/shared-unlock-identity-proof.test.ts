@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import rawFixture from './fixtures/shared-unlock-v1/identity-proof-fixtures.json'
+import rawFixture from './fixtures/shared-unlock-v2/identity-proof-fixtures.json'
 import { loadSodium } from './sodium-loader'
 import { fromBase64Url, toBase64Url } from './encoding'
 import { createSharedUnlockIdentityProofSigner, encodeSharedUnlockIdentityProof } from './shared-unlock-identity-proof'
