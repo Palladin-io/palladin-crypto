@@ -28,6 +28,17 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "Exact generated synthetic HKDF outputs in the withdrawn shared-unlock v1 fixture, retained in Git history"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^src/fixtures/shared-unlock-v1/fixtures\.json$''']
+regexes = [
+  '''"derivedKey": "xuPH9ggKBiyRGfLCU5iV_kBLBZwB0eoD3csScCd7fBQ"''',
+  '''"derivedKey": "9FfyDALwGrZQqN3mlVD4Jo2qPRDdk8qC2RIiWS3c8Io"''',
+]
+
+[[allowlists]]
 description = "Exact generated synthetic X-Wing/HKDF outputs in the shared-unlock v2 conformance fixture"
 targetRules = ["generic-api-key"]
 condition = "AND"
