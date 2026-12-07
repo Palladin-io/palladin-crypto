@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { projectSignInDiscoveryField, SIGN_IN_FIELD_TYPE, SIGN_IN_FIELD_TYPE_V2, signInAllowedAccess, signInV2AllowedAccess } from './sign-in-method'
 import { scriptExecutionMetadataSchema } from './script-execution-metadata'
 import { generateTotp } from './totp'
+import { normalizeLegacyCustomFields } from './legacy-mobile-custom-fields'
 
 export const AGENT_FIELD_ACCESS = [
   'never',
@@ -429,7 +430,7 @@ export const encodeScriptReferencePayload = (value: GrantPayloadV1): Uint8Array 
 
 export const parseMemberVaultMetadata = (bytes: Uint8Array): MemberVaultMetadataV1 => parse(bytes, memberVaultMetadataSchema)
 export const parseMemberIndex = (bytes: Uint8Array): MemberIndexV1 => parse(bytes, memberIndexSchema)
-export function parseMemberSecret(bytes: Uint8Array): MemberSecretV1 { const value = parse(bytes, memberSecretSchema); assertPolicy(value); return value }
+export function parseMemberSecret(bytes: Uint8Array): MemberSecretV1 { const value = parse(bytes, z.preprocess(normalizeLegacyCustomFields, memberSecretSchema)); assertPolicy(value); return value }
 export const parseAgentDiscovery = (bytes: Uint8Array): AgentDiscoveryV1 => parse(bytes, agentDiscoverySchema)
 export const parseGrantPayload = (bytes: Uint8Array): GrantPayloadV1 => validateCurrentGrantPayload(parse(bytes, grantPayloadSchema))
 
