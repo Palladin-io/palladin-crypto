@@ -222,9 +222,29 @@ the package change alone does not establish HTTP application support.
 Pinned synthetic fixture SHA-256 digests (excluded from the npm package):
 
 - `fixtures.json`: `46e825d31b7cf27d2c011761bc0156ce6822a6eec08c249a0726fcaba23d9cf4`
-- `identity-proof-fixtures.json`: `80ab2581acbf522bbbcf46945c2abb1bd190c4214836cfe8ca450fac04074a44`
+- `identity-proof-fixtures.json`: `e6a3888f31399bb5c8a7f1acb8361be15a0115ccec9528eedc2cba407465f6e1`
 - `key-context-fixtures.json`: `9edb3ee852dd1f9d3dd5dfffae46376a7be3d6b729864c4f11552a29023dd12d`
-- `negative-fixtures.json`: `ad22a8fc69a479265c2c7726c5f62f841f1bf138c8185b787a3745ab933e06e1`
+- `negative-fixtures.json`: `04cc25748139be52f6bcffd448f05ec412d22cb12b6997aae223b5a4a4eb7705`
+
+### Local channels and shared unlock proof on post-quantum crypto (CVT-690)
+
+`createInjectClientSession` implements the extension side of palladin-protocol
+`inject-provider/v2` (`palladin.inject-provider.v2`): the extension generates a
+fresh X-Wing key pair, the native host encapsulates once and signs the transcript
+with its hybrid Ed25519 + ML-DSA-65 key (signing key kind 8), and the extension
+verifies it with the key from the `session.offer` on the same port. Pass the raw
+offer as `offer`; `parseInjectSessionOffer` and every handshake or frame failure
+throw `InjectChannelError` with the contract code, and a v1 offer or frame fails
+with `unsupported-protocol`. The v1 session (X25519 + Ed25519) is removed. The
+application messages inside frames keep `INJECT_PROVIDER_PROTOCOL`
+(`palladin.inject-provider.v1`).
+
+The shared unlock receiver proof is `palladin.shared-unlock.identity-proof.v2`:
+a RAM-only hybrid key (signing key kind 9) and a hedged signature over a message
+that starts with `PLDNV2SIG:SHARED-UNLOCK-PROOF:` and names the suite. The proof
+public key has 1984 bytes and the signature 3373 bytes. `sign` is now
+asynchronous and checks the caller's authority again before it releases the
+proof. Breaking change for consumers of both APIs.
 
 ### Optional card CVV (0.9.0 candidate)
 

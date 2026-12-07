@@ -39,7 +39,9 @@
   "reservedKeyKinds": [
     { "id": 2, "name": "agent-signing", "reason": "signature key; never a wrapper recipient" },
     { "id": 3, "name": "vault-signing", "reason": "signature key; never a wrapper recipient" },
-    { "id": 7, "name": "organization-approver-signing", "reason": "signature key; never a wrapper recipient" }
+    { "id": 7, "name": "organization-approver-signing", "reason": "signature key; never a wrapper recipient" },
+    { "id": 8, "name": "browser-host-signing", "reason": "signature key; never a wrapper recipient" },
+    { "id": 9, "name": "shared-unlock-proof-signing", "reason": "signature key; never a wrapper recipient" }
   ],
   "purposes": [
     { "id": 1, "name": "member-vault-key", "owner": "vault-v2", "scopeBitmap": 35, "recipientKeyKinds": [5], "memberKeyGeneration": "required", "parentDescriptorHash": "forbidden" },

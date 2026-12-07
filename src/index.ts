@@ -185,7 +185,23 @@ export { toBase64, fromBase64, toBase64Url, fromBase64Url } from './encoding'
 // --- Canonical Vault protocol 2 (frozen PLDNENV2 / PLDNKDF2 contract) ---
 export * from './crypto-suite'
 export * from './canonical-aad'
-export * from './inject-provider-channel'
+export {
+  INJECT_PROVIDER_PROTOCOL,
+  INJECT_PROVIDER_SESSION_PROTOCOL,
+  InjectChannelError,
+  createInjectClientSession,
+  parseInjectSessionOffer,
+} from './inject-provider-channel'
+export type {
+  CreateInjectClientSessionOptions,
+  InjectChannelErrorCode,
+  InjectClientSession,
+  InjectSecureChannel,
+  InjectSecureFrame,
+  InjectSessionOffer,
+  InjectSessionOpen,
+  InjectSessionReady,
+} from './inject-provider-channel'
 export * from './shared-unlock'
 export * from './envelope'
 export * from './hkdf'
@@ -255,7 +271,17 @@ export type {
 } from './payload-types'
 
 // --- Browser shared unlock receiver proof (candidate Identity contract) ---
-export * from './shared-unlock-identity-proof'
+export {
+  SHARED_UNLOCK_IDENTITY_PROOF_PROTOCOL,
+  createSharedUnlockIdentityProofSigner,
+  encodeSharedUnlockIdentityProof,
+} from './shared-unlock-identity-proof'
+export type {
+  SharedUnlockIdentityProofContext,
+  SharedUnlockIdentityProofSigner,
+  SharedUnlockIdentityProofSignerOptions,
+  SharedUnlockProofPurpose,
+} from './shared-unlock-identity-proof'
 export * from './shared-unlock-key-context'
 
 export * from './entry-share'

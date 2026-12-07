@@ -30,6 +30,8 @@ export const SIGNING_KEY_KIND = {
   agentSigning: 2,
   vaultSigning: 3,
   organizationApproverSigning: 7,
+  browserHostSigning: 8,
+  sharedUnlockProofSigning: 9,
 } as const
 
 export const SIGNATURE_SUITE_ERROR_CODES = [
