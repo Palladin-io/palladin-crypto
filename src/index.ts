@@ -162,7 +162,7 @@ export { fromWireKeyWrapperDescriptor, toWireKeyWrapperDescriptor } from './key-
 export type { WireKeyWrapperDescriptor, WireKeyWrapperPurpose, WireRecipientKeyKind } from './key-wrapper/wire'
 export type { KeyWrapperDescriptor, KeyWrapperRecipient, RecipientKeyPair } from './key-wrapper/key-wrapper'
 
-// --- Signature suites (signature-suite v1 registry; no structure uses the hybrid suite yet) ---
+// --- Signature suites (signature-suite v1 registry; the Agent signs encrypted reasons with the hybrid suite) ---
 export {
   SIGNATURE_SUITE,
   SIGNATURE_SUITE_ERROR_CODES,
