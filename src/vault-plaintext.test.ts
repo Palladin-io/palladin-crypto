@@ -9,6 +9,7 @@ import {
   presentationIconReference,
   type MemberSecretV1,
 } from './vault-plaintext'
+import * as current from './current-vault-plaintext'
 
 const secret: MemberSecretV1 = {
   schema: 'palladin.member-secret.v1',
@@ -40,7 +41,14 @@ describe('Vault plaintext v1', () => {
     expect(parseMemberSecret(encoded)).toEqual(secret)
   })
 
-  it('reads legacy mobile custom fields as canonical fields but never writes them', () => {
+  interface MemberSecretCodec {
+    parseMemberSecret: (bytes: Uint8Array) => unknown
+    encodeMemberSecret: (value: never) => Uint8Array
+  }
+  it.each<[string, MemberSecretCodec]>([
+    ['vault-plaintext', { parseMemberSecret, encodeMemberSecret }],
+    ['current-vault-plaintext', { parseMemberSecret: current.parseMemberSecret, encodeMemberSecret: current.encodeMemberSecret }],
+  ])('%s reads legacy mobile custom fields as canonical fields but never writes them', (_name, codec) => {
     const legacy = {
       ...secret,
       content: {
@@ -49,10 +57,10 @@ describe('Vault plaintext v1', () => {
       },
     }
     const bytes = new TextEncoder().encode(JSON.stringify(legacy))
-    expect(parseMemberSecret(bytes)).toEqual(secret)
-    expect(() => encodeMemberSecret(legacy as unknown as MemberSecretV1)).toThrow()
+    expect(codec.parseMemberSecret(bytes)).toEqual(secret)
+    expect(() => codec.encodeMemberSecret(legacy as never)).toThrow()
     const ambiguous = { ...legacy, content: { ...legacy.content, customFields: [{ ...legacy.content.customFields[0], type: 'text' }] } }
-    expect(() => parseMemberSecret(new TextEncoder().encode(JSON.stringify(ambiguous)))).toThrow()
+    expect(() => codec.parseMemberSecret(new TextEncoder().encode(JSON.stringify(ambiguous)))).toThrow()
   })
 
   it('rejects duplicate properties, unknown top-level fields, and unsafe policy maps', () => {

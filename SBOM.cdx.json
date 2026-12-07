@@ -10,13 +10,13 @@
       }
     ],
     "component": {
-      "bom-ref": "pkg:npm/%40palladin/crypto@0.17.1",
+      "bom-ref": "pkg:npm/%40palladin/crypto@0.17.2",
       "type": "library",
       "group": "@palladin",
       "name": "crypto",
-      "version": "0.17.1",
+      "version": "0.17.2",
       "description": "Candidate shared zero-knowledge crypto package for Palladin clients; consumer cutover is pending.",
-      "purl": "pkg:npm/%40palladin/crypto@0.17.1",
+      "purl": "pkg:npm/%40palladin/crypto@0.17.2",
       "licenses": [
         {
           "license": {
@@ -246,7 +246,7 @@
   ],
   "dependencies": [
     {
-      "ref": "pkg:npm/%40palladin/crypto@0.17.1",
+      "ref": "pkg:npm/%40palladin/crypto@0.17.2",
       "dependsOn": [
         "pkg:npm/%40noble/hashes@2.4.0",
         "pkg:npm/%40scure/bip39@2.2.0",
