@@ -162,6 +162,23 @@ export { fromWireKeyWrapperDescriptor, toWireKeyWrapperDescriptor } from './key-
 export type { WireKeyWrapperDescriptor, WireKeyWrapperPurpose, WireRecipientKeyKind } from './key-wrapper/wire'
 export type { KeyWrapperDescriptor, KeyWrapperRecipient, RecipientKeyPair } from './key-wrapper/key-wrapper'
 
+// --- Signature suites (signature-suite v1 registry; no structure uses the hybrid suite yet) ---
+export {
+  SIGNATURE_SUITE,
+  SIGNATURE_SUITE_ERROR_CODES,
+  SIGNING_KEY_KIND,
+  SignatureSuiteError,
+} from './signature-suite/registry'
+export type { SignatureSuiteId, SignatureSuiteErrorCode } from './signature-suite/registry'
+export {
+  signWithSuite,
+  verifyWithSuite,
+  signingKeyFingerprint,
+  generateSigningKeyPair,
+  deriveSigningPublicKey,
+} from './signature-suite/signature-suite'
+export type { SigningKeyPublication, PinnedSigningKey, SignatureEnvelope, SigningKeyPair } from './signature-suite/signature-suite'
+
 // --- Encoding ---
 export { toBase64, fromBase64, toBase64Url, fromBase64Url } from './encoding'
 

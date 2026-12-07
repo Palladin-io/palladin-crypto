@@ -29,6 +29,11 @@ MCP-agent clients can decrypt it.
   `sealKey`/`openKey` with a `wrapperSuiteId`; algorithm code lives only in
   `src/key-wrapper/suites/`. A new suite needs a palladin-protocol registry
   entry and vectors first. Only an `active` suite seals.
+- **Signature suites come from the registry.** Signatures with a
+  `signatureSuiteId` use `signWithSuite`/`verifyWithSuite`; algorithm code lives
+  only in `src/signature-suite/suites/`. The verifier takes the suite from the
+  pinned signing key publication, never from the envelope. Production ML-DSA
+  signing is hedged; deterministic randomness exists only to reproduce vectors.
 
 ## Provider abstraction
 
@@ -57,6 +62,7 @@ src/
   device-pairing.ts        # Secret Key transfer between devices (X-Wing)
   browser-device-wrapper.ts # Account Secret under a non-extractable WebCrypto key
   key-wrapper/             # Algorithm-neutral key wrapper: registry, API, suites/
+  signature-suite/         # Signature suites (Ed25519, RFC 10073 Ed25519 + ML-DSA-65): registry, API, suites/
   sodium.ts                # keypair + symmetric helpers (via provider)
   encoding.ts              # base64 <-> bytes
   entry-crypto.ts          # encrypt/decrypt entry payloads

@@ -27,4 +27,13 @@ describe('public Protocol 2 API', () => {
       expect(publicApi).not.toHaveProperty(name)
     }
   })
+
+  it('exposes signatures only through the suite registry API', () => {
+    for (const name of ['signWithSuite', 'verifyWithSuite', 'signingKeyFingerprint', 'generateSigningKeyPair', 'SIGNATURE_SUITE']) {
+      expect(publicApi).toHaveProperty(name)
+    }
+    for (const name of ['compositeSign', 'compositeVerify', 'ml_dsa65']) {
+      expect(publicApi).not.toHaveProperty(name)
+    }
+  })
 })
