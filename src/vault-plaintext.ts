@@ -45,6 +45,34 @@ const customField = z.object({
   value: jsonValue,
 }).strict()
 
+// Mobile releases before CVT-684 wrote `{id: <uuid>, label, kind, value, includeInMemberIndex}`.
+// Immutable Entry history still holds those authenticated versions, so reads normalize them
+// to the canonical shape while every write path keeps accepting only the canonical schema.
+const legacyMobileCustomField = z.object({
+  id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
+  label: normalizedString.min(1).max(128),
+  kind: normalizedString.min(1).max(64),
+  value: jsonValue,
+  includeInMemberIndex: z.boolean().optional(),
+}).strict().transform(({ id, label, kind, value }) => ({ id: `custom:${id}`, label, type: kind, value }))
+
+function normalizeLegacyCustomFields(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value
+  const secret = value as { content?: unknown }
+  const content = secret.content as { customFields?: unknown } | undefined
+  if (typeof content !== 'object' || content === null || !Array.isArray(content.customFields)) return value
+  return {
+    ...secret,
+    content: {
+      ...content,
+      customFields: content.customFields.map((field) => {
+        const legacy = legacyMobileCustomField.safeParse(field)
+        return legacy.success ? legacy.data : field
+      }),
+    },
+  }
+}
+
 const keyContent = z.object({
   value: normalizedString,
   notes: nullableString,
@@ -313,7 +341,7 @@ export const encodeGrantPayload = (value: GrantPayloadV1): Uint8Array => encodeC
 
 export const parseMemberVaultMetadata = (bytes: Uint8Array): MemberVaultMetadataV1 => parse(bytes, memberVaultMetadataSchema)
 export const parseMemberIndex = (bytes: Uint8Array): MemberIndexV1 => parse(bytes, memberIndexSchema)
-export function parseMemberSecret(bytes: Uint8Array): MemberSecretV1 { const value = parse(bytes, memberSecretSchema); assertPolicy(value); return value }
+export function parseMemberSecret(bytes: Uint8Array): MemberSecretV1 { const value = parse(bytes, z.preprocess(normalizeLegacyCustomFields, memberSecretSchema)); assertPolicy(value); return value }
 export const parseAgentDiscovery = (bytes: Uint8Array): AgentDiscoveryV1 => parse(bytes, agentDiscoverySchema)
 export const parseGrantPayload = (bytes: Uint8Array): GrantPayloadV1 => parse(bytes, grantPayloadSchema)
 
