@@ -188,3 +188,21 @@ paths = [
   '''^src/fixtures/client-signing-keys-v1/(contract|fixture)\.json$''',
   '''^src/fixtures/key-wrapper-v1/vectors\.json$''',
 ]
+
+[[allowlists]]
+description = "Synthetic cross-implementation vectors for the Rust core, pinned byte for byte by vectors/*/SHA256SUMS or their recorded source digest"
+paths = [
+  '''^vectors/protocol/.*\.json$''',
+  '''^vectors/agent/v2/.*\.json$''',
+  '''^vectors/primitives/javascript-reference\.json$''',
+  '''^vectors/acvp/.*\.json$''',
+  '''^vectors/mldsa65-aws-lc\.json$''',
+]
+
+[[allowlists]]
+description = "Rust lockfile checksums and synthetic test keys ported from the agent runtime's own allowlist"
+paths = [
+  '''^rust/Cargo\.lock$''',
+  '''^rust/crates/palladin-crypto/tests/script_execution_vectors\.rs$''',
+  '''^rust/crates/palladin-crypto/src/runtime_totp_tests\.rs$''',
+]

@@ -58,7 +58,6 @@ ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc", "ze
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
-missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"

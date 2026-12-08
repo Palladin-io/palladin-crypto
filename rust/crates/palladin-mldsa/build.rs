@@ -47,7 +47,7 @@ fn main() {
             .define("MLD_CONFIG_USE_NATIVE_BACKEND_FIPS202", None);
     }
     let compiler = build.get_compiler();
-    if compiler.is_like_msvc() && !compiler.is_like_clang() {
+    if compiler.is_like_msvc() && !compiler.is_like_clang_cl() {
         panic!(
             "palladin-mldsa needs clang on Windows (MSVC cl.exe cannot compile the binding); \
              set CC to clang-cl, for example CC_x86_64_pc_windows_msvc=clang-cl"

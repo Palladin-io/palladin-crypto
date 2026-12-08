@@ -25,7 +25,6 @@ serde_json.workspace = true
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
-missing_debug_implementations = "warn"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"

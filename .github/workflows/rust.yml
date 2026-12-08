@@ -130,9 +130,12 @@ jobs:
           persist-credentials: false
       - name: Use LLVM clang (wasm32 backend) for the vendored C
         run: |
-          echo "CC_wasm32_unknown_unknown=clang" >> "$GITHUB_ENV"
-          echo "AR_wasm32_unknown_unknown=llvm-ar" >> "$GITHUB_ENV"
+          set -euo pipefail
+          version="$(clang -dumpversion | cut -d. -f1)"
+          archiver="$(command -v llvm-ar || command -v "llvm-ar-$version")"
           clang -print-targets | grep -q wasm32
+          echo "CC_wasm32_unknown_unknown=clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=$archiver" >> "$GITHUB_ENV"
       - run: rustup target add wasm32-unknown-unknown
       - name: Build
         run: cargo build -p palladin-crypto-wasm --locked --profile release-wasm --target wasm32-unknown-unknown
