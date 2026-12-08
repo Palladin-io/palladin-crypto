@@ -1,9 +1,7 @@
-import { deriveHkdfSha256, sha256Digest } from './portable-sha256'
 import { fromBase64Url, toBase64Url } from './encoding'
-import { coreReady } from './core/wasm'
-import { generateXWingSeed, xwingDecapsulate, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
-import { SIGNATURE_SUITE, SIGNING_KEY_KIND } from './signature-suite/registry'
-import { signingKeyFingerprint, verifyWithSuite, type PinnedSigningKey, type SigningKeyPublication } from './signature-suite/signature-suite'
+import { call, coreReady } from './core/wasm'
+import { generateXWingSeed, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
+import { SIGNATURE_SUITE } from './signature-suite/registry'
 
 /**
  * palladin-protocol `contracts/inject-provider/v2/contract.json`. The session protocol is v2;
@@ -13,13 +11,7 @@ import { signingKeyFingerprint, verifyWithSuite, type PinnedSigningKey, type Sig
 export const INJECT_PROVIDER_SESSION_PROTOCOL = 'palladin.inject-provider.v2' as const
 export const INJECT_PROVIDER_PROTOCOL = 'palladin.inject-provider.v1' as const
 
-const SESSION_SUITE = 'XWING-HKDF-SHA256-XCHACHA20POLY1305'
 const SIGNATURE_SUITE_ID = SIGNATURE_SUITE.ed25519MlDsa65
-const SIGNATURE_CONTEXT = 'PLDNV2SIG:INJECT-PROVIDER-SESSION:'
-const SESSION_ID_PREFIX = `${INJECT_PROVIDER_SESSION_PROTOCOL}\0session-id\0`
-const SESSION_KEYS_INFO = `${INJECT_PROVIDER_SESSION_PROTOCOL}\0session-keys\0`
-const SECURE_FRAME_PREFIX = `${INJECT_PROVIDER_SESSION_PROTOCOL}\0secure-frame\0`
-const HOST_KEY_VERSION = 1
 const HOST_PUBLIC_KEY_BYTES = 1984
 const HOST_SIGNATURE_BYTES = 3373
 const KEM_CIPHERTEXT_BYTES = 1120
@@ -27,7 +19,6 @@ const NONCE_BYTES = 32
 const EXTENSION_ORIGIN = /^(?:chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|safari-web-extension:\/\/[A-Za-z0-9.-]+)\/$/
 const MAX_PLAINTEXT_BYTES = 768 * 1024
 const MAX_SEQUENCE = 0xffff_ffff_ffff_ffffn
-const textEncoder = new TextEncoder()
 
 export type InjectChannelErrorCode =
   | 'unsupported-protocol' | 'shape' | 'suite' | 'encoding' | 'kem-ciphertext' | 'binding'
@@ -41,6 +32,8 @@ export class InjectChannelError extends Error {
   }
 }
 const fail = (code: InjectChannelErrorCode): never => { throw new InjectChannelError(code) }
+const injectError = (kind: string, detail: string): Error | undefined =>
+  kind === 'InjectChannelError' ? new InjectChannelError(detail as InjectChannelErrorCode) : undefined
 
 export interface InjectSessionOffer {
   readonly protocol: typeof INJECT_PROVIDER_SESSION_PROTOCOL
@@ -92,50 +85,9 @@ export interface CreateInjectClientSessionOptions {
   readonly offer: unknown
 }
 
-function concat(...parts: readonly Uint8Array[]): Uint8Array {
-  const output = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0))
-  let offset = 0
-  for (const part of parts) {
-    output.set(part, offset)
-    offset += part.length
-  }
-  return output
-}
 
-function item(value: Uint8Array): Uint8Array {
-  const length = new Uint8Array(4)
-  new DataView(length.buffer).setUint32(0, value.length, false)
-  return concat(length, value)
-}
 
-function u64be(value: bigint): Uint8Array {
-  if (value < 0n || value > MAX_SEQUENCE) throw new TypeError('Sequence is outside uint64')
-  const output = new Uint8Array(8)
-  new DataView(output.buffer).setBigUint64(0, value, false)
-  return output
-}
 
-function transcript(parts: {
-  extensionOrigin: string
-  extensionNonce: Uint8Array
-  extensionKemPublicKey: Uint8Array
-  hostNonce: Uint8Array
-  kemCiphertext: Uint8Array
-  hostSigningPublicKey: Uint8Array
-}): Uint8Array {
-  return concat(
-    textEncoder.encode(SIGNATURE_CONTEXT),
-    item(textEncoder.encode(INJECT_PROVIDER_SESSION_PROTOCOL)),
-    item(textEncoder.encode(SESSION_SUITE)),
-    item(textEncoder.encode(SIGNATURE_SUITE_ID)),
-    item(textEncoder.encode(parts.extensionOrigin)),
-    item(parts.extensionNonce),
-    item(parts.extensionKemPublicKey),
-    item(parts.hostNonce),
-    item(parts.kemCiphertext),
-    item(parts.hostSigningPublicKey),
-  )
-}
 
 function message(value: unknown, type: string, keys: readonly string[]): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail('shape')
@@ -178,25 +130,7 @@ export function parseInjectSessionOffer(value: unknown): InjectSessionOffer {
   return offer as unknown as InjectSessionOffer
 }
 
-function frameNonce(base: Uint8Array, sequence: bigint): Uint8Array {
-  const output = new Uint8Array(base)
-  const encoded = u64be(sequence)
-  for (let index = 0; index < encoded.length; index++) {
-    output[output.length - encoded.length + index] ^= encoded[index]
-  }
-  return output
-}
 
-function frameAad(sessionId: string, direction: 'host-to-extension' | 'extension-to-host', sequence: bigint): Uint8Array {
-  return concat(
-    textEncoder.encode(SECURE_FRAME_PREFIX),
-    textEncoder.encode(sessionId),
-    new Uint8Array([0]),
-    textEncoder.encode(direction),
-    new Uint8Array([0]),
-    u64be(sequence),
-  )
-}
 
 class SecureChannel implements InjectSecureChannel {
   private outboundSequence = 0n
@@ -216,13 +150,13 @@ class SecureChannel implements InjectSecureChannel {
     if (!(plaintext instanceof Uint8Array) || plaintext.length < 1 || plaintext.length > MAX_PLAINTEXT_BYTES) {
       throw new TypeError('Secure-frame plaintext exceeds the permitted size')
     }
-    const core = await coreReady()
+    await coreReady()
     this.assertActive()
     const sequence = this.outboundSequence
-    const nonce = frameNonce(this.outboundNonceBase, sequence)
-    const aad = frameAad(this.sessionId, 'extension-to-host', sequence)
-    try {
-      const ciphertext = core.xchachaSeal(plaintext, aad, nonce, this.outboundKey)
+    {
+      const ciphertext = call((core) => core.injectSealFrame(
+        this.outboundKey, this.outboundNonceBase, this.sessionId, 'extension-to-host', sequence.toString(10), plaintext,
+      ), injectError)
       this.outboundSequence += 1n
       return {
         protocol: INJECT_PROVIDER_SESSION_PROTOCOL,
@@ -231,9 +165,6 @@ class SecureChannel implements InjectSecureChannel {
         sequence: sequence.toString(10),
         ciphertext: toBase64Url(ciphertext),
       }
-    } finally {
-      wipeBytes(nonce)
-      wipeBytes(aad)
     }
   }
 
@@ -253,24 +184,14 @@ class SecureChannel implements InjectSecureChannel {
       fail('frame')
     }
     try {
-      const core = await coreReady()
+      await coreReady()
       this.assertActive()
       if (sequence !== this.inboundSequence) fail('frame')
-      const nonce = frameNonce(this.inboundNonceBase, sequence)
-      const aad = frameAad(this.sessionId, 'host-to-extension', sequence)
-      try {
-        let plaintext: Uint8Array
-        try {
-          plaintext = core.xchachaOpen(ciphertext, aad, nonce, this.inboundKey)
-        } catch {
-          return fail('authentication')
-        }
-        this.inboundSequence += 1n
-        return plaintext
-      } finally {
-        wipeBytes(nonce)
-        wipeBytes(aad)
-      }
+      const plaintext = call((core) => core.injectOpenFrame(
+        this.inboundKey, this.inboundNonceBase, this.sessionId, 'host-to-extension', sequence.toString(10), ciphertext,
+      ), injectError)
+      this.inboundSequence += 1n
+      return plaintext
     } finally {
       ciphertext.fill(0)
     }
@@ -323,19 +244,6 @@ export async function createInjectClientSessionWithMaterial(
     extensionNonce: toBase64Url(extensionNonce),
     extensionKemPublicKey: toBase64Url(extensionKemPublicKey),
   }
-  const publication: SigningKeyPublication = {
-    signatureSuiteId: SIGNATURE_SUITE_ID,
-    keyKind: SIGNING_KEY_KIND.browserHostSigning,
-    keyVersion: HOST_KEY_VERSION,
-    publicKey: offer.hostSigningPublicKey,
-  }
-  // The port-scoped offer key is the pin; the browser allowlist, not this key, admits the extension.
-  const pinned: PinnedSigningKey = {
-    signatureSuiteId: SIGNATURE_SUITE_ID,
-    keyKind: SIGNING_KEY_KIND.browserHostSigning,
-    keyVersion: HOST_KEY_VERSION,
-    fingerprint: toBase64Url(signingKeyFingerprint(publication)),
-  }
   let disposed = false
   let accepting = false
 
@@ -361,39 +269,17 @@ export async function createInjectClientSessionWithMaterial(
         const kemCiphertext = exactBytes(ready.kemCiphertext, KEM_CIPHERTEXT_BYTES, 'kem-ciphertext')
         const signature = exactBytes(ready.signature, HOST_SIGNATURE_BYTES)
         exactBytes(ready.sessionId, 32)
-        const signedTranscript = transcript({
-          extensionOrigin: options.extensionOrigin,
-          extensionNonce,
-          extensionKemPublicKey,
-          hostNonce,
-          kemCiphertext,
-          hostSigningPublicKey,
-        })
         try {
-          try {
-            await verifyWithSuite({
-              pinned,
-              publication,
-              envelope: { signatureSuiteId: SIGNATURE_SUITE_ID, signature: ready.signature as string },
-              context: SIGNATURE_CONTEXT,
-              message: signedTranscript,
-            })
-          } catch {
-            fail('signature')
-          }
-          const sessionIdBytes = sha256Digest(concat(textEncoder.encode(SESSION_ID_PREFIX), signedTranscript, signature))
-          const expectedSessionId = toBase64Url(sessionIdBytes)
-          wipeBytes(sessionIdBytes)
-          if (ready.sessionId !== expectedSessionId) fail('session-id')
+          // Signature verification was asynchronous; a concurrent second ready frame must still see `accepting`.
+          await coreReady()
           if (disposed) fail('disposed')
-          const shared = xwingDecapsulate(kemCiphertext, kemSeed)
-          const salt = sha256Digest(signedTranscript)
-          const material = deriveHkdfSha256(shared, salt, textEncoder.encode(SESSION_KEYS_INFO), 112)
-          wipeBytes(shared)
-          wipeBytes(salt)
+          const material = call((core) => core.injectAcceptReady(
+            options.extensionOrigin, extensionNonce, kemSeed, hostNonce, kemCiphertext, hostSigningPublicKey, signature,
+            ready.sessionId as string,
+          ), injectError)
           try {
             const channel = new SecureChannel(
-              expectedSessionId,
+              ready.sessionId as string,
               material.slice(32, 64),
               material.slice(0, 32),
               material.slice(88, 112),
@@ -405,7 +291,6 @@ export async function createInjectClientSessionWithMaterial(
             wipeBytes(material)
           }
         } finally {
-          wipeBytes(signedTranscript)
           wipeBytes(hostNonce)
           wipeBytes(kemCiphertext)
           wipeBytes(signature)

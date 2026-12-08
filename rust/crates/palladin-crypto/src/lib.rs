@@ -10,6 +10,7 @@ mod grant;
 pub mod grant_producer;
 mod hybrid_signing;
 mod identity;
+pub mod inject_session;
 pub mod js_value;
 mod key_wrapper;
 pub mod key_wrapper_api;

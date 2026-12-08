@@ -243,3 +243,80 @@ pub fn qr_sign_in_open(
         .map(|plaintext| plaintext.to_vec())
         .map_err(core_error)
 }
+
+use palladin_crypto::inject_session::{self, ReadyInput};
+
+/// The 112-byte session material after the host signature and session id verify.
+#[wasm_bindgen(js_name = injectAcceptReady)]
+#[allow(clippy::too_many_arguments)]
+pub fn inject_accept_ready(
+    extension_origin: &str,
+    extension_nonce: &[u8],
+    extension_kem_seed: &[u8],
+    host_nonce: &[u8],
+    kem_ciphertext: &[u8],
+    host_signing_public_key: &[u8],
+    signature: &[u8],
+    session_id: &str,
+) -> Result<Vec<u8>, JsError> {
+    let input = ReadyInput {
+        extension_origin,
+        extension_nonce,
+        extension_kem_seed,
+        host_nonce,
+        kem_ciphertext,
+        host_signing_public_key,
+        signature,
+        session_id,
+    };
+    inject_session::accept_ready(&input)
+        .map(|(_, material)| material.to_vec())
+        .map_err(core_error)
+}
+
+fn sequence(value: &str) -> Result<u64, JsError> {
+    value
+        .parse()
+        .map_err(|_| error("InjectChannelError", "frame"))
+}
+
+#[wasm_bindgen(js_name = injectSealFrame)]
+pub fn inject_seal_frame(
+    key: &[u8],
+    nonce_base: &[u8],
+    session_id: &str,
+    direction: &str,
+    sequence_text: &str,
+    plaintext: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    inject_session::seal_frame(
+        key,
+        nonce_base,
+        session_id,
+        direction,
+        sequence(sequence_text)?,
+        plaintext,
+    )
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = injectOpenFrame)]
+pub fn inject_open_frame(
+    key: &[u8],
+    nonce_base: &[u8],
+    session_id: &str,
+    direction: &str,
+    sequence_text: &str,
+    ciphertext: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    inject_session::open_frame(
+        key,
+        nonce_base,
+        session_id,
+        direction,
+        sequence(sequence_text)?,
+        ciphertext,
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(core_error)
+}

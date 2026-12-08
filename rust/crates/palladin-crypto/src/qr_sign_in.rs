@@ -292,11 +292,17 @@ mod tests {
             member_key_suite_id: Some("palladin-xwing-v1"),
             account_secret: Some(&[5; 32]),
         };
-        let (kem, ciphertext) = seal(&session, &challenge, Some(pair.public_key()), &material).unwrap();
+        let (kem, ciphertext) =
+            seal(&session, &challenge, Some(pair.public_key()), &material).unwrap();
         let opened = open(&session, &[8; 32], &kem, &ciphertext).unwrap();
         assert_eq!(&opened[..32], &[3; 32]);
         assert_eq!(&opened[opened.len() - 32..], &[5; 32]);
         let other = to_base64_url(&[9; 32]);
-        assert_eq!(seal(&session, &other, Some(pair.public_key()), &material).unwrap_err().message, "challenge-mismatch");
+        assert_eq!(
+            seal(&session, &other, Some(pair.public_key()), &material)
+                .unwrap_err()
+                .message,
+            "challenge-mismatch"
+        );
     }
 }
