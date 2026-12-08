@@ -36,7 +36,7 @@ describe('key-wrapper wire descriptors', () => {
   })
 
   it('rejects unregistered numeric values when writing to the wire', () => {
-    expect(() => toWireKeyWrapperDescriptor({ ...descriptors[0], purpose: 10 })).toThrow('unsupported-purpose')
+    expect(() => toWireKeyWrapperDescriptor({ ...descriptors[0], purpose: 11 })).toThrow('unsupported-purpose')
     expect(() => toWireKeyWrapperDescriptor({ ...descriptors[0], recipientKeyKind: 2 })).toThrow('malformed-descriptor')
   })
 })

@@ -178,6 +178,14 @@ export {
   deriveSigningPublicKey,
 } from './signature-suite/signature-suite'
 export type { SigningKeyPublication, PinnedSigningKey, SignatureEnvelope, SigningKeyPair } from './signature-suite/signature-suite'
+export {
+  VAULT_SIGNING_KEY_CONTINUITY_CONTEXT,
+  deriveApproverHybridSigningKey,
+  pinSigningKey,
+  signVaultObjectWithSuite,
+  vaultSigningKeyContinuityTranscript,
+  verifyVaultObjectWithSuite,
+} from './client-signing-keys'
 
 // --- Encoding ---
 export { toBase64, fromBase64, toBase64Url, fromBase64Url } from './encoding'

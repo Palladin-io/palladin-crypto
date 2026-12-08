@@ -19,14 +19,15 @@ export function isKeyWrapperSuiteId(value: unknown): value is KeyWrapperSuiteId 
 
 export type KeyWrapperSuiteStatus = 'active' | 'read-only' | 'retired'
 
-const ALL_PURPOSES = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const
+const LEGACY_PURPOSES = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const
+const XWING_PURPOSES = [...LEGACY_PURPOSES, 10] as const
 
 export const KEY_WRAPPER_SUITES: Readonly<Record<KeyWrapperSuiteId, {
   readonly status: KeyWrapperSuiteStatus
   readonly purposes: readonly number[]
 }>> = Object.freeze({
-  'palladin-xwing-v1': { status: 'active', purposes: ALL_PURPOSES },
-  'palladin-x25519-sealed-box-v1': { status: 'read-only', purposes: ALL_PURPOSES },
+  'palladin-xwing-v1': { status: 'active', purposes: XWING_PURPOSES },
+  'palladin-x25519-sealed-box-v1': { status: 'read-only', purposes: LEGACY_PURPOSES },
 })
 
 export const SUITE_LIFECYCLE: Readonly<Record<KeyWrapperSuiteStatus, { readonly seal: boolean, readonly open: boolean }>> = Object.freeze({
@@ -75,6 +76,7 @@ export const KEY_WRAPPER_PURPOSE = {
   submissionDek: 7,
   approverMessagePrivateKey: 8,
   approverSigningPrivateKey: 9,
+  approverHybridSigningSeedRoot: 10,
 } as const
 
 export type KeyWrapperPurpose = (typeof KEY_WRAPPER_PURPOSE)[keyof typeof KEY_WRAPPER_PURPOSE]
@@ -100,6 +102,7 @@ export const PURPOSE_RULES: Readonly<Record<KeyWrapperPurpose, PurposeRule>> = O
   7: { scopeBitmap: 25, recipientKeyKinds: [agentEncryption, organizationApproverMessage], memberKeyGeneration: 'forbidden', parentDescriptorHash: 'required' },
   8: { scopeBitmap: 33, recipientKeyKinds: [memberEncryption], memberKeyGeneration: 'forbidden', parentDescriptorHash: 'forbidden' },
   9: { scopeBitmap: 33, recipientKeyKinds: [memberEncryption], memberKeyGeneration: 'forbidden', parentDescriptorHash: 'forbidden' },
+  10: { scopeBitmap: 33, recipientKeyKinds: [memberEncryption], memberKeyGeneration: 'forbidden', parentDescriptorHash: 'forbidden' },
 })
 
 export const KEY_WRAPPER_ERROR_CODES = [
