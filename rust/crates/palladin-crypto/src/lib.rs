@@ -21,6 +21,7 @@ pub mod signature_suite_api;
 mod submission;
 mod suite;
 pub mod totp;
+pub mod vault_entry;
 pub mod vault_plaintext;
 mod vault_signing;
 mod vault_v2;

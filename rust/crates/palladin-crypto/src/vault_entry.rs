@@ -1,0 +1,536 @@
+//! Vault protocol 2 envelopes over JSON contracts (`VaultEnvelopeContract`), the per-purpose
+//! subkey derivation, and the canonical Entry envelope set (Entry DEK wrap, MemberIndex,
+//! MemberSecret, AgentDiscovery) shared by every client.
+//!
+//! Scope and revision checks compare each envelope with the caller's expected coordinates,
+//! never with values taken from another envelope of the same set.
+
+use secrecy::{ExposeSecret, SecretBox};
+use serde_json::{Map, Value, json};
+use zeroize::Zeroizing;
+
+use crate::canonical_aad::{self, JsError, range_error, type_error};
+use crate::encoding::{from_base64_url, to_base64_url};
+use crate::js_value::{defined, strict_equal};
+use crate::suite::{EncodedSuitePayload, VAULT_XCHACHA_V1, XChaChaVaultSuite};
+use crate::vault_plaintext::{self, MemberSecret};
+
+const MAX_ENCODED_SUITE_PAYLOAD_BYTES: usize = 1024 * 1024;
+const ENTRY_DEK_BY_VK: f64 = 8.0;
+const MEMBER_INDEX: u64 = 5;
+const MEMBER_SECRET: u64 = 6;
+const AGENT_DISCOVERY: u64 = 7;
+
+fn error(message: impl Into<String>) -> JsError {
+    JsError {
+        kind: "Error",
+        message: message.into(),
+    }
+}
+
+fn plaintext_error(error_value: vault_plaintext::PlaintextError) -> JsError {
+    use vault_plaintext::PlaintextError;
+    let kind = match error_value {
+        PlaintextError::Schema => "PlaintextSchemaError",
+        PlaintextError::InvalidJson | PlaintextError::DuplicateProperty(_) => "SyntaxError",
+        PlaintextError::InvalidUtf8
+        | PlaintextError::NonCanonicalNumber
+        | PlaintextError::UnsupportedCanonical => "TypeError",
+        _ => "Error",
+    };
+    JsError {
+        kind,
+        message: error_value.to_string(),
+    }
+}
+
+/// `toEnvelopeDescriptor`: the descriptor model of a wire contract (protocol 2, XChaCha only).
+fn to_descriptor(contract: &Value) -> Result<Value, JsError> {
+    #[allow(clippy::float_cmp)]
+    let protocol_ok =
+        defined(contract.get("protocolVersion")).and_then(crate::js_value::number) == Some(2.0);
+    if !protocol_ok
+        || contract.get("cryptoSuiteId").and_then(Value::as_str) != Some(VAULT_XCHACHA_V1)
+    {
+        return Err(error("Unsupported or downgraded Vault envelope protocol"));
+    }
+    let scope = contract.get("scope").ok_or_else(|| {
+        type_error("Cannot read properties of undefined (reading 'organizationId')")
+    })?;
+    let revision = parse_revision(contract.get("resourceRevision"))?;
+    let mut descriptor = Map::new();
+    descriptor.insert(
+        "protocolVersion".into(),
+        contract["protocolVersion"].clone(),
+    );
+    descriptor.insert("cryptoSuiteId".into(), contract["cryptoSuiteId"].clone());
+    descriptor.insert(
+        "purpose".into(),
+        contract
+            .get("purpose")
+            .cloned()
+            .unwrap_or(json!({"__palladinUndefined": true})),
+    );
+    for field in ["organizationId", "vaultId"] {
+        descriptor.insert(
+            field.into(),
+            scope
+                .get(field)
+                .cloned()
+                .unwrap_or(json!({"__palladinUndefined": true})),
+        );
+    }
+    for field in ["entryId", "grantOrRequestId", "agentId", "memberId"] {
+        if let Some(value) = defined(scope.get(field)).filter(|value| !value.is_null()) {
+            descriptor.insert(field.into(), value.clone());
+        }
+    }
+    descriptor.insert(
+        "resourceRevision".into(),
+        json!({ "__palladinBigInt": revision.to_string() }),
+    );
+    descriptor.insert(
+        "keyVersion".into(),
+        contract
+            .get("keyVersion")
+            .cloned()
+            .unwrap_or(json!({"__palladinUndefined": true})),
+    );
+    if let Some(generation) =
+        defined(contract.get("memberKeyGeneration")).filter(|value| !value.is_null())
+    {
+        descriptor.insert("memberKeyGeneration".into(), generation.clone());
+    }
+    Ok(Value::Object(descriptor))
+}
+
+fn parse_revision(value: Option<&Value>) -> Result<u64, JsError> {
+    let text = value.and_then(Value::as_str).unwrap_or_default();
+    let canonical = !text.is_empty()
+        && !text.starts_with('0')
+        && text.bytes().all(|byte| byte.is_ascii_digit());
+    if !canonical {
+        return Err(type_error(
+            "Resource revision must be a positive canonical decimal",
+        ));
+    }
+    text.parse()
+        .map_err(|_| range_error("Resource revision exceeds UInt64"))
+}
+
+/// HKDF-SHA-256 of `root` under the canonical `PLDNKDF2` context.
+pub fn derive_vault_subkey(root: &[u8], context: &Value) -> Result<Zeroizing<[u8; 32]>, JsError> {
+    let info = canonical_aad::encode_kdf_context(context)?;
+    let output = palladin_crypto_primitives::kdf::hkdf_sha256(root, &[0_u8; 32], &info, 32)
+        .map_err(|_| range_error("Invalid HKDF output length"))?;
+    let mut key = Zeroizing::new([0_u8; 32]);
+    key.copy_from_slice(&output);
+    Ok(key)
+}
+
+fn secret_key(key: &[u8]) -> Result<SecretBox<[u8; 32]>, JsError> {
+    let key: [u8; 32] = key
+        .try_into()
+        .map_err(|_| range_error("XChaCha20-Poly1305 key must be 32 bytes"))?;
+    Ok(SecretBox::new(Box::new(key)))
+}
+
+/// `sealVaultEnvelope`: the contract with its canonical base64url suite payload.
+pub fn seal_vault_envelope(
+    contract: &Value,
+    plaintext: &[u8],
+    key: &[u8],
+    extension: Option<&Value>,
+) -> Result<Value, JsError> {
+    let descriptor = to_descriptor(contract)?;
+    let aad = canonical_aad::encode_envelope_aad(&descriptor, extension)?;
+    let payload = XChaChaVaultSuite::seal(&secret_key(key)?, plaintext, &aad)
+        .map_err(|_| range_error("Encoded suite payload must be between 40 and 1048576 bytes"))?;
+    Ok(json!({ "descriptor": contract, "encodedSuitePayload": to_base64_url(payload.as_bytes()) }))
+}
+
+/// `openVaultEnvelope`: authenticates the payload under the descriptor's canonical AAD.
+pub fn open_vault_envelope(
+    envelope: &Value,
+    key: &[u8],
+    extension: Option<&Value>,
+) -> Result<Zeroizing<Vec<u8>>, JsError> {
+    let contract = envelope.get("descriptor").unwrap_or(&Value::Null);
+    let descriptor = to_descriptor(contract)?;
+    let aad = canonical_aad::encode_envelope_aad(&descriptor, extension)?;
+    let encoded = envelope
+        .get("encodedSuitePayload")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let payload =
+        from_base64_url(encoded, Some(MAX_ENCODED_SUITE_PAYLOAD_BYTES)).map_err(|error_value| {
+            JsError {
+                kind: if matches!(
+                    error_value,
+                    crate::encoding::EncodingError::EncodedTooLong
+                        | crate::encoding::EncodingError::DecodedTooLong
+                ) {
+                    "RangeError"
+                } else {
+                    "TypeError"
+                },
+                message: error_value.to_string(),
+            }
+        })?;
+    let key = secret_key(key)?;
+    let payload = EncodedSuitePayload::from_bytes(payload)
+        .map_err(|_| range_error("Encoded suite payload must be between 40 and 1048576 bytes"))?;
+    XChaChaVaultSuite::open(&key, &payload, &aad)
+        .map(|plaintext| Zeroizing::new(plaintext.expose_secret().to_vec()))
+        .map_err(|_| error("ciphertext cannot be decrypted using that key"))
+}
+
+/// `assertEnvelopeScope`: purpose and every scope identifier equal the caller's expectation.
+pub fn assert_envelope_scope(descriptor: &Value, expected: &Value) -> Result<(), JsError> {
+    let scope = descriptor.get("scope").unwrap_or(&Value::Null);
+    let absent_as_null =
+        |value: Option<&Value>| defined(value).filter(|value| !value.is_null()).cloned();
+    // `(scope.x ?? undefined) !== expected.x`: only the envelope side maps null to absent.
+    let same = |field: &str| {
+        strict_equal(
+            absent_as_null(scope.get(field)).as_ref(),
+            expected.get(field),
+        )
+    };
+    let matches = strict_equal(descriptor.get("purpose"), expected.get("purpose"))
+        && strict_equal(scope.get("organizationId"), expected.get("organizationId"))
+        && strict_equal(scope.get("vaultId"), expected.get("vaultId"))
+        && ["entryId", "grantOrRequestId", "agentId", "memberId"]
+            .iter()
+            .all(|field| same(field));
+    if !matches {
+        return Err(error(
+            "Envelope descriptor does not match the outer resource scope",
+        ));
+    }
+    Ok(())
+}
+
+fn assert_entry_envelope(
+    descriptor: &Value,
+    expected: &Value,
+    purpose: f64,
+) -> Result<(), JsError> {
+    let mut scope_expectation = Map::new();
+    for field in ["organizationId", "vaultId", "entryId"] {
+        if let Some(value) = expected.get(field) {
+            scope_expectation.insert(field.into(), value.clone());
+        }
+    }
+    scope_expectation.insert("purpose".into(), json!(purpose));
+    assert_envelope_scope(descriptor, &Value::Object(scope_expectation))?;
+    #[allow(clippy::float_cmp)]
+    if purpose != ENTRY_DEK_BY_VK
+        && !strict_equal(descriptor.get("resourceRevision"), expected.get("revision"))
+    {
+        return Err(error(
+            "Envelope descriptor does not match the outer Entry revision",
+        ));
+    }
+    Ok(())
+}
+
+/// `{ protocolVersion, cryptoSuiteId, purpose, organizationId, vaultId, entryId?, keyVersion,
+/// memberKeyGeneration? }` taken from an Entry envelope contract, as `derived()` builds it.
+fn entry_kdf_context(descriptor: &Value) -> Value {
+    let scope = descriptor.get("scope").unwrap_or(&Value::Null);
+    let mut context = Map::new();
+    context.insert("protocolVersion".into(), json!(2));
+    context.insert("cryptoSuiteId".into(), json!(VAULT_XCHACHA_V1));
+    context.insert(
+        "purpose".into(),
+        descriptor.get("purpose").cloned().unwrap_or(Value::Null),
+    );
+    context.insert(
+        "organizationId".into(),
+        scope.get("organizationId").cloned().unwrap_or(Value::Null),
+    );
+    context.insert(
+        "vaultId".into(),
+        scope.get("vaultId").cloned().unwrap_or(Value::Null),
+    );
+    if let Some(entry) = defined(scope.get("entryId")).filter(|value| !value.is_null()) {
+        context.insert("entryId".into(), entry.clone());
+    }
+    context.insert(
+        "keyVersion".into(),
+        descriptor.get("keyVersion").cloned().unwrap_or(Value::Null),
+    );
+    if let Some(generation) =
+        defined(descriptor.get("memberKeyGeneration")).filter(|value| !value.is_null())
+    {
+        context.insert("memberKeyGeneration".into(), generation.clone());
+    }
+    Value::Object(context)
+}
+
+fn derived(root: &[u8], descriptor: &Value) -> Result<Zeroizing<[u8; 32]>, JsError> {
+    derive_vault_subkey(root, &entry_kdf_context(descriptor))
+}
+
+/// Opens the Entry DEK, then one Entry envelope of `purpose`, for the caller's coordinates.
+fn open_entry_envelope(
+    entry_key: &Value,
+    envelope: &Value,
+    vault_key: &[u8],
+    expected: &Value,
+    purpose: u64,
+    mismatch: &str,
+) -> Result<Zeroizing<Vec<u8>>, JsError> {
+    let key_descriptor = entry_key.get("descriptor").unwrap_or(&Value::Null);
+    let descriptor = envelope.get("descriptor").unwrap_or(&Value::Null);
+    #[allow(clippy::cast_precision_loss)]
+    let purpose_number = purpose as f64;
+    assert_entry_envelope(key_descriptor, expected, ENTRY_DEK_BY_VK)?;
+    assert_entry_envelope(descriptor, expected, purpose_number)?;
+    if !strict_equal(
+        key_descriptor.get("keyVersion"),
+        descriptor.get("keyVersion"),
+    ) || !strict_equal(
+        key_descriptor.get("memberKeyGeneration"),
+        descriptor.get("memberKeyGeneration"),
+    ) {
+        return Err(error(mismatch));
+    }
+    let wrap_key = derived(vault_key, key_descriptor)?;
+    let wrapping =
+        json!({ "wrappingVkVersion": key_descriptor["binding"]["wrappingVaultKeyVersion"] });
+    let dek = open_vault_envelope(entry_key, wrap_key.as_slice(), Some(&wrapping))?;
+    let key = derived(&dek, descriptor)?;
+    let extension = (purpose == MEMBER_SECRET)
+        .then(|| json!({ "operation": descriptor["binding"]["operation"] }));
+    open_vault_envelope(envelope, key.as_slice(), extension.as_ref())
+}
+
+pub fn open_member_index(
+    entry_key: &Value,
+    envelope: &Value,
+    vault_key: &[u8],
+    expected: &Value,
+) -> Result<Value, JsError> {
+    let bytes = open_entry_envelope(
+        entry_key,
+        envelope,
+        vault_key,
+        expected,
+        MEMBER_INDEX,
+        "Entry key and Member Index envelopes do not share the same key coordinates",
+    )?;
+    vault_plaintext::parse_member_index(&bytes)
+        .map(|index| index.as_value().clone())
+        .map_err(plaintext_error)
+}
+
+pub fn open_current_member_secret(
+    entry_key: &Value,
+    envelope: &Value,
+    vault_key: &[u8],
+    expected: &Value,
+) -> Result<MemberSecret, JsError> {
+    let bytes = open_entry_envelope(
+        entry_key,
+        envelope,
+        vault_key,
+        expected,
+        MEMBER_SECRET,
+        "Entry key and Member Secret envelopes do not share the same key coordinates",
+    )?;
+    vault_plaintext::parse_member_secret(&bytes).map_err(plaintext_error)
+}
+
+fn entry_descriptor(
+    coordinates: &Value,
+    revision: &Value,
+    purpose: u64,
+    key_version: &Value,
+    binding: Value,
+) -> Value {
+    json!({
+        "protocolVersion": 2,
+        "cryptoSuiteId": VAULT_XCHACHA_V1,
+        "purpose": purpose,
+        "scope": {
+            "organizationId": coordinates.get("organizationId").cloned().unwrap_or(Value::Null),
+            "vaultId": coordinates.get("vaultId").cloned().unwrap_or(Value::Null),
+            "entryId": coordinates.get("entryId").cloned().unwrap_or(Value::Null),
+        },
+        "resourceRevision": revision,
+        "keyVersion": key_version,
+        "memberKeyGeneration": coordinates.get("memberKeyGeneration").cloned().unwrap_or(Value::Null),
+        "binding": binding,
+    })
+}
+
+/// `sealCurrentCanonicalEntry`: a fresh Entry DEK wrapped under the Vault key, and the
+/// MemberIndex, MemberSecret and (if discoverable) AgentDiscovery envelopes.
+pub fn seal_current_canonical_entry(
+    coordinates: &Value,
+    secret: &MemberSecret,
+    vault_key: &[u8],
+    vault_discovery_key: &[u8],
+    operation: &Value,
+) -> Result<Value, JsError> {
+    let entry_dek = palladin_crypto_primitives::rng::array::<32>()
+        .map_err(|_| error("randomness unavailable"))?;
+    let index = vault_plaintext::project_member_index(secret).map_err(plaintext_error)?;
+    let discovery = vault_plaintext::project_agent_discovery(secret).map_err(plaintext_error)?;
+    let revision = coordinates.get("revision").cloned().unwrap_or(Value::Null);
+    let pick = |field: &str| {
+        defined(coordinates.get(field))
+            .filter(|value| !value.is_null())
+            .cloned()
+            .unwrap_or_else(|| revision.clone())
+    };
+    let entry_key_version = defined(coordinates.get("entryKeyVersion"))
+        .filter(|value| !value.is_null())
+        .cloned()
+        .unwrap_or(json!(1));
+    let vault_key_version = coordinates
+        .get("vaultKeyVersion")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let key_descriptor = entry_descriptor(
+        coordinates,
+        &pick("entryKeyRevision"),
+        8,
+        &entry_key_version,
+        json!({ "wrappingVaultKeyVersion": vault_key_version }),
+    );
+    let index_descriptor = entry_descriptor(
+        coordinates,
+        &pick("memberIndexRevision"),
+        MEMBER_INDEX,
+        &entry_key_version,
+        json!({}),
+    );
+    let secret_descriptor = entry_descriptor(
+        coordinates,
+        &revision,
+        MEMBER_SECRET,
+        &entry_key_version,
+        json!({ "operation": operation }),
+    );
+    let discovery_descriptor = entry_descriptor(
+        coordinates,
+        &pick("agentDiscoveryRevision"),
+        AGENT_DISCOVERY,
+        coordinates.get("vdkVersion").unwrap_or(&Value::Null),
+        json!({}),
+    );
+    let entry_wrap_key = derived(vault_key, &key_descriptor)?;
+    let index_key = derived(entry_dek.as_slice(), &index_descriptor)?;
+    let secret_key_bytes = derived(entry_dek.as_slice(), &secret_descriptor)?;
+    let discovery_key = derived(vault_discovery_key, &discovery_descriptor)?;
+    let secret_bytes =
+        vault_plaintext::encode_member_secret(secret.as_value()).map_err(plaintext_error)?;
+    let index_bytes = index.to_canonical_bytes().map_err(plaintext_error)?;
+    let entry_key = seal_vault_envelope(
+        &key_descriptor,
+        entry_dek.as_slice(),
+        entry_wrap_key.as_slice(),
+        Some(&json!({ "wrappingVkVersion": vault_key_version })),
+    )?;
+    let member_index =
+        seal_vault_envelope(&index_descriptor, &index_bytes, index_key.as_slice(), None)?;
+    let member_secret = seal_vault_envelope(
+        &secret_descriptor,
+        &secret_bytes,
+        secret_key_bytes.as_slice(),
+        Some(&json!({ "operation": operation })),
+    )?;
+    let agent_discovery = match discovery {
+        Some(discovery) => {
+            let bytes = discovery.to_canonical_bytes().map_err(plaintext_error)?;
+            seal_vault_envelope(
+                &discovery_descriptor,
+                &bytes,
+                discovery_key.as_slice(),
+                None,
+            )?
+        }
+        None => Value::Null,
+    };
+    Ok(
+        json!({ "entryKey": entry_key, "memberIndex": member_index, "memberSecret": member_secret, "agentDiscovery": agent_discovery }),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secret() -> MemberSecret {
+        vault_plaintext::checked_member_secret(&json!({
+            "schema": "palladin.member-secret.v1", "memberLabel": "Synthetic", "agentLabel": null,
+            "discoverable": false, "description": null, "icon": null, "color": null, "entryType": "key",
+            "agentFieldAccess": {
+                "memberLabel": "never", "agentLabel": "never", "description": "never", "icon": "never",
+                "color": "never", "entryType": "never", "key.value": "onGrantValue", "notes": "never"
+            },
+            "content": { "value": "synthetic-key", "notes": null, "customFields": [] }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn canonical_entry_round_trips_and_binds_the_coordinates() {
+        let coordinates = json!({
+            "organizationId": "11111111-1111-4111-8111-111111111111",
+            "vaultId": "22222222-2222-4222-8222-222222222222",
+            "entryId": "33333333-3333-4333-8333-333333333333",
+            "revision": "7", "vaultKeyVersion": 2, "vdkVersion": 3, "memberKeyGeneration": 4
+        });
+        let vault_key = [5_u8; 32];
+        let sealed =
+            seal_current_canonical_entry(&coordinates, &secret(), &vault_key, &[6; 32], &json!(1))
+                .unwrap();
+        assert!(sealed["agentDiscovery"].is_null());
+        let expected = json!({
+            "organizationId": "11111111-1111-4111-8111-111111111111",
+            "vaultId": "22222222-2222-4222-8222-222222222222",
+            "entryId": "33333333-3333-4333-8333-333333333333",
+            "revision": "7"
+        });
+        let opened = open_current_member_secret(
+            &sealed["entryKey"],
+            &sealed["memberSecret"],
+            &vault_key,
+            &expected,
+        )
+        .unwrap();
+        assert_eq!(opened.as_value()["content"]["value"], "synthetic-key");
+        let mut moved = expected.clone();
+        moved["entryId"] = json!("44444444-4444-4444-8444-444444444444");
+        assert!(
+            open_current_member_secret(
+                &sealed["entryKey"],
+                &sealed["memberSecret"],
+                &vault_key,
+                &moved
+            )
+            .is_err()
+        );
+        assert!(
+            open_current_member_secret(
+                &sealed["entryKey"],
+                &sealed["memberSecret"],
+                &[9; 32],
+                &expected
+            )
+            .is_err()
+        );
+        let index = open_member_index(
+            &sealed["entryKey"],
+            &sealed["memberIndex"],
+            &vault_key,
+            &expected,
+        )
+        .unwrap();
+        assert_eq!(index["memberLabel"], "Synthetic");
+    }
+}

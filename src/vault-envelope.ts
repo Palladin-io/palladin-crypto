@@ -1,13 +1,8 @@
-import { encodeCanonicalEnvelopeAad } from './canonical-aad'
-import {
-  MAX_ENCODED_SUITE_PAYLOAD_BYTES,
-  requireCryptoSuite,
-  VAULT_XCHACHA20_POLY1305_V1,
-} from './crypto-suite'
-import { fromBase64Url, toBase64Url } from './encoding'
+import { toCoreJson } from './core/json'
+import { call } from './core/wasm'
+import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
 import type {
   CryptoSuiteId,
-  EncodedSuitePayload,
   EnvelopeAadExtension,
   EnvelopeDescriptor,
   EnvelopePurpose,
@@ -99,13 +94,7 @@ export async function openVaultEnvelope<TBinding>(
   key: Uint8Array,
   extension?: EnvelopeAadExtension,
 ): Promise<Uint8Array> {
-  const descriptor = toEnvelopeDescriptor(envelope.descriptor)
-  const aad = encodeCanonicalEnvelopeAad(descriptor, extension)
-  const payload = fromBase64Url(
-    envelope.encodedSuitePayload,
-    MAX_ENCODED_SUITE_PAYLOAD_BYTES,
-  ) as EncodedSuitePayload
-  return requireCryptoSuite(envelope.descriptor.cryptoSuiteId).open({ payload, key, aad })
+  return call((core) => core.openVaultEnvelope(toCoreJson(envelope), key, extension === undefined ? undefined : toCoreJson(extension)))
 }
 
 export async function sealVaultEnvelope<TBinding>(
@@ -114,9 +103,8 @@ export async function sealVaultEnvelope<TBinding>(
   key: Uint8Array,
   extension?: EnvelopeAadExtension,
 ): Promise<VaultEnvelopeContract<TBinding>> {
-  const model = toEnvelopeDescriptor(descriptor)
-  const aad = encodeCanonicalEnvelopeAad(model, extension)
-  const payload = await requireCryptoSuite(descriptor.cryptoSuiteId).seal({ plaintext, key, aad })
-  return { descriptor, encodedSuitePayload: toBase64Url(payload) }
+  const sealed = JSON.parse(call((core) => core.sealVaultEnvelope(
+    toCoreJson(descriptor), plaintext, key, extension === undefined ? undefined : toCoreJson(extension),
+  ))) as VaultEnvelopeContract<TBinding>
+  return { descriptor, encodedSuitePayload: sealed.encodedSuitePayload }
 }
-
