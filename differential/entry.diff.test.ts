@@ -70,6 +70,8 @@ describe('current canonical Entry envelopes (randomized cross matrix)', () => {
         const sealed = await sealer.sealCurrentCanonicalEntry(coordinates, body as never, vaultKey, discoveryKey, operation as never)
         expect(await opener.openCurrentMemberSecret(sealed.entryKey, sealed.memberSecret, vaultKey, expected)).toEqual(body)
         expect(sealed.agentDiscovery).not.toBeNull()
+        expect(await current.openMemberIndex(sealed.entryKey, sealed.memberIndex, vaultKey, expected))
+          .toEqual(await reference.openMemberIndex(sealed.entryKey, sealed.memberIndex, vaultKey, expected))
         const wrong = { ...expected, revision: `${expected.revision}1` }
         await same(() => current.openCurrentMemberSecret(sealed.entryKey, sealed.memberSecret, vaultKey, wrong),
           () => reference.openCurrentMemberSecret(sealed.entryKey, sealed.memberSecret, vaultKey, wrong))

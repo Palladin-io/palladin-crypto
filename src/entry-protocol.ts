@@ -172,25 +172,9 @@ export async function openMemberIndex(
   vaultKey: Uint8Array,
   expected: ExpectedEntryEnvelopeCoordinates,
 ): Promise<MemberIndexV1> {
-  assertEntryEnvelope(entryKey.descriptor, expected, ENVELOPE_PURPOSE.entryDekByVk)
-  assertEntryEnvelope(envelope.descriptor, expected, ENVELOPE_PURPOSE.memberIndex)
-  if (entryKey.descriptor.keyVersion !== envelope.descriptor.keyVersion
-    || entryKey.descriptor.memberKeyGeneration !== envelope.descriptor.memberKeyGeneration) {
-    throw new Error('Entry key and Member Index envelopes do not share the same key coordinates')
-  }
-  const wrapKey = await derived(vaultKey, entryKey.descriptor)
-  try {
-    const dek = await openVaultEnvelope(entryKey, wrapKey, {
-      wrappingVkVersion: entryKey.descriptor.binding.wrappingVaultKeyVersion,
-    })
-    try {
-      const indexKey = await derived(dek, envelope.descriptor)
-      try {
-        const bytes = await openVaultEnvelope(envelope, indexKey)
-        try { return parseMemberIndex(bytes) } finally { bytes.fill(0) }
-      } finally { wipe(indexKey) }
-    } finally { wipe(dek) }
-  } finally { wipe(wrapKey) }
+  return JSON.parse(call((core) => core.openMemberIndex(
+    toCoreJson(entryKey), toCoreJson(envelope), vaultKey, toCoreJson(expected),
+  ), plaintextError)) as MemberIndexV1
 }
 
 export async function openMemberSecret(

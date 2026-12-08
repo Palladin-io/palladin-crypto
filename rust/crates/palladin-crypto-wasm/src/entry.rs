@@ -320,3 +320,103 @@ pub fn inject_open_frame(
     .map(|plaintext| plaintext.to_vec())
     .map_err(core_error)
 }
+
+use palladin_crypto::key_wrapper_api::RecipientPublication;
+
+fn member_publication(
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    private_key: Option<Vec<u8>>,
+) -> Option<RecipientPublication> {
+    let meta = json(recipient_json);
+    meta.is_object().then(|| RecipientPublication {
+        key_suite_id: meta["keySuiteId"].clone(),
+        key_kind: meta["keyKind"].clone(),
+        key_version: meta["keyVersion"].clone(),
+        public_key,
+        private_key: private_key.map(Zeroizing::new),
+    })
+}
+
+#[wasm_bindgen(js_name = sealMemberVaultMetadata)]
+pub fn seal_member_vault_metadata(
+    outer_json: &str,
+    current_json: &str,
+    metadata_json: &str,
+    vault_key: &[u8],
+) -> Result<String, JsError> {
+    vault_entry::seal_member_vault_metadata(
+        &json(outer_json),
+        &json(current_json),
+        &json(metadata_json),
+        vault_key,
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openMemberVaultKey)]
+pub fn open_member_vault_key(
+    envelope_json: &str,
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    private_key: Option<Vec<u8>>,
+) -> Result<Vec<u8>, JsError> {
+    let recipient = member_publication(recipient_json, public_key, private_key);
+    vault_entry::open_member_vault_key(&json(envelope_json), recipient.as_ref())
+        .map(|key| key.to_vec())
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openVaultDerivedEnvelope)]
+pub fn open_vault_derived_envelope(
+    envelope_json: &str,
+    vault_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    vault_entry::open_vault_derived_envelope(&json(envelope_json), vault_key)
+        .map(|plaintext| plaintext.to_vec())
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openMemberVaultMetadata)]
+pub fn open_member_vault_metadata(vault_json: &str, vault_key: &[u8]) -> Result<String, JsError> {
+    vault_entry::open_member_vault_metadata(&json(vault_json), vault_key)
+        .map(|metadata| metadata.to_string())
+        .map_err(core_error)
+}
+
+/// `vaultKey(32) || UTF-8 JSON metadata`.
+#[wasm_bindgen(js_name = openVaultProjection)]
+pub fn open_vault_projection(
+    vault_json: &str,
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    private_key: Option<Vec<u8>>,
+    member_id_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    let recipient = member_publication(recipient_json, public_key, private_key);
+    let (metadata, vault_key) = vault_entry::open_vault_projection(
+        &json(vault_json),
+        recipient.as_ref(),
+        &json(member_id_json),
+    )
+    .map_err(core_error)?;
+    Ok([vault_key.as_slice(), metadata.to_string().as_bytes()].concat())
+}
+
+#[wasm_bindgen(js_name = openMemberIndex)]
+pub fn open_member_index(
+    entry_key_json: &str,
+    envelope_json: &str,
+    vault_key: &[u8],
+    expected_json: &str,
+) -> Result<String, JsError> {
+    vault_entry::open_member_index(
+        &json(entry_key_json),
+        &json(envelope_json),
+        vault_key,
+        &json(expected_json),
+    )
+    .map(|index| index.to_string())
+    .map_err(core_error)
+}

@@ -471,6 +471,193 @@ pub fn seal_current_canonical_entry(
     )
 }
 
+/// `String(value)` of a caller value (numbers in JavaScript form).
+fn js_string(value: Option<&Value>) -> String {
+    crate::js_value::to_js_string(value)
+}
+
+/// `sealMemberVaultMetadata`: the next metadata revision under the current key version.
+pub fn seal_member_vault_metadata(
+    outer: &Value,
+    current: &Value,
+    metadata: &Value,
+    vault_key: &[u8],
+) -> Result<Value, JsError> {
+    let descriptor = current.get("descriptor").unwrap_or(&Value::Null);
+    let expected = json!({
+        "purpose": 1,
+        "organizationId": outer.get("organizationId").cloned().unwrap_or(Value::Null),
+        "vaultId": outer.get("id").cloned().unwrap_or(Value::Null),
+    });
+    assert_envelope_scope(descriptor, &expected)?;
+    if !strict_equal(
+        descriptor.get("memberKeyGeneration"),
+        outer.get("memberKeyGeneration"),
+    ) {
+        return Err(error(
+            "Vault metadata generation does not match the outer Vault",
+        ));
+    }
+    let revision =
+        crate::canonical_aad::js_bigint_from_string(&js_string(descriptor.get("resourceRevision")))
+            .ok_or_else(|| JsError {
+                kind: "SyntaxError",
+                message: "Cannot convert string to a BigInt".into(),
+            })?
+            + 1;
+    let next = json!({
+        "protocolVersion": 2,
+        "cryptoSuiteId": VAULT_XCHACHA_V1,
+        "purpose": 1,
+        "scope": { "organizationId": outer["organizationId"], "vaultId": outer["id"] },
+        "resourceRevision": revision.to_string(),
+        "keyVersion": descriptor.get("keyVersion").cloned().unwrap_or(Value::Null),
+        "memberKeyGeneration": outer.get("memberKeyGeneration").cloned().unwrap_or(Value::Null),
+        "binding": {},
+    });
+    let key = derived(vault_key, &next)?;
+    let plaintext =
+        vault_plaintext::encode_member_vault_metadata(metadata).map_err(plaintext_error)?;
+    seal_vault_envelope(&next, &plaintext, key.as_slice(), None)
+}
+
+/// `openMemberVaultKey`: the frozen Member-VK rule, then the key-wrapper open.
+pub fn open_member_vault_key(
+    envelope: &Value,
+    recipient: Option<&crate::key_wrapper_api::RecipientPublication>,
+) -> Result<Zeroizing<[u8; 32]>, JsError> {
+    let wrapped = envelope.get("wrappedVaultKey").unwrap_or(&Value::Null);
+    let descriptor = wrapped.get("descriptor").unwrap_or(&Value::Null);
+    let member_kind = recipient.map(|recipient| &recipient.key_kind);
+    let valid = strict_equal(descriptor.get("purpose"), Some(&json!(1)))
+        && strict_equal(member_kind, Some(&json!(5)))
+        && descriptor.get("resourceRevision").and_then(Value::as_str)
+            == Some(js_string(descriptor.get("wrappedKeyVersion")).as_str());
+    if !valid {
+        return Err(error("Invalid Member Vault-key wrapper descriptor"));
+    }
+    crate::key_wrapper_api::open_key(
+        descriptor,
+        wrapped
+            .get("encodedSealedKeyPackage")
+            .unwrap_or(&Value::Null),
+        recipient,
+    )
+    .map_err(|code| JsError {
+        kind: "KeyWrapperError",
+        message: code.to_string(),
+    })
+}
+
+/// `openVaultDerivedEnvelope`: an envelope keyed by a Vault-key subkey with a VK-version binding.
+pub fn open_vault_derived_envelope(
+    envelope: &Value,
+    vault_key: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, JsError> {
+    let contract = envelope.get("descriptor").unwrap_or(&Value::Null);
+    let model = to_descriptor(contract)?;
+    let mut context = model.clone();
+    if let Some(object) = context.as_object_mut() {
+        object.remove("resourceRevision");
+    }
+    let key = derive_vault_subkey(vault_key, &context)?;
+    let wrapping = json!({ "wrappingVkVersion": contract["binding"]["wrappingVaultKeyVersion"] });
+    open_vault_envelope(envelope, key.as_slice(), Some(&wrapping))
+}
+
+fn assert_metadata_matches_vault(vault: &Value) -> Result<Value, JsError> {
+    let envelope = vault.get("memberVaultMetadata").unwrap_or(&Value::Null);
+    let descriptor = envelope.get("descriptor").unwrap_or(&Value::Null);
+    if !strict_equal(
+        descriptor.get("keyVersion"),
+        vault.pointer("/currentKeyEpoch/vaultKeyVersion"),
+    ) {
+        return Err(error(
+            "Vault metadata key version does not match the outer Vault",
+        ));
+    }
+    let model = to_descriptor(descriptor)?;
+    let revision = crate::js_value::bigint(&model["resourceRevision"])
+        .unwrap_or_default()
+        .to_string();
+    if !strict_equal(
+        Some(&Value::String(revision)),
+        vault.get("metadataRevision"),
+    ) {
+        return Err(error(
+            "Vault metadata revision does not match the outer Vault",
+        ));
+    }
+    let expected = json!({
+        "purpose": 1,
+        "organizationId": vault.get("organizationId").cloned().unwrap_or(Value::Null),
+        "vaultId": vault.get("id").cloned().unwrap_or(Value::Null),
+    });
+    assert_envelope_scope(descriptor, &expected)?;
+    if !strict_equal(
+        descriptor.get("memberKeyGeneration"),
+        vault.get("memberKeyGeneration"),
+    ) {
+        return Err(error(
+            "Vault metadata generation does not match the outer Vault",
+        ));
+    }
+    Ok(model)
+}
+
+pub fn open_member_vault_metadata(vault: &Value, vault_key: &[u8]) -> Result<Value, JsError> {
+    let model = assert_metadata_matches_vault(vault)?;
+    let mut context = model;
+    if let Some(object) = context.as_object_mut() {
+        object.remove("resourceRevision");
+    }
+    let key = derive_vault_subkey(vault_key, &context)?;
+    let plaintext = open_vault_envelope(
+        vault.get("memberVaultMetadata").unwrap_or(&Value::Null),
+        key.as_slice(),
+        None,
+    )?;
+    vault_plaintext::parse_member_vault_metadata(&plaintext)
+        .map(|metadata| metadata.as_value().clone())
+        .map_err(plaintext_error)
+}
+
+/// `openVaultProjection`: binds the Member VK wrapper to the outer Vault and Member, opens the
+/// Vault key, then the metadata. Returns `(metadata, vault key)`.
+pub fn open_vault_projection(
+    vault: &Value,
+    recipient: Option<&crate::key_wrapper_api::RecipientPublication>,
+    member_id: &Value,
+) -> Result<(Value, Zeroizing<[u8; 32]>), JsError> {
+    let descriptor = vault
+        .pointer("/memberVaultKey/wrappedVaultKey/descriptor")
+        .unwrap_or(&Value::Null);
+    let scope = descriptor.get("scope").unwrap_or(&Value::Null);
+    let version = vault.pointer("/currentKeyEpoch/vaultKeyVersion");
+    let matches = strict_equal(scope.get("organizationId"), vault.get("organizationId"))
+        && strict_equal(scope.get("vaultId"), vault.get("id"))
+        && strict_equal(scope.get("memberId"), Some(member_id))
+        && strict_equal(
+            descriptor.get("memberKeyGeneration"),
+            vault.get("memberKeyGeneration"),
+        )
+        && descriptor.get("resourceRevision").and_then(Value::as_str)
+            == Some(js_string(version).as_str())
+        && strict_equal(descriptor.get("wrappedKeyVersion"), version);
+    if !matches {
+        return Err(error(
+            "Member Vault-key envelope does not match the outer Vault",
+        ));
+    }
+    assert_metadata_matches_vault(vault)?;
+    let vault_key = open_member_vault_key(
+        vault.get("memberVaultKey").unwrap_or(&Value::Null),
+        recipient,
+    )?;
+    let metadata = open_member_vault_metadata(vault, vault_key.as_slice())?;
+    Ok((metadata, vault_key))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
