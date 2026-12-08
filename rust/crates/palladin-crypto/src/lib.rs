@@ -2,6 +2,7 @@
 
 pub mod account_kdf;
 pub mod canonical_aad;
+pub mod device_pairing;
 pub mod encoding;
 mod envelope;
 pub mod generators;

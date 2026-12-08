@@ -127,3 +127,59 @@ pub fn build_grant_envelope(
     .map(|envelope| envelope.to_string())
     .map_err(core_error)
 }
+
+use palladin_crypto::device_pairing::{self, PairingSession};
+
+/// Session fields as `[accountId, transferId, challenge]`.
+fn pairing_session(fields: &[String]) -> PairingSession<'_> {
+    let field = |index: usize| fields.get(index).map_or("", String::as_str);
+    PairingSession {
+        account_id: field(0),
+        transfer_id: field(1),
+        challenge: field(2),
+    }
+}
+
+#[wasm_bindgen(js_name = pairingOffer)]
+pub fn pairing_offer(
+    session: Vec<String>,
+    recipient_public_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    device_pairing::encode_offer(&pairing_session(&session), recipient_public_key)
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = pairingSas)]
+#[must_use]
+pub fn pairing_sas(offer: &[u8]) -> String {
+    device_pairing::short_authentication_string(offer)
+}
+
+/// `[kemCiphertext, ciphertext]` (base64url).
+#[wasm_bindgen(js_name = pairingSeal)]
+pub fn pairing_seal(
+    session: Vec<String>,
+    recipient_public_key: &[u8],
+    account_secret: &[u8],
+) -> Result<Vec<String>, JsError> {
+    device_pairing::seal_account_secret(
+        &pairing_session(&session),
+        recipient_public_key,
+        account_secret,
+        None,
+    )
+    .map(|(kem, ciphertext)| vec![kem, ciphertext])
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = pairingOpen)]
+pub fn pairing_open(
+    session: Vec<String>,
+    seed: &[u8],
+    kem_ciphertext: &str,
+    ciphertext: &str,
+) -> Result<Vec<u8>, JsError> {
+    device_pairing::open_envelope(&pairing_session(&session), seed, kem_ciphertext, ciphertext)
+        .map(|secret| secret.to_vec())
+        .map_err(core_error)
+}
