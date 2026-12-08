@@ -4,6 +4,7 @@ pub mod account_kdf;
 pub mod canonical_aad;
 pub mod device_pairing;
 pub mod encoding;
+pub mod entry_share;
 mod envelope;
 pub mod generators;
 mod grant;

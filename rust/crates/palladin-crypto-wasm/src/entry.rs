@@ -557,3 +557,48 @@ pub fn shared_unlock_open(
     .map(|plaintext| plaintext.to_vec())
     .map_err(shared_unlock_error)
 }
+
+use palladin_crypto::entry_share;
+
+#[wasm_bindgen(js_name = entryShareSnapshot)]
+pub fn entry_share_snapshot(snapshot_json: &str) -> Result<String, JsError> {
+    entry_share::snapshot_json(&json(snapshot_json))
+        .map(|text| text.to_string())
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = entryShareAad)]
+pub fn entry_share_aad(scope_json: &str) -> Result<Vec<u8>, JsError> {
+    entry_share::aad(&json(scope_json)).map_err(core_error)
+}
+
+/// `key(32) || accessToken(32) || nonce(24) || ciphertext`.
+#[wasm_bindgen(js_name = entrySharePrepare)]
+pub fn entry_share_prepare(scope_json: &str, snapshot_json: &str) -> Result<Vec<u8>, JsError> {
+    let prepared =
+        entry_share::prepare(&json(scope_json), &json(snapshot_json)).map_err(core_error)?;
+    Ok([
+        prepared.key.as_slice(),
+        prepared.access_token.as_slice(),
+        &prepared.nonce,
+        &prepared.ciphertext,
+    ]
+    .concat())
+}
+
+#[wasm_bindgen(js_name = entryShareOpen)]
+pub fn entry_share_open(
+    packet_json: &str,
+    authority_json: &str,
+    requested_share_id_json: &str,
+    key: &[u8],
+) -> Result<String, JsError> {
+    entry_share::open(
+        &json(packet_json),
+        &json(authority_json),
+        &json(requested_share_id_json),
+        key,
+    )
+    .map(|text| text.to_string())
+    .map_err(core_error)
+}
