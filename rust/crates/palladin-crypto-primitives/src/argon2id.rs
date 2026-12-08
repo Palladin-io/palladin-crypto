@@ -15,11 +15,23 @@ pub struct Argon2idParams {
     pub output_bytes: usize,
 }
 
+/// Rejects what `hash-wasm` (the previous web implementation) rejects: an empty password, a
+/// salt under 8 bytes, zero iterations or lanes, output under 4 bytes and memory under
+/// `8 × parallelism` KiB.
 pub fn derive(
     password: &[u8],
     salt: &[u8],
     params: Argon2idParams,
 ) -> Result<Zeroizing<Vec<u8>>, PrimitiveError> {
+    if password.is_empty()
+        || salt.len() < 8
+        || params.iterations < 1
+        || params.parallelism < 1
+        || params.output_bytes < 4
+        || u64::from(params.memory_kib) < 8 * u64::from(params.parallelism)
+    {
+        return Err(PrimitiveError::InvalidParameters);
+    }
     let argon_params = Params::new(
         params.memory_kib,
         params.iterations,

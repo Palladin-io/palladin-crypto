@@ -1,0 +1,289 @@
+//! Key-wrapper and signature-suite facades. Structured arguments arrive as JSON text built by
+//! the TypeScript layer from the caller's objects, so JSON types are preserved exactly.
+
+use palladin_crypto::key_wrapper_api::{self, KeyWrapperCode, RecipientPublication};
+use palladin_crypto::signature_suite::SignatureSuiteError;
+use palladin_crypto::signature_suite_api;
+use serde_json::Value;
+use wasm_bindgen::prelude::*;
+use zeroize::Zeroizing;
+
+use crate::error;
+
+pub(crate) fn json(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or(Value::Null)
+}
+
+fn wrapper_error(code: KeyWrapperCode) -> JsError {
+    match code {
+        KeyWrapperCode::U16OutOfRange => error("Error", code),
+        _ => error("KeyWrapperError", code),
+    }
+}
+
+fn suite_error(code: SignatureSuiteError) -> JsError {
+    error("SignatureSuiteError", code.code())
+}
+
+fn fixed<const N: usize>(bytes: Option<Vec<u8>>, name: &str) -> Result<Option<[u8; N]>, JsError> {
+    bytes
+        .map(|bytes| {
+            <[u8; N]>::try_from(bytes.as_slice())
+                .map_err(|_| error("RangeError", format!("Invalid {name} length")))
+        })
+        .transpose()
+}
+
+/// `recipient_json` is `null` when the caller passed no publication object.
+fn publication(
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    private_key: Option<Vec<u8>>,
+) -> Option<RecipientPublication> {
+    let meta = json(recipient_json);
+    meta.is_object().then(|| RecipientPublication {
+        key_suite_id: meta["keySuiteId"].clone(),
+        key_kind: meta["keyKind"].clone(),
+        key_version: meta["keyVersion"].clone(),
+        public_key,
+        private_key: private_key.map(Zeroizing::new),
+    })
+}
+
+#[wasm_bindgen(js_name = keyWrapperSeal)]
+pub fn key_wrapper_seal(
+    descriptor_json: &str,
+    wrapped_key: &[u8],
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    randomness: Option<Vec<u8>>,
+) -> Result<String, JsError> {
+    let randomness = Zeroizing::new(fixed::<64>(randomness, "X-Wing encapsulation randomness")?);
+    let recipient = publication(recipient_json, public_key, None);
+    key_wrapper_api::seal_key(
+        &json(descriptor_json),
+        wrapped_key,
+        recipient.as_ref(),
+        randomness.as_ref(),
+    )
+    .map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = keyWrapperOpen)]
+pub fn key_wrapper_open(
+    descriptor_json: &str,
+    package_json: &str,
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    private_key: Option<Vec<u8>>,
+) -> Result<Vec<u8>, JsError> {
+    let recipient = publication(recipient_json, public_key, private_key);
+    key_wrapper_api::open_key(
+        &json(descriptor_json),
+        &json(package_json),
+        recipient.as_ref(),
+    )
+    .map(|key| key.to_vec())
+    .map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = keyWrapperEncodeContext)]
+pub fn key_wrapper_encode_context(descriptor_json: &str) -> Result<Vec<u8>, JsError> {
+    key_wrapper_api::encode_context(&json(descriptor_json)).map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = keyWrapperFingerprint)]
+pub fn key_wrapper_fingerprint(
+    suite_id: &str,
+    key_kind: f64,
+    public_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    key_wrapper_api::compute_recipient_fingerprint(suite_id, key_kind, public_key)
+        .map(|fingerprint| fingerprint.to_vec())
+        .map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = keyWrapperSealingSuite)]
+pub fn key_wrapper_sealing_suite(suite_json: &str) -> Result<String, JsError> {
+    key_wrapper_api::sealing_suite_for_recipient_key(&json(suite_json))
+        .map(str::to_owned)
+        .map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = keyWrapperPublicKey)]
+pub fn key_wrapper_public_key(suite_id: &str, private_key: &[u8]) -> Result<Vec<u8>, JsError> {
+    key_wrapper_api::derive_recipient_public_key(suite_id, private_key).map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = signingKeyFingerprint)]
+pub fn signing_key_fingerprint(publication_json: &str) -> Result<Vec<u8>, JsError> {
+    signature_suite_api::signing_key_fingerprint(&json(publication_json))
+        .map(|fingerprint| fingerprint.to_vec())
+        .map_err(suite_error)
+}
+
+/// `[publicKey || privateKey]`.
+#[wasm_bindgen(js_name = generateSigningKeyPair)]
+pub fn generate_signing_key_pair(suite_json: &str) -> Result<Vec<u8>, JsError> {
+    let (public_key, private_key) =
+        signature_suite_api::generate_signing_key_pair(&json(suite_json)).map_err(suite_error)?;
+    Ok([public_key.as_slice(), private_key.as_slice()].concat())
+}
+
+#[wasm_bindgen(js_name = deriveSigningPublicKey)]
+pub fn derive_signing_public_key(suite_json: &str, private_key: &[u8]) -> Result<Vec<u8>, JsError> {
+    signature_suite_api::derive_signing_public_key(&json(suite_json), private_key)
+        .map_err(suite_error)
+}
+
+#[wasm_bindgen(js_name = signWithSuite)]
+pub fn sign_with_suite(
+    suite_json: &str,
+    private_key: &[u8],
+    context_json: &str,
+    message: &[u8],
+    mldsa_randomness: Option<Vec<u8>>,
+) -> Result<String, JsError> {
+    let randomness = fixed::<32>(mldsa_randomness, "ML-DSA randomness")?;
+    signature_suite_api::sign_with_suite(
+        &json(suite_json),
+        private_key,
+        &json(context_json),
+        message,
+        randomness.as_ref(),
+    )
+    .map_err(suite_error)
+}
+
+#[wasm_bindgen(js_name = verifyWithSuite)]
+pub fn verify_with_suite(
+    pinned_json: &str,
+    publication_json: &str,
+    envelope_json: &str,
+    context_json: &str,
+    message: &[u8],
+) -> Result<(), JsError> {
+    signature_suite_api::verify_with_suite(
+        &json(pinned_json),
+        &json(publication_json),
+        &json(envelope_json),
+        &json(context_json),
+        message,
+    )
+    .map_err(suite_error)
+}
+
+#[wasm_bindgen(js_name = keyWrapperSuiteSeal)]
+pub fn key_wrapper_suite_seal(
+    suite_id: &str,
+    wrapped_key: &[u8],
+    public_key: &[u8],
+    context_hash: &[u8],
+    randomness: Option<Vec<u8>>,
+) -> Result<Vec<u8>, JsError> {
+    let randomness = Zeroizing::new(fixed::<64>(randomness, "X-Wing encapsulation randomness")?);
+    key_wrapper_api::suite_seal(
+        suite_id,
+        wrapped_key,
+        public_key,
+        context_hash,
+        randomness.as_ref(),
+    )
+    .map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = keyWrapperSuiteOpen)]
+pub fn key_wrapper_suite_open(
+    suite_id: &str,
+    package: &[u8],
+    public_key: &[u8],
+    private_key: &[u8],
+    context_hash: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    key_wrapper_api::suite_open(suite_id, package, public_key, private_key, context_hash)
+        .map(|key| key.to_vec())
+        .map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = compositeMessageRepresentative)]
+pub fn composite_message_representative(
+    message: &[u8],
+    context: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    signature_suite_api::composite_message_representative(message, context)
+        .map_err(|_| error("RangeError", "Composite context exceeds 255 bytes"))
+}
+
+#[wasm_bindgen(js_name = compositePublicKey)]
+pub fn composite_public_key(private_key: &[u8]) -> Result<Vec<u8>, JsError> {
+    signature_suite_api::composite_public_key_of(private_key).map_err(suite_error)
+}
+
+#[wasm_bindgen(js_name = compositeSign)]
+pub fn composite_sign(
+    private_key: &[u8],
+    message: &[u8],
+    context: &[u8],
+    mldsa_randomness: Option<Vec<u8>>,
+) -> Result<Vec<u8>, JsError> {
+    let randomness = fixed::<32>(mldsa_randomness, "ML-DSA randomness")?;
+    signature_suite_api::composite_sign(private_key, message, context, randomness.as_ref()).map_err(
+        |error_value| match error_value {
+            SignatureSuiteError::InvalidContext => {
+                error("RangeError", "Composite context exceeds 255 bytes")
+            }
+            other => suite_error(other),
+        },
+    )
+}
+
+#[wasm_bindgen(js_name = compositeVerify)]
+#[must_use]
+pub fn composite_verify(
+    public_key: &[u8],
+    message: &[u8],
+    context: &[u8],
+    signature: &[u8],
+) -> bool {
+    signature_suite_api::composite_verify(public_key, message, context, signature)
+}
+
+fn js_error(error_value: palladin_crypto::canonical_aad::JsError) -> JsError {
+    error(error_value.kind, error_value.message)
+}
+
+#[wasm_bindgen(js_name = encodeEnvelopeAad)]
+pub fn encode_envelope_aad(
+    descriptor_json: &str,
+    extension_json: Option<String>,
+) -> Result<Vec<u8>, JsError> {
+    let extension = extension_json.map(|text| json(&text));
+    palladin_crypto::canonical_aad::encode_envelope_aad(&json(descriptor_json), extension.as_ref())
+        .map_err(js_error)
+}
+
+#[wasm_bindgen(js_name = encodeDeliveryBoundGrantAad)]
+pub fn encode_delivery_bound_grant_aad(
+    descriptor_json: &str,
+    extension_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    palladin_crypto::canonical_aad::encode_delivery_bound_grant_aad(
+        &json(descriptor_json),
+        &json(extension_json),
+    )
+    .map_err(js_error)
+}
+
+#[wasm_bindgen(js_name = encodeKdfContext)]
+pub fn encode_kdf_context(context_json: &str) -> Result<Vec<u8>, JsError> {
+    palladin_crypto::canonical_aad::encode_kdf_context(&json(context_json)).map_err(js_error)
+}
+
+#[wasm_bindgen(js_name = computeFieldSetCommitment)]
+pub fn compute_field_set_commitment(field_ids_json: &str) -> Result<Vec<u8>, JsError> {
+    let ids = json(field_ids_json);
+    let ids = ids.as_array().map(Vec::as_slice).unwrap_or_default();
+    palladin_crypto::canonical_aad::compute_field_set_commitment(ids)
+        .map(|digest| digest.to_vec())
+        .map_err(js_error)
+}

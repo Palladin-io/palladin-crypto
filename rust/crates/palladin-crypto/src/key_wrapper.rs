@@ -133,7 +133,7 @@ impl WrapperSuite {
         }
     }
 
-    pub(crate) const fn package_bytes(self) -> usize {
+    pub const fn package_bytes(self) -> usize {
         match self {
             Self::XWingV1 => XWING_PACKAGE_BYTES,
             Self::X25519SealedBoxV1 => X25519_PACKAGE_BYTES,
@@ -482,13 +482,24 @@ impl WrapperContext {
         key: &SecretBox<[u8; KEY_BYTES]>,
         recipient: &RecipientPublicKey,
     ) -> Result<SealedWrappedKey, WrapperError> {
-        let suite = self.resolve(true)?;
-        self.bind_recipient(suite, recipient.suite, &recipient.bytes)?;
         let mut randomness = Zeroizing::new([0_u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES]);
         getrandom::fill(randomness.as_mut()).map_err(|_| WrapperError::OpenFailed)?;
+        self.seal_with_randomness(key, recipient, &randomness)
+    }
+
+    /// `seal` with explicit encapsulation randomness, only to reproduce shared vectors.
+    #[doc(hidden)]
+    pub fn seal_with_randomness(
+        &self,
+        key: &SecretBox<[u8; KEY_BYTES]>,
+        recipient: &RecipientPublicKey,
+        randomness: &[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES],
+    ) -> Result<SealedWrappedKey, WrapperError> {
+        let suite = self.resolve(true)?;
+        self.bind_recipient(suite, recipient.suite, &recipient.bytes)?;
         let package = match suite {
             WrapperSuite::XWingV1 => {
-                seal_xwing(key, &recipient.bytes, &self.context_hash(), &randomness)?
+                seal_xwing(key, &recipient.bytes, &self.context_hash(), randomness)?
             }
             WrapperSuite::X25519SealedBoxV1 => return Err(WrapperError::SuiteNotWritable),
         };
@@ -530,7 +541,7 @@ impl WrapperContext {
     }
 }
 
-fn xwing_aead_key(
+pub(crate) fn xwing_aead_key(
     shared: &[u8; 32],
     context_hash: &[u8; 32],
     public_key: &[u8],
@@ -548,14 +559,14 @@ fn xwing_aead_key(
     key
 }
 
-fn xwing_aad(context_hash: &[u8; 32]) -> [u8; 42] {
+pub(crate) fn xwing_aad(context_hash: &[u8; 32]) -> [u8; 42] {
     let mut aad = [0_u8; 42];
     aad[..10].copy_from_slice(XWING_AAD_LABEL);
     aad[10..].copy_from_slice(context_hash);
     aad
 }
 
-fn seal_xwing(
+pub(crate) fn seal_xwing(
     key: &SecretBox<[u8; KEY_BYTES]>,
     public_key: &[u8],
     context_hash: &[u8; 32],
@@ -884,6 +895,14 @@ impl EncryptionIdentity {
             private_key: private_key.into(),
             public_key,
         })
+    }
+
+    /// A recipient key of `suite` from its 32-byte private key (seed).
+    pub fn from_suite_private_key(
+        suite: WrapperSuite,
+        private_key: Vec<u8>,
+    ) -> Result<Self, CryptoError> {
+        Self::from_private_key(suite, private_key)
     }
 
     /// Loads the raw 32-byte key stored by releases that predate suite identifiers.

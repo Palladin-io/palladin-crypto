@@ -34,10 +34,14 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsup",
-    "prepare": "tsup",
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "build": "node scripts/ensure-wasm.mjs && tsup",
+    "prepare": "node scripts/ensure-wasm.mjs && tsup",
+    "pretest": "node scripts/ensure-wasm.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:differential": "node scripts/ensure-wasm.mjs && vitest run --config differential/vitest.config.ts",
+    "pretypecheck": "node scripts/ensure-wasm.mjs",
     "typecheck": "tsc --noEmit",
     "oss:generate": "node scripts/generate-oss-metadata.mjs",
     "oss:check": "node scripts/generate-oss-metadata.mjs --check",
@@ -56,6 +60,7 @@
   "devDependencies": {
     "@types/libsodium-wrappers": "^0.8.2",
     "fake-indexeddb": "6.2.6",
+    "fast-check": "4.11.0",
     "tsup": "^8.5.0",
     "typescript": "~5.9.3",
     "vitest": "^4.1.9"

@@ -207,3 +207,11 @@ paths = [
   '''^rust/crates/palladin-crypto/tests/script_execution_vectors\.rs$''',
   '''^rust/crates/palladin-crypto/src/runtime_totp_tests\.rs$''',
 ]
+
+[[allowlists]]
+description = "Frozen copy of the pre-Rust TypeScript implementation used only by the differential removal gate"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^differential/reference/src/vectors/envelope-xchacha-hkdf\.json$''']
+regexes = ['''"derivedKeyHex": "cae3649faf3cf8827dcbc8c653ef9be6203e9b3f8e5694af26a6d581eb3d42fe"''']

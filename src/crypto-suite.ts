@@ -4,7 +4,7 @@ import type {
   EncodedSuitePayload,
 } from './envelope'
 import { wipe } from './sodium'
-import { loadSodium } from './sodium-loader'
+import { call } from './core/wasm'
 
 export const VAULT_XCHACHA20_POLY1305_V1 =
   'palladin-vault-xchacha-v1' as CryptoSuiteId
@@ -53,55 +53,15 @@ const xChaCha20Poly1305V1: ClientEnvelopeSuite = {
   validateEncodedPayload: validateXChaChaPayload,
   async seal({ plaintext, key, aad }) {
     assertKeyLength(key)
-    const sodium = await loadSodium()
-    const nonce = sodium.randombytes_buf(XCHACHA_NONCE_BYTES)
-    const plaintextCopy = new Uint8Array(plaintext.length)
-    plaintextCopy.set(plaintext)
-    const keyCopy = new Uint8Array(key.length)
-    keyCopy.set(key)
-    const aadCopy = new Uint8Array(aad.length)
-    aadCopy.set(aad)
-    try {
-      const ciphertextAndTag = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-        plaintextCopy,
-        aadCopy,
-        null,
-        nonce,
-        keyCopy,
-      )
-      const encoded = new Uint8Array(nonce.length + ciphertextAndTag.length)
-      encoded.set(nonce)
-      encoded.set(ciphertextAndTag, nonce.length)
-      return validateXChaChaPayload(encoded)
-    } finally {
-      wipe(nonce)
-      wipe(plaintextCopy)
-      wipe(keyCopy)
-    }
+    return validateXChaChaPayload(call((core) => core.vaultXChaChaSeal(plaintext, key, aad)))
   },
   async open({ payload, key, aad }) {
     assertKeyLength(key)
     const encoded = validateXChaChaPayload(payload)
-    const sodium = await loadSodium()
-    const nonce = encoded.slice(0, XCHACHA_NONCE_BYTES)
-    const ciphertextAndTag = encoded.slice(XCHACHA_NONCE_BYTES)
-    const keyCopy = new Uint8Array(key.length)
-    keyCopy.set(key)
-    const aadCopy = new Uint8Array(aad.length)
-    aadCopy.set(aad)
     try {
-      return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
-        null,
-        ciphertextAndTag,
-        aadCopy,
-        nonce,
-        keyCopy,
-      )
+      return call((core) => core.vaultXChaChaOpen(encoded, key, aad))
     } finally {
-      wipe(nonce)
-      wipe(ciphertextAndTag)
       wipe(encoded)
-      wipe(keyCopy)
     }
   },
 }

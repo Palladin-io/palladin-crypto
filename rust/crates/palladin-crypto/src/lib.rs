@@ -1,16 +1,22 @@
 #![forbid(unsafe_code)]
 
+pub mod account_kdf;
+pub mod canonical_aad;
+pub mod encoding;
 mod envelope;
 mod grant;
 mod hybrid_signing;
 mod identity;
+pub mod js_value;
 mod key_wrapper;
+pub mod key_wrapper_api;
 mod manifest;
 mod pairing;
 mod reason;
 mod runtime_totp;
 mod script_execution;
-mod signature_suite;
+pub mod signature_suite;
+pub mod signature_suite_api;
 mod submission;
 mod suite;
 pub mod totp;

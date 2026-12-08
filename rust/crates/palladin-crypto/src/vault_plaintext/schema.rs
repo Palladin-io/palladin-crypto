@@ -131,7 +131,7 @@ pub(super) fn is_zod_uuid(text: &str) -> bool {
 }
 
 /// Lower-case canonical UUID, version 1–8, RFC variant.
-pub(super) fn is_canonical_uuid(text: &str) -> bool {
+pub(crate) fn is_canonical_uuid(text: &str) -> bool {
     uuid_shape(text, false)
 }
 

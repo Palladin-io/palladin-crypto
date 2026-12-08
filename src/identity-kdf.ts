@@ -1,4 +1,4 @@
-import { deriveHkdfSha256 } from './portable-sha256'
+import { call } from './core/wasm'
 import { fromBase64Url } from './encoding'
 import { getCryptoProvider } from './provider/active-provider'
 import { wipe } from './sodium'
@@ -31,33 +31,6 @@ export interface IdentityKdfOutputs {
   masterKey: Uint8Array
 }
 
-const AUTH_INFO = 'palladin/identity/password-v1/auth-credential'
-const MASTER_KEY_INFO = 'palladin/identity/password-v1/master-key'
-
-function accountIdBytes(accountId: string): Uint8Array {
-  const match = /^([0-9a-fA-F]{8})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{4})-([0-9a-fA-F]{12})$/.exec(accountId)
-  if (!match) throw new TypeError('Identity account ID must be an RFC 4122 UUID')
-  const hex = match.slice(1).join('')
-  return new Uint8Array(hex.match(/../g)!.map(value => Number.parseInt(value, 16)))
-}
-
-async function hkdfSha256(
-  root: Uint8Array,
-  salt: Uint8Array,
-  info: string,
-): Promise<Uint8Array> {
-  const rootCopy = new Uint8Array(root)
-  const saltCopy = new Uint8Array(salt)
-  const infoBytes = new TextEncoder().encode(info)
-  try {
-    return deriveHkdfSha256(rootCopy, saltCopy, infoBytes)
-  } finally {
-    wipe(rootCopy)
-    wipe(saltCopy)
-    wipe(infoBytes)
-  }
-}
-
 export function assertIdentityKdfProfile(metadata: IdentityKdfMetadata): void {
   const matches = metadata.profileId === IDENTITY_KDF_PROFILE.id
     && metadata.securityVersion === IDENTITY_KDF_PROFILE.securityVersion
@@ -86,17 +59,15 @@ export async function deriveIdentityOutputsFromRoot(
     throw new TypeError('Invalid Identity KDF input length')
   }
   await getCryptoProvider().ready()
-  const id = accountIdBytes(accountId)
-  let authCredential: Uint8Array | null = null
+  return splitOutputs(call((core) => core.identityV1OutputsFromRoot(accountRoot, accountId, kdfSalt)))
+}
+
+/** `[authCredential(32) || masterKey(32)]` from the core, split into two owned buffers. */
+export function splitOutputs(outputs: Uint8Array): IdentityKdfOutputs {
   try {
-    authCredential = await hkdfSha256(accountRoot, id, AUTH_INFO)
-    const masterKey = await hkdfSha256(accountRoot, id, MASTER_KEY_INFO)
-    return { authCredential, masterKey }
-  } catch (error) {
-    if (authCredential) wipe(authCredential)
-    throw error
+    return { authCredential: outputs.slice(0, 32), masterKey: outputs.slice(32) }
   } finally {
-    wipe(id)
+    outputs.fill(0)
   }
 }
 

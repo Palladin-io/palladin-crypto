@@ -12,8 +12,11 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-palladin-crypto-primitives.workspace = true
+palladin-crypto.workspace = true
+palladin-crypto-primitives = { workspace = true, features = ["std"] }
 palladin-mldsa.workspace = true
+secrecy.workspace = true
+serde_json.workspace = true
 wasm-bindgen.workspace = true
 zeroize.workspace = true
 

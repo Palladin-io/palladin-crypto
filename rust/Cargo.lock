@@ -1038,8 +1038,11 @@ name = "palladin-crypto-wasm"
 version = "0.18.0-rc.5"
 dependencies = [
  "getrandom 0.4.4",
+ "palladin-crypto",
  "palladin-crypto-primitives",
  "palladin-mldsa",
+ "secrecy",
+ "serde_json",
  "wasm-bindgen",
  "zeroize",
 ]

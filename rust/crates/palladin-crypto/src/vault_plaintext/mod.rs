@@ -7,7 +7,7 @@
 //! closed. Error messages never contain field values.
 
 pub(crate) mod js;
-mod schema;
+pub(crate) mod schema;
 mod sign_in;
 
 use serde_json::{Map, Value, json};

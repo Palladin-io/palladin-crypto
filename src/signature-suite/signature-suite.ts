@@ -1,25 +1,7 @@
-import { getCryptoProvider } from '../provider/active-provider'
-import { decodeBase64Url, encodeBase64Url } from '../vault-v2-bytes'
-import {
-  SIGNATURE_SUITE_LIFECYCLE,
-  SIGNATURE_SUITE_PROTOCOL_VERSION,
-  SIGNATURE_SUITES,
-  SIGNING_KEY_KIND,
-  SignatureSuiteError,
-  isSignatureSuiteId,
-  type SignatureSuiteErrorCode,
-  type SignatureSuiteId,
-} from './registry'
-import { ed25519MlDsa65V1 } from './suites/ed25519-mldsa65-v1'
-import { ed25519V1 } from './suites/ed25519-v1'
-import type { SignatureSuiteImplementation } from './suites/suite'
+import { call } from '../core/wasm'
+import type { SignatureSuiteId } from './registry'
+import { signatureSuiteError } from './suites/ed25519-mldsa65-v1'
 
-const IMPLEMENTATIONS: Readonly<Record<SignatureSuiteId, SignatureSuiteImplementation>> = Object.freeze({
-  'palladin-ed25519-v1': ed25519V1,
-  'palladin-ed25519-mldsa65-v1': ed25519MlDsa65V1,
-})
-
-/** A signing public key as published by its owner (`publication` in signature-suite v1). */
 export interface SigningKeyPublication {
   signatureSuiteId: string
   keyKind: number
@@ -55,87 +37,32 @@ export interface SigningKeyPair {
   privateKey: Uint8Array
 }
 
-const PUBLICATION_FIELDS = ['keyKind', 'keyVersion', 'publicKey', 'signatureSuiteId']
-const SIGNING_KEY_KINDS = new Set<number>(Object.values(SIGNING_KEY_KIND))
-const CONTEXT = /^[\x21-\x7e]{1,255}$/
-const U32_MAX = 0xffffffff
-
-const fail = (code: SignatureSuiteErrorCode): never => {
-  throw new SignatureSuiteError(code)
-}
-
-function suiteFor(id: unknown, operation: 'sign' | 'verify'): SignatureSuiteImplementation {
-  if (!isSignatureSuiteId(id)) return fail('unsupported-suite')
-  const lifecycle = SIGNATURE_SUITE_LIFECYCLE[SIGNATURE_SUITES[id].status]
-  if (!lifecycle.verify) return fail('unsupported-suite')
-  if (operation === 'sign' && !lifecycle.sign) return fail('suite-not-writable')
-  return IMPLEMENTATIONS[id]
-}
-
-function decodeExact(value: unknown, length: number, code: SignatureSuiteErrorCode): Uint8Array {
-  if (typeof value !== 'string') return fail(code)
-  try {
-    const bytes = decodeBase64Url(value, length)
-    return bytes.length === length ? bytes : fail(code)
-  } catch (error) {
-    if (error instanceof SignatureSuiteError) throw error
-    return fail(code)
-  }
-}
-
-function contextBytes(context: string, message: Uint8Array): Uint8Array {
-  if (typeof context !== 'string' || !CONTEXT.test(context)) return fail('invalid-context')
-  const bytes = Uint8Array.from(context, (character) => character.charCodeAt(0))
-  if (message.length < bytes.length || bytes.some((byte, index) => message[index] !== byte)) return fail('invalid-context')
-  return bytes
-}
-
-function parsePublication(publication: SigningKeyPublication): { implementation: SignatureSuiteImplementation, publicKey: Uint8Array } {
-  if (typeof publication !== 'object' || publication === null || Array.isArray(publication)) return fail('malformed-publication')
-  const fields = Object.keys(publication).sort()
-  if (fields.length !== PUBLICATION_FIELDS.length || fields.some((field, index) => field !== PUBLICATION_FIELDS[index])) {
-    return fail('malformed-publication')
-  }
-  const implementation = suiteFor(publication.signatureSuiteId, 'verify')
-  if (!SIGNING_KEY_KINDS.has(publication.keyKind)) return fail('malformed-publication')
-  if (!Number.isInteger(publication.keyVersion) || publication.keyVersion < 1 || publication.keyVersion > U32_MAX) {
-    return fail('malformed-publication')
-  }
-  return { implementation, publicKey: decodeExact(publication.publicKey, implementation.publicKeyBytes, 'malformed-publication') }
-}
-
-function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.length !== right.length) return false
-  let difference = 0
-  for (let index = 0; index < left.length; index += 1) difference |= left[index] ^ right[index]
-  return difference === 0
+function json(value: unknown): string {
+  return JSON.stringify(value) ?? 'null'
 }
 
 /** Suite fingerprint of a publication: the value a trust anchor pins. */
 export function signingKeyFingerprint(publication: SigningKeyPublication): Uint8Array {
-  const { implementation, publicKey } = parsePublication(publication)
-  return implementation.fingerprint(publicKey, publication.keyKind, SIGNATURE_SUITE_PROTOCOL_VERSION)
+  return call((core) => core.signingKeyFingerprint(json(publication)), signatureSuiteError)
 }
 
-/** Fresh, independent component keys; never derived from or reused with another key. */
 export async function generateSigningKeyPair(signatureSuiteId: SignatureSuiteId): Promise<SigningKeyPair> {
-  const implementation = suiteFor(signatureSuiteId, 'sign')
-  const provider = getCryptoProvider()
-  await provider.ready()
-  const privateKey = provider.randomBytes(implementation.privateKeyBytes)
-  return { signatureSuiteId, privateKey, publicKey: await implementation.publicKeyFromPrivateKey(privateKey) }
+  const pair = call((core) => core.generateSigningKeyPair(json(signatureSuiteId)), signatureSuiteError)
+  const publicKeyBytes = signatureSuiteId === 'palladin-ed25519-v1' ? 32 : 1984
+  try {
+    return { signatureSuiteId, publicKey: pair.slice(0, publicKeyBytes), privateKey: pair.slice(publicKeyBytes) }
+  } finally {
+    pair.fill(0)
+  }
 }
 
 export async function deriveSigningPublicKey(signatureSuiteId: SignatureSuiteId, privateKey: Uint8Array): Promise<Uint8Array> {
-  const implementation = suiteFor(signatureSuiteId, 'verify')
-  if (privateKey.length !== implementation.privateKeyBytes) return fail('malformed-publication')
-  return implementation.publicKeyFromPrivateKey(privateKey)
+  return call((core) => core.deriveSigningPublicKey(json(signatureSuiteId), privateKey), signatureSuiteError)
 }
 
 /**
- * Signs a transcript that begins with ASCII(context), the owning structure's
- * signature domain. The transcript must already contain `signatureSuiteId`.
- * Returns canonical unpadded base64url.
+ * Signs a transcript that begins with ASCII(`context`). Hybrid ML-DSA signing is
+ * hedged with fresh randomness.
  */
 export async function signWithSuite(
   signatureSuiteId: string,
@@ -143,15 +70,12 @@ export async function signWithSuite(
   context: string,
   message: Uint8Array,
 ): Promise<string> {
-  const implementation = suiteFor(signatureSuiteId, 'sign')
-  if (privateKey.length !== implementation.privateKeyBytes) return fail('malformed-publication')
-  return encodeBase64Url(await implementation.sign(privateKey, contextBytes(context, message), message))
+  return call((core) => core.signWithSuite(json(signatureSuiteId), privateKey, json(context), message, undefined), signatureSuiteError)
 }
 
 /**
- * Verifies in the order fixed by signature-suite v1. The algorithm comes from
- * the publication matched against the independently pinned anchor, never from
- * the envelope. Throws `SignatureSuiteError`; returns only on success.
+ * Verifies in the signature-suite v1 order. The algorithm comes from the
+ * publication matched against the pinned anchor, never from the envelope.
  */
 export async function verifyWithSuite(input: {
   pinned: PinnedSigningKey
@@ -161,23 +85,10 @@ export async function verifyWithSuite(input: {
   message: Uint8Array
 }): Promise<void> {
   const { pinned, publication, envelope, context, message } = input
-  suiteFor(envelope.signatureSuiteId, 'verify')
-  suiteFor(pinned.signatureSuiteId, 'verify')
-  const { implementation, publicKey } = parsePublication(publication)
-  let pinnedFingerprint: Uint8Array
-  try {
-    pinnedFingerprint = decodeBase64Url(pinned.fingerprint, 32)
-  } catch {
-    pinnedFingerprint = new Uint8Array()
+  const envelopeFields = { signatureSuiteId: envelope.signatureSuiteId, signature: envelope.signature }
+  const pinnedFields = {
+    signatureSuiteId: pinned.signatureSuiteId, keyKind: pinned.keyKind,
+    keyVersion: pinned.keyVersion, fingerprint: pinned.fingerprint,
   }
-  if (pinned.signatureSuiteId !== publication.signatureSuiteId
-    || pinned.keyKind !== publication.keyKind
-    || pinned.keyVersion !== publication.keyVersion
-    || !equalBytes(pinnedFingerprint, implementation.fingerprint(publicKey, publication.keyKind, SIGNATURE_SUITE_PROTOCOL_VERSION))) {
-    fail('signer-mismatch')
-  }
-  if (envelope.signatureSuiteId !== publication.signatureSuiteId) fail('suite-mismatch')
-  const contextValue = contextBytes(context, message)
-  const signature = decodeExact(envelope.signature, implementation.signatureBytes, 'malformed-signature')
-  if (!await implementation.verify(publicKey, contextValue, message, signature)) fail('verification-failed')
+  call((core) => core.verifyWithSuite(json(pinnedFields), json(publication), json(envelopeFields), json(context), message), signatureSuiteError)
 }

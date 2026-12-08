@@ -123,7 +123,13 @@ impl SignatureSuite {
         hasher.finalize().into()
     }
 
-    fn verify(self, public_key: &[u8], context: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    pub(crate) fn verify(
+        self,
+        public_key: &[u8],
+        context: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> bool {
         match self {
             Self::Ed25519V1 => ed25519_verify(public_key, message, signature),
             Self::Ed25519MlDsa65V1 => composite_verify(public_key, message, context, signature),
@@ -233,7 +239,7 @@ pub fn verify_with_suite(
 }
 
 /// Signs a transcript that begins with ASCII(`context`) and already contains the suite id.
-/// ML-DSA signing is hedged with AWS-LC's system randomness.
+/// ML-DSA signing is hedged with operating-system randomness.
 pub fn sign_with_suite(
     suite_id: &str,
     private_key: &SecretSlice<u8>,
@@ -272,13 +278,13 @@ pub fn signing_public_key(
     })
 }
 
-fn ed25519_signing_key(seed: &[u8]) -> Ed25519SigningKey {
+pub(crate) fn ed25519_signing_key(seed: &[u8]) -> Ed25519SigningKey {
     let mut bytes = Zeroizing::new([0u8; ED25519_KEY_BYTES]);
     bytes.copy_from_slice(seed);
     Ed25519SigningKey::from_bytes(&bytes)
 }
 
-fn ed25519_sign(seed: &[u8], message: &[u8]) -> [u8; ED25519_SIGNATURE_BYTES] {
+pub(crate) fn ed25519_sign(seed: &[u8], message: &[u8]) -> [u8; ED25519_SIGNATURE_BYTES] {
     ed25519_signing_key(seed).sign(message).to_bytes()
 }
 
@@ -331,13 +337,27 @@ pub(crate) fn composite_sign(
     message: &[u8],
     context: &[u8],
 ) -> Result<Vec<u8>, SignatureSuiteError> {
+    composite_sign_with_randomness(private_key, message, context, None)
+}
+
+/// `mldsa_randomness` of 32 zero bytes is the FIPS 204 deterministic variant, used only to
+/// reproduce vectors; `None` signs hedged.
+pub(crate) fn composite_sign_with_randomness(
+    private_key: &[u8],
+    message: &[u8],
+    context: &[u8],
+    mldsa_randomness: Option<&[u8; 32]>,
+) -> Result<Vec<u8>, SignatureSuiteError> {
     if context.len() > MAX_CONTEXT_BYTES {
         return Err(SignatureSuiteError::InvalidContext);
     }
     let representative = composite_message_representative(message, context);
-    let mut signature = mldsa_signing_key(private_key)?
-        .sign(&representative, COMPOSITE_LABEL)
-        .map_err(|_| SignatureSuiteError::VerificationFailed)?;
+    let key = mldsa_signing_key(private_key)?;
+    let mut signature = match mldsa_randomness {
+        None => key.sign(&representative, COMPOSITE_LABEL),
+        Some(randomness) => key.sign_with_randomness(&representative, COMPOSITE_LABEL, randomness),
+    }
+    .map_err(|_| SignatureSuiteError::VerificationFailed)?;
     signature.extend_from_slice(&ed25519_sign(&private_key[32..], &representative));
     Ok(signature)
 }
