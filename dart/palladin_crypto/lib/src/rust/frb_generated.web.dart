@@ -10,6 +10,7 @@ import 'api/error.dart';
 import 'api/identity.dart';
 import 'api/primitives.dart';
 import 'api/protocol.dart';
+import 'api/transfer.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'frb_generated.dart';
@@ -48,10 +49,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
   PalladinCryptoException dco_decode_palladin_crypto_exception(dynamic raw);
+
+  @protected
+  TransferEnvelope dco_decode_transfer_envelope(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -91,12 +98,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   PalladinCryptoException sse_decode_palladin_crypto_exception(
     SseDeserializer deserializer,
   );
+
+  @protected
+  TransferEnvelope sse_decode_transfer_envelope(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -144,6 +157,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
     SseSerializer serializer,
@@ -152,6 +168,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_palladin_crypto_exception(
     PalladinCryptoException self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_transfer_envelope(
+    TransferEnvelope self,
     SseSerializer serializer,
   );
 
