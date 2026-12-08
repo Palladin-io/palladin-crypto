@@ -1,0 +1,137 @@
+{
+  "contract": "palladin-qr-sign-in",
+  "contractVersion": 1,
+  "protocolVersion": 1,
+  "status": "accepted-implementation-pending",
+  "summary": "Passwordless browser sign-in approved on a signed-in phone. The browser shows a one-time X-Wing key in a QR code; after both devices show the same SAS and the user approves with biometrics, the phone seals the member private key and the Secret Key to that key, and the backend issues the browser a session. The backend relays only ciphertext.",
+  "reuses": {
+    "recipientKey": "X-Wing (draft-connolly-cfrg-xwing-kem-10) key pair generated exactly like identity-kdf v3 devicePairing; 32-byte seed, 1216-byte public key",
+    "recipientKeyDigest": "SHA-256(recipientPublicKey), as in identity-kdf v3 devicePairing",
+    "sas": "the identity-kdf v3 devicePairing SAS function applied to this contract's offerBytes",
+    "singleUseAead": "XChaCha20-Poly1305-IETF with a 24-byte all-zero nonce under a key derived from one fresh X-Wing shared secret"
+  },
+  "domainSeparation": {
+    "rule": "Every label differs from identity-kdf v3 devicePairing, the recovery challenge and every key-wrapper suite, so no envelope, QR code or SAS of one protocol is accepted by another.",
+    "qrPrefix": "palladin-qr-sign-in:v1:",
+    "offerMagic": "PLDNQS1O",
+    "transcriptMagic": "PLDNQS1T",
+    "aadMagic": "PLDNQS1A",
+    "kekInfo": "palladin:qr-sign-in:v1:sign-in-material",
+    "envelopeSuiteId": "palladin-qr-sign-in-xwing-v1"
+  },
+  "roles": {
+    "browser": "anonymous web panel or extension that wants a session; holds the one-time X-Wing key pair in memory only",
+    "phone": "unlocked, authenticated mobile client of the account; holds the member private key and the Secret Key"
+  },
+  "session": {
+    "signInId": "server-issued CSPRNG 16 bytes, canonical unpadded base64url",
+    "challenge": "server-issued CSPRNG 32 bytes, canonical unpadded base64url",
+    "pollToken": "server-issued CSPRNG 32 bytes returned only to the browser; the backend stores only SHA-256",
+    "recipientPublicKey": "X-Wing public key, exactly 1216 bytes, canonical unpadded base64url on the wire",
+    "maximumLifetimeSeconds": 300,
+    "singleUse": true,
+    "phoneBinding": "the first authenticated member that reads the session is bound; every other account gets not-found",
+    "approvalBinding": "approve and reject are accepted only from the bound account and the same authenticated session that read it",
+    "envelopeRetention": "the backend deletes the envelope when the browser claims it or the session expires"
+  },
+  "endpoints": [
+    { "method": "POST", "path": "api/auth/qr-sign-ins", "boundary": "anonymous, rate-limited per IP; no browser headers, because it issues no session or refresh cookie", "request": "{ recipientPublicKey }", "response": "{ signInId, challenge, pollToken, expiresAt }" },
+    { "method": "GET", "path": "api/account/qr-sign-ins/{signInId}", "boundary": "member JWT", "response": "{ challenge, recipientPublicKey, requester }", "rule": "the first read binds the account" },
+    { "method": "POST", "path": "api/account/qr-sign-ins/{signInId}/approve", "boundary": "member JWT of the bound account and session", "request": "{ kemCiphertext, ciphertext }" },
+    { "method": "DELETE", "path": "api/account/qr-sign-ins/{signInId}", "boundary": "member JWT of the bound account and session", "rule": "reject on the phone" },
+    { "method": "POST", "path": "api/browser/auth/qr-sign-ins/{signInId}/claim", "boundary": "browser session boundary of api/browser/auth/login: exactly one Origin header equal to an allowed web origin and X-Palladin-Browser: 1, otherwise 403 before any binding, state change or Set-Cookie; then anonymous with pollToken, rate-limited per IP and by a durable poll limit of 120 per minute", "request": "{ pollToken }", "responseHeaders": "Cache-Control: no-store on every response", "responses": {
+      "202": "pending: no account is bound",
+      "200 bound": "{ state: \"bound\", accountId } once a phone is bound; accountId is an unauthenticated hint that enters the SAS",
+      "200 approved": "{ state: \"approved\", accountId, kemCiphertext, ciphertext } plus the session (access token; refresh token in the HttpOnly __Host-palladin-refresh cookie as for api/browser/auth/login), returned once",
+      "404": "unknown signInId or wrong pollToken, without any account hint",
+      "410": "rejected, expired or already claimed",
+      "403": "missing, foreign or repeated Origin, or X-Palladin-Browser missing or not 1; no Set-Cookie and the session state is unchanged"
+    }, "rule": "only api/browser/ endpoints issue or use the browser refresh cookie; api/auth/qr-sign-ins/{signInId}/claim does not exist and returns 404" }
+  ],
+  "qrPayload": {
+    "format": "palladin-qr-sign-in:v1: || base64url(signInId[16]) || . || base64url(challenge[32]) || . || base64url(SHA-256(recipientPublicKey))",
+    "maximumBytes": 160,
+    "parse": "Require the exact prefix, exactly three '.'-separated canonical unpadded base64url parts of 16, 32 and 32 bytes, and at most 160 bytes; otherwise reject with malformed-qr. identity-kdf v3 palladin-pair:v2 payloads are never accepted.",
+    "phoneChecks": [
+      "the challenge served by GET api/account/qr-sign-ins/{signInId} equals the scanned challenge, otherwise challenge-mismatch",
+      "SHA-256 of the served recipientPublicKey equals the scanned digest and the key is exactly 1216 bytes, otherwise recipient-key-digest-mismatch"
+    ]
+  },
+  "offerBytes": "ASCII(PLDNQS1O) || u16be(1) || accountId[16] || signInId[16] || challenge[32] || SHA-256(recipientPublicKey)[32]",
+  "sas": {
+    "algorithm": "SHA-256(offerBytes)",
+    "truncate": "first-50-bits",
+    "encoding": "lowercase Crockford base32 without padding, grouped 5-5 with '-'",
+    "inputs": {
+      "phone": "its own authenticated accountId and the signInId, challenge and key digest scanned from the QR",
+      "browser": "the bound accountId hint from the claim response and its own signInId, challenge and public key"
+    },
+    "rule": "Both devices show the SAS. A backend that substitutes the account, session or key changes the SAS. The SAS does not stop a user who scans an attacker's QR code (QRLjacking); see threats."
+  },
+  "envelope": {
+    "kem": "X-Wing encapsulation to recipientPublicKey with fresh CSPRNG randomness",
+    "transcriptHash": "SHA-256(ASCII(PLDNQS1T) || u16be(1) || u16be(len) || ASCII(envelopeSuiteId) || accountId[16] || signInId[16] || challenge[32] || SHA-256(recipientPublicKey)[32] || SHA-256(kemCiphertext)[32])",
+    "kek": "HKDF-SHA-256(ikm = sharedSecret, salt = transcriptHash, info = ASCII(palladin:qr-sign-in:v1:sign-in-material), length = 32)",
+    "aead": "XChaCha20-Poly1305-IETF, 24-byte all-zero nonce (single-use key)",
+    "aad": "ASCII(PLDNQS1A) || transcriptHash",
+    "plaintext": "memberPrivateKey[32] || u32be(memberKeyVersion) || u8(len) || ASCII(memberKeySuiteId) || accountSecret[32]",
+    "plaintextRules": [
+      "memberPrivateKey is the 32-byte X-Wing seed of the account's current member key",
+      "memberKeyVersion is positive",
+      "memberKeySuiteId is 1..64 printable ASCII bytes and must be listed in allowedMemberKeySuites; otherwise unsupported-member-key-suite",
+      "the plaintext length must equal exactly 69 + len; otherwise malformed-material",
+      "accountSecret is the 32-byte identity-kdf v2 Account Secret (Secret Key)"
+    ],
+    "allowedMemberKeySuites": ["palladin-xwing-v1"],
+    "wire": "{ kemCiphertext: base64url[1120], ciphertext: base64url[86..149] }"
+  },
+  "sizes": {
+    "recipientPublicKeyBytes": 1216,
+    "recipientPrivateKeyBytes": 32,
+    "kemCiphertextBytes": 1120,
+    "kemCiphertextBase64urlChars": 1494,
+    "plaintextBytes": { "minimum": 70, "maximum": 133, "palladin-xwing-v1": 86 },
+    "ciphertextBytes": { "minimum": 86, "maximum": 149, "palladin-xwing-v1": 102 },
+    "ciphertextBase64urlChars": { "minimum": 115, "maximum": 199, "palladin-xwing-v1": 136 },
+    "backendRule": "The backend rejects a recipientPublicKey that is not exactly 1216 bytes, a kemCiphertext that is not exactly 1120 bytes and a ciphertext outside 86..149 bytes, all as canonical unpadded base64url, before storing anything."
+  },
+  "phoneRules": [
+    "seal only after the QR checks pass, the user confirmed that both devices show the same SAS and approved with biometrics",
+    "show the requester (browser, operating system, approximate location from IP, time) and the warning to approve only a sign-in on a device in front of the user",
+    "use the account's current member key and its authenticated memberKeyVersion and memberKeySuiteId"
+  ],
+  "browserRules": [
+    "keep the one-time key pair in memory only and wipe it when the session ends, expires or fails",
+    "compute the SAS with the accountId from the bound claim response; the approved accountId must equal it, otherwise claimed-account-mismatch",
+    "the approved claim carries exactly state = approved, accountId, kemCiphertext and ciphertext, besides the session fields of the password sign-in response; any other field, a missing field or another state fails with malformed-envelope before decapsulation",
+    "open the envelope only with its own signInId, challenge and key pair, never with values echoed by the backend",
+    "before using the material, fetch the authenticated account and require that the X-Wing public key derived from memberPrivateKey equals the account's member public key and that memberKeyVersion and memberKeySuiteId equal the account's; otherwise wipe the material, discard the session and fail with member-key-mismatch",
+    "keep memberPrivateKey in memory only; store accountSecret with the identity-kdf v3 browser device wrapper so a later password sign-in works without the phone",
+    "a browser signed in by QR code unlocks with the master password or another QR sign-in"
+  ],
+  "threats": {
+    "qrljacking": "An attacker shows its own QR code and persuades the victim to scan it. The SAS matches on both attacker-controlled screens, so it does not help. Mitigations: requester details and warning on the phone, biometric approval for every sign-in, an e-mail for every QR sign-in, and rate limits.",
+    "maliciousBackend": "A backend that substitutes the key, challenge or account fails the QR checks, the SAS comparison, the AEAD or the member-key check. It never receives plaintext material.",
+    "replay": "Sessions are single-use with a 300-second lifetime; the AAD binds signInId and challenge, so an envelope cannot be replayed into another session."
+  },
+  "events": {
+    "audit": ["identity.qr-sign-in.approved", "identity.qr-sign-in.rejected"],
+    "email": "New sign-in, with the requester details and never key material",
+    "twoFactor": "approval from a phone session that passed two-factor authentication satisfies two-factor authentication for the browser"
+  },
+  "errors": [
+    "malformed-qr",
+    "challenge-mismatch",
+    "recipient-key-digest-mismatch",
+    "sas-not-confirmed",
+    "malformed-envelope",
+    "aead-failure",
+    "claimed-account-mismatch",
+    "malformed-material",
+    "unsupported-member-key-suite",
+    "member-key-mismatch",
+    "sign-in-expired",
+    "sign-in-consumed",
+    "sign-in-rejected"
+  ]
+}

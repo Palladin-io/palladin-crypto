@@ -1,0 +1,96 @@
+//! X-Wing hybrid KEM (draft-connolly-cfrg-xwing-kem-10) adapter over the primitives crate.
+
+use palladin_crypto_primitives::xwing as primitive;
+use zeroize::Zeroizing;
+
+use crate::CryptoError;
+
+pub(crate) const SEED_BYTES: usize = primitive::SEED_BYTES;
+pub const PUBLIC_KEY_BYTES: usize = primitive::PUBLIC_KEY_BYTES;
+pub const CIPHERTEXT_BYTES: usize = primitive::CIPHERTEXT_BYTES;
+pub(crate) const ENCAPSULATION_RANDOMNESS_BYTES: usize = primitive::ENCAPSULATION_RANDOMNESS_BYTES;
+
+/// The expanded key exists only for one operation.
+pub(crate) struct ExpandedKey(primitive::XWingKeyPair);
+
+impl ExpandedKey {
+    pub(crate) fn from_seed(seed: &[u8; SEED_BYTES]) -> Self {
+        Self(primitive::XWingKeyPair::from_seed(seed).unwrap_or_else(|_| unreachable!()))
+    }
+
+    pub(crate) fn public_key(&self) -> &[u8; PUBLIC_KEY_BYTES] {
+        self.0.public_key()
+    }
+
+    pub(crate) fn decapsulate(&self, ciphertext: &[u8; CIPHERTEXT_BYTES]) -> Zeroizing<[u8; 32]> {
+        self.0
+            .decapsulate(ciphertext)
+            .unwrap_or_else(|_| unreachable!())
+    }
+}
+
+/// Returns `None` for an encapsulation key that fails the FIPS 203 modulus check.
+pub(crate) fn encapsulate(
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    randomness: &[u8; ENCAPSULATION_RANDOMNESS_BYTES],
+) -> Option<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>)> {
+    primitive::encapsulate_deterministic(public_key, randomness).ok()
+}
+
+/// Fresh X-Wing key pair for one ephemeral local session, held as its 32-byte seed.
+pub struct XWingKeyPair(primitive::XWingKeyPair);
+
+impl XWingKeyPair {
+    pub fn generate() -> Result<Self, CryptoError> {
+        primitive::XWingKeyPair::generate()
+            .map(Self)
+            .map_err(|_| CryptoError::RandomGenerationFailed)
+    }
+
+    /// Reproduces shared protocol vectors from their synthetic seed. Never use for a session.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn from_seed_for_vectors(seed: [u8; SEED_BYTES]) -> Self {
+        Self(primitive::XWingKeyPair::from_seed(&seed).unwrap_or_else(|_| unreachable!()))
+    }
+
+    #[must_use]
+    pub fn public_key(&self) -> &[u8; PUBLIC_KEY_BYTES] {
+        self.0.public_key()
+    }
+
+    #[must_use]
+    pub fn decapsulate(&self, ciphertext: &[u8; CIPHERTEXT_BYTES]) -> Zeroizing<[u8; 32]> {
+        self.0
+            .decapsulate(ciphertext)
+            .unwrap_or_else(|_| unreachable!())
+    }
+}
+
+impl std::fmt::Debug for XWingKeyPair {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("XWingKeyPair([REDACTED])")
+    }
+}
+
+/// Encapsulates once to a peer key with fresh randomness. A key that fails the FIPS 203
+/// encapsulation-key modulus check is rejected with `InvalidEncoding`.
+pub fn xwing_encapsulate(
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), CryptoError> {
+    primitive::encapsulate(public_key).map_err(|error| match error {
+        palladin_crypto_primitives::PrimitiveError::RandomGenerationFailed => {
+            CryptoError::RandomGenerationFailed
+        }
+        _ => CryptoError::InvalidEncoding,
+    })
+}
+
+/// `xwing_encapsulate` with explicit randomness, only to reproduce shared protocol vectors.
+#[doc(hidden)]
+pub fn xwing_encapsulate_deterministic(
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    randomness: &[u8; ENCAPSULATION_RANDOMNESS_BYTES],
+) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), CryptoError> {
+    encapsulate(public_key, randomness).ok_or(CryptoError::InvalidEncoding)
+}

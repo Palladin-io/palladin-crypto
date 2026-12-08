@@ -1,0 +1,4 @@
+repository=https://github.com/Palladin-io/palladin
+commit=b8a4c08a672669aba36aa1239069398fc546a3af
+path=contracts/vault-v2/fixtures/v2
+note=named crypto suites in the Vault manifest; palladin-protocol 5a1033a still carries the earlier algorithmSuite form

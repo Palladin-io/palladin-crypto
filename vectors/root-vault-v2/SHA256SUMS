@@ -1,0 +1,8 @@
+9d32eedec794ef9033299587ce66c369654e97568bd0df485d9870c8749e824e  ./manifest.json
+5998a50bf150603045f7dd1c1091932842e0e36e305769b95cb78344c2fbce2a  ./negative/corruption.json
+825def1e19c0d012b83c2736a9cc9428d248bc4a78f9ad0a5b04a34e4c1dd904  ./vectors/aad.json
+0a9bbe39fe442a5d684653821464521b20e8c9ab635dd1d59bb0827de2c3b379  ./vectors/envelopes.json
+c6b590dcb49cd58542d3b3d9979743bd35a1f256ca692e369357d513fae888c8  ./vectors/key-derivation.json
+bc542ef27f2470727b06669e8bbcaff339c25d40742dbfd70c7efa37d861e8a8  ./vectors/pairing.json
+b01e5cad49347520294b2c3adc921181db936f58d847101e09e6a2cfc5d310f1  ./vectors/rotation.json
+caa6edce08b557feaf1232464ffafebc601023601f35e6a6a30bb5d243abc876  ./vectors/signatures.json

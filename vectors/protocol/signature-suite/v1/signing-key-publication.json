@@ -1,0 +1,39 @@
+{
+  "contract": "palladin-signature-suite-signing-key-publication",
+  "contractVersion": 1,
+  "summary": "Every published signing public key names its signature suite, and every trust anchor that pins it stores the suite with a fingerprint that binds the suite. Existing structures keep palladin-ed25519-v1 and their frozen schemas. This version migrates no structure; each successor schema below is a separate future task.",
+  "rule": "A verifier selects the suite from the pinned signing key publication, never from configuration or the envelope. The envelope signatureSuiteId must equal the publication suite (suite-mismatch). The publication must match the pinned anchor: suite, key kind, key version and suite fingerprint (signer-mismatch).",
+  "fingerprint": "Suite fingerprint function from the suite specification. palladin-ed25519-v1 keeps the frozen vault-v2 fingerprint; every other suite binds its id. Fingerprints stay 32 bytes, so stored fingerprint columns do not change size.",
+  "suiteChange": "Moving a signer to another suite is a new key generation: keyVersion + 1, a fresh key pair whose components are never reused from the previous key, and a continuity proof signed by the previous pinned key over the new publication. A verifier that pins the old key accepts the new key only through that proof.",
+  "publications": [
+    {
+      "object": "Vault manifest signing key (vault-v2 VaultManifest, key kind 3)",
+      "current": "32-byte Ed25519 key; VaultManifest already signs signatureSuiteId = palladin-ed25519-v1",
+      "successor": "client-signing-keys/v1: VaultManifest whose vaultSigningPublicKey carries the exact suite publicKeyBytes and whose signatureSuiteId selects the hybrid suite, ProducerSignature with signatureSuiteId, an append-only signing key publication chain with continuity proofs; pinned Vault trust stores signatureSuiteId with the fingerprint"
+    },
+    {
+      "object": "Organization approver signing key (agent-submission OrganizationApproverManifest, key kind 7)",
+      "current": "32-byte Ed25519 key; algorithm bound by schema palladin.organization-approver-manifest.v1/v2",
+      "successor": "client-signing-keys/v1: approver manifest schema v3 with signingKeySuiteId and signatureSuiteId inside the signed transcript; the keyVersion + 1 continuity signature is produced by the previous key's suite; the hybrid private key derives from a 32-byte root wrapped with key-wrapper purpose 10"
+    },
+    {
+      "object": "Agent signing key (Agent registration, local profile binding, X-Agent-Signature, AgentEntrySubmission, key kind 2)",
+      "current": "32-byte Ed25519 key; algorithm bound by profile schemaVersion 3, submission schema and an unversioned request-signature string",
+      "successor": "agent signing key publication with signingKeySuiteId; a new profile schema version; a versioned X-Agent-Signature format with domain, version, Agent id and signatureSuiteId; a new submission schema"
+    },
+    {
+      "object": "Native browser host signing key (inject-provider v2 and browser-host-ipc v2 handshakes, key kind 8)",
+      "current": "palladin-ed25519-mldsa65-v1 from the first version; the suite is fixed by the protocol version and the verifier pins the key from the port offer or OS secure storage",
+      "successor": "none planned"
+    },
+    {
+      "object": "Shared unlock receiver proof key (shared-unlock identity-proof v2, key kind 9)",
+      "current": "palladin-ed25519-mldsa65-v1 from the first version; a RAM-only key per operation, pinned by Identity's persisted operation record",
+      "successor": "none planned"
+    }
+  ],
+  "errors": [
+    "suite-mismatch",
+    "signer-mismatch"
+  ]
+}

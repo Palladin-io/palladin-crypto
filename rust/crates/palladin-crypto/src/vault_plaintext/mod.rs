@@ -1,0 +1,794 @@
+//! The canonical Vault plaintext contract: MemberSecret, MemberVaultMetadata, MemberIndex,
+//! AgentDiscovery and GrantPayload v1/v2, with their projections.
+//!
+//! This is the single MemberSecret parser for every Palladin client. It reproduces the
+//! TypeScript `current-vault-plaintext` contract exactly (zod schemas, JavaScript string and
+//! number semantics), normalizes authenticated legacy mobile custom fields on read, and fails
+//! closed. Error messages never contain field values.
+
+pub(crate) mod js;
+mod schema;
+mod sign_in;
+
+use serde_json::{Map, Value, json};
+use zeroize::{Zeroize, Zeroizing};
+
+use js::{canonical, js_compare, js_sort, parse_json, zeroize_json};
+pub use schema::AGENT_FIELD_ACCESS;
+use schema::{
+    validate_agent_discovery, validate_grant_payload_shape, validate_grant_payload_v2_fields,
+    validate_member_index, validate_member_secret, validate_member_vault_metadata,
+    validate_public_asset_icon,
+};
+pub use sign_in::{SIGN_IN_FIELD_TYPE, SIGN_IN_FIELD_TYPE_V2};
+
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum PlaintextError {
+    #[error("Invalid JSON")]
+    InvalidJson,
+    #[error("Duplicate JSON property")]
+    DuplicateProperty(String),
+    #[error("Canonical Vault JSON permits bounded integers only")]
+    NonCanonicalNumber,
+    #[error("Vault plaintext does not match its schema")]
+    Schema,
+    #[error("{0}")]
+    Rule(&'static str),
+    #[error("Unsafe AgentFieldAccess for {0}")]
+    UnsafeAccess(String),
+    #[error("Field {0} is not registered in GrantPayload v1")]
+    UnregisteredField(String),
+    #[error("Field {0} is not grantable")]
+    NotGrantable(String),
+    #[error("Unknown field kind for {0}")]
+    UnknownKind(String),
+    #[error("Invalid GrantPayload v2")]
+    InvalidGrantPayloadV2,
+}
+
+/// A validated JSON document holding Vault plaintext; every string is wiped on drop.
+#[derive(Debug, PartialEq)]
+pub struct VaultJson(Value);
+
+impl VaultJson {
+    #[must_use]
+    pub fn as_value(&self) -> &Value {
+        &self.0
+    }
+
+    /// The canonical encoding (sorted keys, no whitespace).
+    pub fn to_canonical_bytes(&self) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+        canonical(&self.0).map(|text| Zeroizing::new(text.into_bytes()))
+    }
+
+    fn field(&self, name: &str) -> &Value {
+        &self.0[name]
+    }
+}
+
+impl Clone for VaultJson {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl Drop for VaultJson {
+    fn drop(&mut self) {
+        zeroize_json(&mut self.0);
+    }
+}
+
+/// A MemberSecret that passed the schema and the AgentFieldAccess policy.
+pub type MemberSecret = VaultJson;
+
+pub fn parse_member_secret(bytes: &[u8]) -> Result<MemberSecret, PlaintextError> {
+    let mut value = Sensitive(parse_json(bytes)?);
+    normalize_legacy_custom_fields(&mut value.0);
+    validate_member_secret(&mut value.0)?;
+    Ok(VaultJson(value.take()))
+}
+
+/// Validates a MemberSecret for writing. Legacy shapes are never accepted on write.
+pub fn encode_member_secret(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    let mut value = Sensitive(value.clone());
+    validate_member_secret(&mut value.0)?;
+    canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
+}
+
+pub fn validated_member_secret(value: &Value) -> Result<MemberSecret, PlaintextError> {
+    let mut value = Sensitive(value.clone());
+    validate_member_secret(&mut value.0)?;
+    Ok(VaultJson(value.take()))
+}
+
+pub fn parse_member_vault_metadata(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
+    let mut value = Sensitive(parse_json(bytes)?);
+    validate_member_vault_metadata(&mut value.0)?;
+    Ok(VaultJson(value.take()))
+}
+
+pub fn encode_member_vault_metadata(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    let mut value = Sensitive(value.clone());
+    validate_member_vault_metadata(&mut value.0)?;
+    canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
+}
+
+pub fn parse_member_index(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
+    let mut value = Sensitive(parse_json(bytes)?);
+    validate_member_index(&mut value.0)?;
+    Ok(VaultJson(value.take()))
+}
+
+pub fn encode_member_index(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    let mut value = Sensitive(value.clone());
+    validate_member_index(&mut value.0)?;
+    canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
+}
+
+pub fn parse_agent_discovery(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
+    let mut value = Sensitive(parse_json(bytes)?);
+    validate_agent_discovery(&mut value.0)?;
+    Ok(VaultJson(value.take()))
+}
+
+pub fn encode_agent_discovery(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    let mut value = Sensitive(value.clone());
+    validate_agent_discovery(&mut value.0)?;
+    canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
+}
+
+pub fn parse_grant_payload(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
+    let mut value = Sensitive(parse_json(bytes)?);
+    validate_current_grant_payload(&mut value.0)?;
+    Ok(VaultJson(value.take()))
+}
+
+pub fn encode_grant_payload(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    let mut value = Sensitive(value.clone());
+    validate_current_grant_payload(&mut value.0)?;
+    canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
+}
+
+/// Script packages carry exact reference IDs (including Discovery fields), not public grant
+/// field IDs, so only the GrantPayload v1 shape is enforced.
+pub fn encode_script_reference_payload(
+    value: &Value,
+) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    let value = Sensitive(value.clone());
+    validate_grant_payload_shape(&value.0, "palladin.grant-payload.v1")?;
+    canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
+}
+
+/// GrantPayload v2 must arrive in canonical form; any deviation is the same opaque error.
+pub fn parse_grant_payload_v2(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
+    let result = (|| {
+        let mut value = Sensitive(parse_json(bytes)?);
+        let canonical_text = Zeroizing::new(canonical(&value.0)?);
+        if canonical_text.as_bytes() != bytes {
+            return Err(PlaintextError::InvalidGrantPayloadV2);
+        }
+        validate_grant_payload_v2(&mut value.0)?;
+        Ok(VaultJson(value.take()))
+    })();
+    result.map_err(|_| PlaintextError::InvalidGrantPayloadV2)
+}
+
+pub fn encode_grant_payload_v2(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    let mut value = Sensitive(value.clone());
+    validate_grant_payload_v2(&mut value.0)?;
+    canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
+}
+
+fn validate_current_grant_payload(value: &mut Value) -> Result<(), PlaintextError> {
+    validate_grant_payload_shape(value, "palladin.grant-payload.v1")?;
+    schema::validate_grant_fields(value, schema::validate_derived_totp_output)
+}
+
+fn validate_grant_payload_v2(value: &mut Value) -> Result<(), PlaintextError> {
+    validate_grant_payload_shape(value, "palladin.grant-payload.v2")
+        .map_err(|_| PlaintextError::InvalidGrantPayloadV2)?;
+    validate_grant_payload_v2_fields(value).map_err(|_| PlaintextError::InvalidGrantPayloadV2)
+}
+
+/// Mobile releases before CVT-684 wrote `{id: <uuid>, label, kind, value, includeInMemberIndex}`.
+/// Immutable Entry history still holds those authenticated versions, so reads normalize them to
+/// the canonical shape; every write path accepts only the canonical schema.
+fn normalize_legacy_custom_fields(value: &mut Value) {
+    let Some(fields) = value
+        .get_mut("content")
+        .and_then(Value::as_object_mut)
+        .and_then(|content| content.get_mut("customFields"))
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for field in fields.iter_mut() {
+        if let Some(canonical_field) = schema::legacy_mobile_custom_field(field) {
+            let mut previous = std::mem::replace(field, canonical_field);
+            zeroize_json(&mut previous);
+        }
+    }
+}
+
+fn entry_type(secret: &MemberSecret) -> &str {
+    secret.field("entryType").as_str().unwrap_or_default()
+}
+
+fn content(secret: &MemberSecret) -> &Map<String, Value> {
+    secret.0["content"]
+        .as_object()
+        .unwrap_or_else(|| unreachable!())
+}
+
+fn custom_fields(secret: &MemberSecret) -> &[Value] {
+    content(secret)["customFields"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+fn access(secret: &MemberSecret) -> &Map<String, Value> {
+    secret.0["agentFieldAccess"]
+        .as_object()
+        .unwrap_or_else(|| unreachable!())
+}
+
+fn custom_field<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> {
+    custom_fields(secret)
+        .iter()
+        .find(|field| field["id"].as_str() == Some(id))
+}
+
+fn field_value<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> {
+    match id {
+        "memberLabel" | "agentLabel" | "description" | "icon" | "color" | "entryType" => {
+            secret.0.get(id)
+        }
+        "notes" => content(secret).get("notes"),
+        custom if custom.starts_with("custom:") => {
+            custom_field(secret, custom).map(|field| &field["value"])
+        }
+        _ => {
+            let entry_type = entry_type(secret);
+            let name = id.strip_prefix(entry_type)?.strip_prefix('.')?;
+            let allowed: &[&str] = match entry_type {
+                "key" => &["value", "url"],
+                "credential" => &["username", "password", "url", "urlDomain", "totp"],
+                "script" => &["source", "interpreter", "refs"],
+                "creditCard" => &[
+                    "cardholderName",
+                    "cardNumber",
+                    "cvv",
+                    "expiryMonth",
+                    "expiryYear",
+                    "billingAddress",
+                ],
+                _ => &[],
+            };
+            allowed
+                .contains(&name)
+                .then(|| content(secret).get(name))
+                .flatten()
+        }
+    }
+}
+
+pub fn project_member_index(secret: &MemberSecret) -> Result<VaultJson, PlaintextError> {
+    let custom_index: Vec<Value> = custom_fields(secret)
+        .iter()
+        .filter(|field| {
+            matches!(field["type"].as_str(), Some("text" | "multiline"))
+                && field["value"].is_string()
+        })
+        .map(|field| json!({ "id": field["id"], "label": field["label"], "value": field["value"] }))
+        .collect();
+    let mut custom_index = Sensitive(Value::Array(custom_index));
+    if custom_index
+        .0
+        .as_array()
+        .is_some_and(|items| items.len() > 20)
+    {
+        return Err(PlaintextError::Rule(
+            "MemberIndex custom field limit exceeded",
+        ));
+    }
+    let credential = entry_type(secret) == "credential";
+    let mut index = Sensitive(json!({
+        "schema": "palladin.member-index.v1",
+        "entryType": secret.field("entryType"),
+        "memberLabel": secret.field("memberLabel"),
+        "description": secret.field("description"),
+        "icon": secret.field("icon"),
+        "color": secret.field("color"),
+        "username": if credential { content(secret)["username"].clone() } else { Value::Null },
+        "urlDomain": if credential { content(secret)["urlDomain"].clone() } else { Value::Null },
+        "customIndex": custom_index.take(),
+    }));
+    validate_member_index(&mut index.0)?;
+    Ok(VaultJson(index.take()))
+}
+
+pub fn project_agent_discovery(secret: &MemberSecret) -> Result<Option<VaultJson>, PlaintextError> {
+    if secret.field("discoverable") != &Value::Bool(true) {
+        return Ok(None);
+    }
+    let mut ids: Vec<String> = access(secret)
+        .iter()
+        .filter(|(id, mode)| {
+            mode.as_str() == Some("discovery")
+                && id.as_str() != "agentLabel"
+                && id.as_str() != "entryType"
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    js_sort(&mut ids);
+    let mut fields: Vec<Value> = ids
+        .iter()
+        .filter_map(|id| {
+            field_value(secret, id)
+                .and_then(Value::as_str)
+                .map(|value| json!({ "id": id, "value": value }))
+        })
+        .collect();
+    if let Some((id, value)) = sign_in::project_sign_in_discovery_field(
+        entry_type(secret),
+        custom_fields(secret),
+        access(secret),
+    )? {
+        fields.push(json!({ "id": id, "value": value }));
+    }
+    fields.sort_by(|left, right| {
+        js_compare(
+            left["id"].as_str().unwrap_or_default(),
+            right["id"].as_str().unwrap_or_default(),
+        )
+    });
+    let capabilities = match entry_type(secret) {
+        "script" => json!(["exec"]),
+        "creditCard" => json!(["inject"]),
+        _ => json!(["get", "exec", "inject"]),
+    };
+    let mut discovery = Map::new();
+    discovery.insert("schema".into(), json!("palladin.agent-discovery.v1"));
+    discovery.insert("entryType".into(), secret.field("entryType").clone());
+    discovery.insert("agentLabel".into(), secret.field("agentLabel").clone());
+    discovery.insert("capabilities".into(), capabilities);
+    discovery.insert("fields".into(), Value::Array(fields));
+    if entry_type(secret) == "script"
+        && let Some(execution) = content(secret).get("execution")
+    {
+        discovery.insert("execution".into(), execution.clone());
+    }
+    let mut discovery = Sensitive(Value::Object(discovery));
+    validate_agent_discovery(&mut discovery.0)?;
+    Ok(Some(VaultJson(discovery.take())))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PayloadVersion {
+    V1 { now_ms: f64 },
+    V2,
+}
+
+/// GrantPayload v1 with each TOTP field projected to its code at `now_ms`.
+pub fn project_grant_payload(
+    secret: &MemberSecret,
+    field_ids: &[String],
+    now_ms: f64,
+) -> Result<VaultJson, PlaintextError> {
+    project_payload(secret, field_ids, false, PayloadVersion::V1 { now_ms })
+}
+
+/// Opt-in v2 producer; requires a consumer supporting operation-time TOTP sources.
+pub fn project_grant_payload_v2(
+    secret: &MemberSecret,
+    field_ids: &[String],
+) -> Result<VaultJson, PlaintextError> {
+    project_payload(secret, field_ids, false, PayloadVersion::V2)
+}
+
+/// Exact Script refs may project discovery fields, but only as runtime-only values.
+pub fn project_script_reference_payload(
+    secret: &MemberSecret,
+    field_ids: &[String],
+    now_ms: f64,
+) -> Result<VaultJson, PlaintextError> {
+    project_payload(secret, field_ids, true, PayloadVersion::V1 { now_ms })
+}
+
+fn project_payload(
+    secret: &MemberSecret,
+    field_ids: &[String],
+    allow_discovery_runtime: bool,
+    version: PayloadVersion,
+) -> Result<VaultJson, PlaintextError> {
+    let entry_type = entry_type(secret);
+    if !allow_discovery_runtime && entry_type == "creditCard" {
+        return Err(PlaintextError::Rule(
+            "Entry type creditCard is not registered in GrantPayload v1",
+        ));
+    }
+    let mut distinct = field_ids.to_vec();
+    distinct.sort();
+    distinct.dedup();
+    if distinct.len() != field_ids.len() {
+        return Err(PlaintextError::Rule("Grant field IDs must be distinct"));
+    }
+    let mut fields = Sensitive(Value::Array(Vec::with_capacity(field_ids.len())));
+    for id in field_ids {
+        if !allow_discovery_runtime && !is_registered_grant_policy_field(entry_type, id) {
+            return Err(PlaintextError::UnregisteredField(id.clone()));
+        }
+        let access_mode = access(secret).get(id).and_then(Value::as_str);
+        let value = field_value(secret, id);
+        let custom = custom_field(secret, id);
+        let kind = match custom {
+            Some(field) => field["type"].as_str().unwrap_or_default(),
+            None => match id.as_str() {
+                "key.value" | "credential.password" | "creditCard.cardNumber" => "concealed",
+                "key.url" | "credential.url" => "url",
+                "credential.totp" => "totp",
+                "notes" => "multiline",
+                "script.source" => "script",
+                "script.interpreter" => "interpreter",
+                "script.refs" => "refs",
+                _ => "text",
+            },
+        };
+        let mode = match access_mode {
+            Some("onGrantValue") => Some("value"),
+            Some("onGrantDerived") => Some("derived"),
+            Some("onGrantRuntime") => Some("runtime"),
+            Some("discovery") if allow_discovery_runtime => Some(if kind == "totp" {
+                "derived"
+            } else if matches!(entry_type, "script" | "creditCard") {
+                "runtime"
+            } else {
+                "value"
+            }),
+            _ => None,
+        };
+        let (Some(mode), Some(value)) = (mode, value) else {
+            return Err(PlaintextError::NotGrantable(id.clone()));
+        };
+        if !matches!(
+            kind,
+            "text" | "multiline" | "concealed" | "url" | "totp" | "script" | "interpreter" | "refs"
+        ) {
+            return Err(PlaintextError::UnknownKind(id.clone()));
+        }
+        let payload_id = if !allow_discovery_runtime && id == "notes" {
+            format!("{entry_type}.notes")
+        } else {
+            id.clone()
+        };
+        let projected = if kind == "totp" && !value.is_null() {
+            match version {
+                PayloadVersion::V2 => runtime_totp_source(value)?,
+                PayloadVersion::V1 { now_ms } => derived_totp(value, now_ms)?,
+            }
+        } else {
+            value.clone()
+        };
+        if let Value::Array(items) = &mut fields.0 {
+            items.push(json!({ "id": payload_id, "kind": kind, "mode": mode, "value": projected }));
+        }
+    }
+    if let Value::Array(items) = &mut fields.0 {
+        items.sort_by(|left, right| {
+            js_compare(
+                left["id"].as_str().unwrap_or_default(),
+                right["id"].as_str().unwrap_or_default(),
+            )
+        });
+    }
+    let schema = match version {
+        PayloadVersion::V2 => "palladin.grant-payload.v2",
+        PayloadVersion::V1 { .. } => "palladin.grant-payload.v1",
+    };
+    let mut payload =
+        Sensitive(json!({ "schema": schema, "entryType": entry_type, "fields": fields.take() }));
+    match version {
+        PayloadVersion::V2 => validate_grant_payload_v2(&mut payload.0)?,
+        PayloadVersion::V1 { .. } if allow_discovery_runtime => {
+            validate_grant_payload_shape(&payload.0, schema)?;
+        }
+        PayloadVersion::V1 { .. } => validate_current_grant_payload(&mut payload.0)?,
+    }
+    Ok(VaultJson(payload.take()))
+}
+
+fn runtime_totp_source(value: &Value) -> Result<Value, PlaintextError> {
+    let object = value
+        .as_object()
+        .ok_or(PlaintextError::Rule("Invalid Member TOTP source"))?;
+    let mut source = Map::new();
+    source.insert("source".into(), json!("totp"));
+    for key in ["secret", "algorithm", "digits", "period"] {
+        if let Some(item) = object.get(key) {
+            source.insert(key.into(), item.clone());
+        }
+    }
+    let mut source = Sensitive(Value::Object(source));
+    schema::validate_runtime_totp_source(&source.0)
+        .map_err(|_| PlaintextError::Rule("Invalid GrantPayload v2 TOTP source"))?;
+    Ok(source.take())
+}
+
+fn derived_totp(value: &Value, now_ms: f64) -> Result<Value, PlaintextError> {
+    let secret = value["secret"].as_str().ok_or(PlaintextError::Schema)?;
+    let algorithm = value["algorithm"].as_str().ok_or(PlaintextError::Schema)?;
+    let digits = js::safe_integer(&value["digits"]).ok_or(PlaintextError::Schema)?;
+    let period = js::safe_integer(&value["period"]).ok_or(PlaintextError::Schema)?;
+    let code = crate::totp::generate(secret, algorithm, digits, period, now_ms)
+        .map_err(|_| PlaintextError::Rule("Invalid Member TOTP source"))?;
+    Ok(json!({ "code": code.code.as_str(), "expiresIn": code.expires_in }))
+}
+
+fn is_registered_grant_policy_field(entry_type: &str, id: &str) -> bool {
+    if id.starts_with("custom:") {
+        return entry_type != "creditCard" && schema::is_canonical_custom_field_id(id);
+    }
+    match entry_type {
+        "key" => matches!(id, "key.value" | "key.url" | "notes"),
+        "credential" => matches!(
+            id,
+            "credential.username"
+                | "credential.password"
+                | "credential.url"
+                | "credential.totp"
+                | "notes"
+        ),
+        "script" => matches!(id, "script.source" | "script.refs" | "notes"),
+        _ => false,
+    }
+}
+
+#[must_use]
+pub fn grant_payload_policy_field_id(entry_type: &str, payload_field_id: &str) -> String {
+    if payload_field_id == format!("{entry_type}.notes") {
+        "notes".to_owned()
+    } else {
+        payload_field_id.to_owned()
+    }
+}
+
+#[must_use]
+pub fn list_grantable_field_ids(secret: &MemberSecret) -> Vec<String> {
+    let entry_type = entry_type(secret);
+    let mut ids: Vec<String> = access(secret)
+        .iter()
+        .filter(|(id, mode)| {
+            is_registered_grant_policy_field(entry_type, id)
+                && matches!(
+                    mode.as_str(),
+                    Some("onGrantValue" | "onGrantDerived" | "onGrantRuntime")
+                )
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    js_sort(&mut ids);
+    ids
+}
+
+#[must_use]
+pub fn member_index_search_values(index: &Value) -> Vec<String> {
+    let mut values = Vec::new();
+    for key in ["memberLabel", "description", "username", "urlDomain"] {
+        if let Some(text) = index[key].as_str().filter(|text| !text.is_empty()) {
+            values.push(text.to_owned());
+        }
+    }
+    for field in index["customIndex"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        for key in ["label", "value"] {
+            if let Some(text) = field[key].as_str().filter(|text| !text.is_empty()) {
+                values.push(text.to_owned());
+            }
+        }
+    }
+    values
+}
+
+/// `public-asset:{assetId}|{revision}|{encodeURIComponent(url)}`.
+pub fn public_asset_icon_reference(asset_id: &str, revision: i64, url: &str) -> String {
+    format!(
+        "public-asset:{asset_id}|{revision}|{}",
+        encode_uri_component(url)
+    )
+}
+
+/// Parses a reference produced by [`public_asset_icon_reference`]; only exact round trips are
+/// accepted, so one icon has exactly one reference.
+#[must_use]
+pub fn parse_public_asset_icon_reference(reference: &str) -> Option<Value> {
+    let rest = reference.strip_prefix("public-asset:")?;
+    let parts: Vec<&str> = rest.split('|').collect();
+    let [asset_id, revision_text, encoded_url] = parts.as_slice() else {
+        return None;
+    };
+    if asset_id.is_empty() || revision_text.is_empty() || encoded_url.is_empty() {
+        return None;
+    }
+    let revision = js_number(revision_text)?;
+    let url = decode_uri_component(encoded_url)?;
+    let mut icon =
+        json!({ "kind": "publicAsset", "assetId": asset_id, "revision": revision, "url": url });
+    validate_public_asset_icon(&mut icon).ok()?;
+    let rendered = public_asset_icon_reference(
+        icon["assetId"].as_str()?,
+        js::safe_integer(&icon["revision"])?,
+        icon["url"].as_str()?,
+    );
+    (rendered == reference).then_some(icon)
+}
+
+#[must_use]
+pub fn presentation_icon_reference(icon: &Value) -> Option<String> {
+    match icon["kind"].as_str()? {
+        "glyph" => Some(format!("builtin:{}", icon["value"].as_str()?)),
+        "encryptedAsset" => Some(format!("vault-asset:{}", icon["assetId"].as_str()?)),
+        "publicAsset" => Some(public_asset_icon_reference(
+            icon["assetId"].as_str()?,
+            js::safe_integer(&icon["revision"])?,
+            icon["url"].as_str()?,
+        )),
+        _ => None,
+    }
+}
+
+/// `Number(text)` restricted to what a valid revision can be: a decimal safe integer.
+fn js_number(text: &str) -> Option<Value> {
+    let trimmed = js::js_trim(text);
+    if trimmed.is_empty() || !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    trimmed.parse::<i64>().ok().map(Value::from)
+}
+
+/// `encodeURIComponent`: everything except `A-Z a-z 0-9 - _ . ! ~ * ' ( )` is UTF-8 percent-encoded.
+fn encode_uri_component(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            output.push(char::from(byte));
+        } else {
+            output.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    output
+}
+
+/// `decodeURIComponent`; `None` where JavaScript throws `URIError`.
+fn decode_uri_component(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let hex = value.get(index + 1..index + 3)?;
+            output.push(u8::from_str_radix(hex, 16).ok()?);
+            index += 3;
+        } else {
+            output.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(output).ok()
+}
+
+/// Owns a JSON value holding secrets until it is handed over; wipes it otherwise.
+struct Sensitive(Value);
+
+impl Sensitive {
+    fn take(&mut self) -> Value {
+        std::mem::take(&mut self.0)
+    }
+}
+
+impl Drop for Sensitive {
+    fn drop(&mut self) {
+        zeroize_json(&mut self.0);
+    }
+}
+
+impl Zeroize for VaultJson {
+    fn zeroize(&mut self) {
+        zeroize_json(&mut self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn credential() -> Value {
+        json!({
+            "schema": "palladin.member-secret.v1",
+            "memberLabel": "Synthetic", "agentLabel": null, "discoverable": false,
+            "description": null, "icon": null, "color": null, "entryType": "credential",
+            "agentFieldAccess": {
+                "memberLabel": "never", "agentLabel": "never", "description": "never", "icon": "never",
+                "color": "never", "entryType": "never", "credential.username": "onGrantValue",
+                "credential.password": "onGrantValue", "credential.url": "never",
+                "credential.urlDomain": "never", "credential.totp": "never", "notes": "never"
+            },
+            "content": {
+                "username": "user", "password": "synthetic-password", "url": null, "urlDomain": null,
+                "totp": null, "notes": null, "customFields": []
+            }
+        })
+    }
+
+    #[test]
+    fn round_trips_canonically() {
+        let bytes = encode_member_secret(&credential()).unwrap();
+        let parsed = parse_member_secret(&bytes).unwrap();
+        assert_eq!(*parsed.to_canonical_bytes().unwrap(), *bytes);
+    }
+
+    #[test]
+    fn legacy_mobile_custom_fields_are_normalized_on_read_only() {
+        let id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+        let mut secret = credential();
+        secret["content"]["customFields"] = json!([
+            {"id": id, "label": "Synthetic", "kind": "text", "value": "v", "includeInMemberIndex": true}
+        ]);
+        secret["agentFieldAccess"][format!("custom:{id}")] = json!("never");
+        assert!(encode_member_secret(&secret).is_err());
+        let parsed = parse_member_secret(secret.to_string().as_bytes()).unwrap();
+        assert_eq!(
+            parsed.as_value()["content"]["customFields"][0],
+            json!({"id": format!("custom:{id}"), "label": "Synthetic", "type": "text", "value": "v"})
+        );
+    }
+
+    #[test]
+    fn rejects_duplicates_policy_violations_and_unknown_keys() {
+        assert_eq!(
+            parse_member_secret(br#"{"schema":"x","schema":"y"}"#).err(),
+            Some(PlaintextError::DuplicateProperty("schema".into()))
+        );
+        let mut unsafe_policy = credential();
+        unsafe_policy["agentFieldAccess"]["credential.password"] = json!("discovery");
+        assert_eq!(
+            encode_member_secret(&unsafe_policy).err(),
+            Some(PlaintextError::UnsafeAccess("credential.password".into()))
+        );
+        let mut extra = credential();
+        extra["unexpected"] = json!(true);
+        assert_eq!(
+            encode_member_secret(&extra).err(),
+            Some(PlaintextError::Schema)
+        );
+    }
+
+    #[test]
+    fn key_url_defaults_to_null_and_needs_no_policy_entry() {
+        let mut key = credential();
+        key["entryType"] = json!("key");
+        key["content"] = json!({"value": "synthetic-key", "notes": null, "customFields": []});
+        let access = key["agentFieldAccess"].as_object_mut().unwrap();
+        access.retain(|field, _| !field.starts_with("credential."));
+        access.insert("key.value".into(), json!("onGrantValue"));
+        let parsed = validated_member_secret(&key).unwrap();
+        assert_eq!(parsed.as_value()["content"]["url"], Value::Null);
+        let payload = project_grant_payload(&parsed, &["key.value".into()], 0.0).unwrap();
+        assert_eq!(payload.as_value()["fields"][0]["value"], "synthetic-key");
+    }
+
+    #[test]
+    fn public_asset_references_round_trip_exactly() {
+        let reference = public_asset_icon_reference(
+            "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+            3,
+            "https://assets.example/icon.png?x=1|2",
+        );
+        let icon = parse_public_asset_icon_reference(&reference).unwrap();
+        assert_eq!(icon["url"], "https://assets.example/icon.png?x=1|2");
+        assert!(parse_public_asset_icon_reference(&reference.replace("|3|", "|03|")).is_none());
+    }
+}

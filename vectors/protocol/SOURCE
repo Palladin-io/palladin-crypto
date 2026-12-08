@@ -1,0 +1,5 @@
+repository=https://github.com/Palladin-io/palladin-protocol
+branch=feat/cvt-724-key-envelope-contract
+commit=5a1033a779cec74d90de3fb4f1a6b5b378650578
+path=contracts
+rule=copied byte for byte; refresh only by re-copying from a pinned protocol commit and regenerating SHA256SUMS

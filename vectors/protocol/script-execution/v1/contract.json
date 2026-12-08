@@ -1,0 +1,328 @@
+{
+  "contract": "palladin-script-execution",
+  "contractVersion": 1,
+  "status": "accepted-implementation-pending",
+  "canonicalJson": "RFC8785",
+  "compatibility": {
+    "missingReturnResultToAgent": false,
+    "unknownContractVersion": "reject-before-package-request",
+    "unknownParameterType": "reject-before-package-request",
+    "unknownResultField": "reject",
+    "legacyScriptDiscovery": "description-and-parameter-schema-unavailable-until-member-client-migration",
+    "existingScriptResultPolicy": "withheld-unless-explicitly-enabled-by-member"
+  },
+  "limits": {
+    "descriptionUtf8Bytes": 4096,
+    "parameterCount": 32,
+    "parameterNameUtf8Bytes": 64,
+    "parameterDescriptionUtf8Bytes": 1024,
+    "parameterStringUtf8Bytes": 8192,
+    "parameterRequestUtf8Bytes": 32768,
+    "referenceCount": 64,
+    "resultUtf8Bytes": 65536,
+    "packageCiphertextBytes": 2097152,
+    "packageCiphertextBytesMeaning": "decoded-canonical-ciphertext-container-before-base64url-transport"
+  },
+  "parameterSchema": {
+    "canonicalOrder": "strictly-ascending-by-NFC-UTF8-name",
+    "namePattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+    "additionalParameters": "reject-before-package-request-and-grant-use",
+    "missingRequiredParameter": "reject-before-package-request-and-grant-use",
+    "supportedTypes": [
+      {
+        "name": "string",
+        "wire": "JSON-string",
+        "constraints": ["minLength", "maxLength", "enum"]
+      },
+      {
+        "name": "integer",
+        "wire": "I-JSON-safe-integer",
+        "constraints": ["minimum", "maximum", "enum"]
+      },
+      {
+        "name": "number",
+        "wire": "finite-I-JSON-number",
+        "constraints": ["minimum", "maximum", "enum"]
+      },
+      {
+        "name": "boolean",
+        "wire": "JSON-boolean",
+        "constraints": ["enum"]
+      }
+    ],
+    "processDelivery": {
+      "channel": "dedicated-stdin-json-frame",
+      "encoding": "RFC8785-UTF8",
+      "shellInterpolation": "forbidden",
+      "scriptSourceInterpolation": "forbidden",
+      "commandInterpolation": "forbidden",
+      "argvDelivery": "forbidden",
+      "environmentDelivery": "forbidden"
+    }
+  },
+  "referenceSchema": {
+    "envNamePattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+    "envNameUtf8Bytes": 64,
+    "envNameUniqueness": "ASCII-case-insensitive",
+    "reservedNameComparison": "ASCII-uppercase-candidate-before-exact-and-prefix-comparison",
+    "reservedExactNames": [
+      "BASHOPTS",
+      "BASH_ENV",
+      "CDPATH",
+      "ENV",
+      "GCONV_PATH",
+      "GLOBIGNORE",
+      "HOME",
+      "HOSTALIASES",
+      "IFS",
+      "LD_PRELOAD",
+      "LOCPATH",
+      "LOGNAME",
+      "NLSPATH",
+      "NODE_OPTIONS",
+      "NODE_PATH",
+      "PATH",
+      "PERL5LIB",
+      "PERL5OPT",
+      "PYTHONHOME",
+      "PYTHONINSPECT",
+      "PYTHONPATH",
+      "PYTHONSTARTUP",
+      "RUBYOPT",
+      "SHELL",
+      "SHELLOPTS",
+      "TEMP",
+      "TMP",
+      "TMPDIR",
+      "USER"
+    ],
+    "reservedPrefixes": [
+      "CLAW_",
+      "DYLD_",
+      "LD_",
+      "PALLADIN_"
+    ],
+    "rejection": "reject-before-package-creation-or-process-spawn"
+  },
+  "agentDiscovery": {
+    "requiredFields": ["contractVersion", "vaultId", "scriptEntryId", "scriptRevision", "description", "parameters"],
+    "optionalFields": ["returnResultToAgent"],
+    "agentVisible": ["description", "parameters", "effectiveReturnResultToAgent"],
+    "alwaysWithheld": ["scriptSource", "references", "referenceFieldSelectors", "referenceEnvironmentNames", "resolvedValues"],
+    "effectiveReturnResultToAgent": "returnResultToAgent===true",
+    "memberControlled": ["description", "parameters", "returnResultToAgent"],
+    "agentMayOverride": []
+  },
+  "requests": {
+    "agentToolRequest": {
+      "requiredFields": ["vaultId", "scriptEntryId", "parameters"],
+      "parametersCanonicalization": "validate-against-current-discovery-then-RFC8785",
+      "lifetime": "local-operation-memory-only"
+    },
+    "backendPackageRequest": {
+      "requiredFields": ["vaultId", "scriptEntryId", "scriptRevision"],
+      "forbiddenFields": ["description", "parameterSchema", "parameters", "returnResultToAgent", "scriptSource", "references", "referenceEnvironmentNames", "result", "stdout", "stderr"]
+    },
+    "ordering": [
+      "validate-tool-parameters-locally",
+      "request-current-package-once",
+      "authenticate-and-open-complete-package",
+      "validate-tool-parameters-against-package-schema",
+      "resolve-every-reference-locally",
+      "spawn-allowlisted-interpreter"
+    ]
+  },
+  "authorization": {
+    "effectiveSources": ["scriptExecution", "full"],
+    "selection": "one-and-only-one",
+    "fullPrecedence": true,
+    "overlap": "reject-active-full-plus-active-scriptExecution",
+    "method": "Exec",
+    "sameVaultRequired": true,
+    "crossVaultReferences": "forbidden",
+    "grantUse": "exactly-one-on-atomic-complete-package-delivery-after-local-parameter-validation-before-process-spawn",
+    "parameterValidationConsumesUse": false,
+    "scriptExecution": {
+      "durableGrantCount": 1,
+      "identity": ["grantId", "organizationId", "agentId", "vaultId", "scriptEntryId"],
+      "scopes": "script-entry-plus-every-referenced-entry-in-one-grant",
+      "independentReferenceGrant": "forbidden",
+      "referenceOpeningOutsideParentExecution": "forbidden",
+      "scriptEdit": "atomically-replace-structural-scopes-envelopes-and-manifest-in-place-preserve-grant-id-query-count-limit-expiry-and-status",
+      "grantVersioning": "forbidden",
+      "packageRevision": "positive-uint64-incremented-on-every-in-place-package-refresh"
+    },
+    "full": {
+      "requirements": ["active", "same-agent", "same-vault", "current-agent-access-epoch", "method-Exec", "not-expired", "use-available"],
+      "perScriptGrant": "forbidden",
+      "perScriptEnvelope": "forbidden",
+      "perReferenceEnvelope": "forbidden",
+      "materialSource": "current-vault-ciphertexts-opened-with-agent-wrapped-current-vault-key",
+      "agentWrappedVaultKeyProducerAuthentication": {
+        "signatureSuite": "palladin-ed25519-v1",
+        "domain": "PLDNV2SIG:AGENT-WRAPPED-VAULT-KEY:",
+        "signedBytes": "ASCII-domain || U16BE(2) || RFC8785(agentWrappedVaultKey-excluding-producerSignature)",
+        "key": "current-pinned-Vault-signing-Ed25519-key",
+        "verificationOrder": "before-Vault-key-unwrap",
+        "unknown-stale-or-invalid-key": "reject"
+      }
+    }
+  },
+  "executionPackage": {
+    "requiredBindings": ["contractVersion", "organizationId", "agentId", "agentAccessEpoch", "vaultId", "scriptEntryId", "scriptRevision", "description", "parameterSchema", "effectiveReturnResultToAgent", "authorizationSource", "grantId", "packageRevisionForDirectGrant", "referenceManifest", "vaultSigningKeyVersion", "vaultSigningKeyFingerprint"],
+    "directTransportFields": ["contractVersion", "organizationId", "vaultId", "grantId", "agentId", "agentAccessEpoch", "scriptEntryId", "scriptRevision", "packageRevision", "recipientAgentKeyVersion", "recipientAgentKeyFingerprint", "vaultSigningKeyVersion", "vaultSigningKeyFingerprint", "manifestDigest", "scopes", "encodedPackageCiphertext", "producerSignature"],
+    "directCiphertextPayloadFields": ["schema", "binding", "manifest", "entries"],
+    "directCiphertextContents": ["scriptManifest", "scriptSource", "referenceFieldSelectors", "minimalReferencedFieldProjections"],
+    "fullReferencedMemberSecret": "forbidden-in-direct-package",
+    "mutableGrantLifecycleInsideCiphertext": "forbidden",
+    "directEncryption": {
+      "manifestDigest": "SHA-256(ASCII-PLDNSCRIPT1 || RFC8785-manifest)",
+      "payloadSchema": "palladin.script-execution-package-payload.v1",
+      "containerSchema": "palladin.script-execution-package-ciphertext.v1",
+      "payloadSuite": "palladin-vault-xchacha-v1",
+      "packageDekBytes": 32,
+      "keyWrapperSuite": "palladin-x25519-sealed-box-v1",
+      "keyWrapperProtocolVersion": 2,
+      "keyWrapperPurpose": 6,
+      "keyWrapperResourceRevision": "packageRevision",
+      "keyWrapperWrappedKeyVersion": 1,
+      "keyWrapperScope": ["organizationId", "vaultId", "scriptEntryId", "grantId", "agentId"],
+      "recipient": "current-Agent-X25519-key-version-and-fingerprint",
+      "transportAad": "RFC8785-directTransportFields-excluding-encodedPackageCiphertext-and-producerSignature",
+      "parentDescriptorHash": "SHA-256(ASCII-PLDNSCRIPTAAD1 || transportAad)"
+    },
+    "producerAuthentication": {
+      "signatureSuite": "palladin-ed25519-v1",
+      "domain": "PLDNV2SIG:SCRIPT-EXECUTION-PACKAGE:",
+      "signedBytes": "ASCII-domain || U16BE(2) || RFC8785(directTransportFields-excluding-producerSignature)",
+      "key": "current-pinned-Vault-signing-Ed25519-key",
+      "verificationOrder": "before-DEK-open-and-before-payload-decryption",
+      "unknown-or-stale-key": "reject"
+    },
+    "wireSchemas": {
+      "unknownFields": "reject-at-every-object-level",
+      "integers": "positive-I-JSON-safe-integers-unless-marked-uint64-decimal-string",
+      "uint64": "canonical-positive-decimal-string-no-leading-zero-maximum-18446744073709551615",
+      "uuid": "lowercase-RFC4122-canonical-text",
+      "digest": "unpadded-canonical-base64url-32-bytes",
+      "signature": "unpadded-canonical-base64url-64-byte-Ed25519-signature",
+      "binary": "unpadded-canonical-base64url",
+      "outer": {
+        "schema": "closed-object-directTransportFields",
+        "uint64Fields": ["scriptRevision", "packageRevision", "scopes[].entryRevision"],
+        "digestFields": ["recipientAgentKeyFingerprint", "vaultSigningKeyFingerprint", "manifestDigest"],
+        "signatureFields": ["producerSignature"]
+      },
+      "ciphertextContainer": {
+        "schema": "palladin.script-execution-package-ciphertext.v1",
+        "requiredFields": ["schema", "contractVersion", "packageRevision", "encodedSealedPackageDek", "encodedSuitePayload"],
+        "packageRevision": "uint64-decimal-string-equal-to-outer",
+        "encodedSealedPackageDek": "binary-exactly-120-decoded-bytes",
+        "encodedSuitePayload": "binary-layout-24-byte-XChaCha20-nonce-then-ciphertext-and-16-byte-tag"
+      },
+      "ciphertextPayload": {
+        "schema": "palladin.script-execution-package-payload.v1",
+        "requiredFields": ["schema", "binding", "manifest", "entries"],
+        "entries": "strictly-ascending-unique-entryId-list-complete-for-manifest",
+        "entryFields": ["entryId", "entryRevision", "encodedGrantPayload"],
+        "encodedGrantPayload": "binary-canonical-palladin.grant-payload.v1-containing-exactly-the-referenced-fieldIds-for-that-entry"
+      },
+      "grantPayload": {
+        "schema": "palladin.grant-payload.v1",
+        "policyRef": "../../vault-v2/v1/agent-visibility-policy.json",
+        "requiredFields": ["schema", "entryType", "fields"],
+        "additionalFields": "forbidden",
+        "entryType": ["key", "credential", "script"],
+        "fields": "strictly-ascending-unique-id-list-equal-to-the-reference-fieldIds-for-this-entry",
+        "fieldRequiredFields": ["id", "kind", "mode", "value"],
+        "fieldAdditionalFields": "forbidden",
+        "fieldId": "registered-built-in-id-for-entryType-or-custom:canonical-lowercase-RFC4122-uuid",
+        "kind": ["text", "multiline", "concealed", "url", "totp", "script", "interpreter", "refs"],
+        "mode": ["value", "derived", "runtime"],
+        "modeBinding": "on-grant-value=>value,on-grant-derived=>derived,on-grant-runtime=>runtime; discovery=>runtime-only-for-an-explicit-exact-Script-reference; never-is-forbidden",
+        "kindAndValueBinding": "must-equal-the-canonical-projection-of-the-selected-policy-field; arbitrary-sibling-or-unselected-values-are-forbidden",
+        "value": "one-I-JSON-value-for-the-selected-field-only; numbers-finite-and-I-JSON-safe; no-undefined-NaN-or-infinity",
+        "totpDerivedEncryptedSourceValue": {
+          "purpose": "encrypted-input-for-local-runtime-derivation-only-never-environment-or-result",
+          "requiredFields": ["secret", "digits", "period"],
+          "optionalFields": ["algorithm", "issuer", "account"],
+          "additionalFields": "forbidden",
+          "resolvedEnvironmentValue": "current-digits-only-code-generated-inside-native-runtime",
+          "sourceMaterialVisibility": "never-Node-never-MCP-never-LLM-never-child-process-never-result"
+        },
+        "unknownEntryTypeFieldKindModeOrAdditionalProperty": "reject-before-environment-resolution-or-process-spawn"
+      },
+      "binding": {
+        "schema": "palladin.script-execution-package-binding.v1",
+        "requiredFields": ["schema", "contractVersion", "organizationId", "agentId", "agentAccessEpoch", "vaultId", "scriptEntryId", "scriptRevision", "manifestDigest", "authorization", "scopes"],
+        "authorization": "closed-discriminated-union-source-scriptExecution-or-full-with-grantId",
+        "scopes": "strictly-ascending-unique-vaultId-entryId-fieldId-entryRevision-list"
+      },
+      "manifest": {
+        "schema": "palladin.script-execution-manifest.v1",
+        "requiredFields": ["schema", "contractVersion", "organizationId", "agentId", "agentAccessEpoch", "vaultId", "scriptEntryId", "scriptRevision", "description", "parameters", "returnResultToAgent", "interpreter", "scriptSource", "references"],
+        "parameters": "parameterSchema-canonical-order",
+        "references": "strictly-ascending-unique-env-entryId-fieldId-list"
+      }
+    },
+    "referenceManifest": "strictly-ascending-unique-entry-and-field-scopes-bound-to-current-revisions",
+    "completeness": "all-or-nothing",
+    "substitution": "reject",
+    "staleRevision": "reject",
+    "duplicateScope": "reject",
+    "missingScope": "reject",
+    "extraScope": "reject",
+    "backendPlaintextVisibility": []
+  },
+  "response": {
+    "unknownFields": "reject",
+    "completedRequiredFields": ["status", "exitCode"],
+    "completedExclusiveFields": ["result", "withheld"],
+    "statusValues": ["completed", "cancelled", "rejected", "notGranted"],
+    "closedStatusUnion": {
+      "completed": {
+        "requiredFields": ["status", "exitCode"],
+        "exactlyOneFields": ["result", "withheld"],
+        "allowedWithheldCodes": ["policy-disabled", "legacy-policy-default", "result-too-large", "result-invalid-text", "protected-literal-detected"],
+        "forbiddenFields": ["code"]
+      },
+      "cancelled": {
+        "requiredFields": ["status", "withheld"],
+        "optionalFields": ["exitCode"],
+        "exitCodeSemantics": "present-only-after-process-spawn-and-equal-to-the-observed-platform-process-exit-code",
+        "fixedWithheld": "cancelled",
+        "forbiddenFields": ["code", "result", "stdout", "stderr"]
+      },
+      "rejected": {
+        "requiredFields": ["status", "code"],
+        "allowedCodesRef": "response.rejectionCodes",
+        "forbiddenFields": ["exitCode", "result", "withheld", "stdout", "stderr"]
+      },
+      "notGranted": {
+        "requiredFields": ["status", "code"],
+        "allowedCodes": ["not-granted", "method-not-allowed", "grant-exhausted"],
+        "forbiddenFields": ["exitCode", "result", "withheld", "stdout", "stderr"]
+      }
+    },
+    "result": {
+      "name": "result",
+      "source": "bounded-valid-UTF8-stdout",
+      "maximumUtf8BytesRef": "limits.resultUtf8Bytes",
+      "silentTruncation": "forbidden",
+      "stderr": "always-withheld"
+    },
+    "withheldCodes": ["policy-disabled", "legacy-policy-default", "result-too-large", "result-invalid-text", "protected-literal-detected", "cancelled"],
+    "rejectionCodes": ["invalid-parameters", "stale-discovery", "invalid-package", "interpreter-unavailable", "execution-failed"],
+    "protectedLiteralScan": {
+      "inputs": "every-resolved-secret-and-current-derived-TOTP-code",
+      "matching": "exact-byte-sequence-across-output-buffer-boundaries",
+      "onMatch": "withhold-entire-result",
+      "claimBoundary": "defense-in-depth-only-does-not-detect-encoded-split-or-transformed-values"
+    }
+  },
+  "dataHandling": {
+    "memoryOnly": ["parameters", "scriptSource", "referenceEnvironmentNames", "resolvedValues", "currentTotpCodes", "stdout", "stderr", "result"],
+    "forbiddenPersistence": ["logs", "auditPayload", "analytics", "telemetry", "crashReports", "localStorage", "sessionStorage", "IndexedDB", "SharedPreferences", "applicationDatabase"],
+    "auditAllowed": ["organizationId", "agentId", "vaultId", "scriptEntryId", "effectiveGrantId", "authorizationSource", "outcomeCode", "occurredAt"]
+  }
+}

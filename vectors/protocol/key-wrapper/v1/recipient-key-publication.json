@@ -1,0 +1,102 @@
+{
+  "contract": "palladin-key-wrapper-recipient-key-publication",
+  "contractVersion": 1,
+  "summary": "Every published recipient public key names its suite. Frozen contracts that publish a raw 32-byte X25519 key get a successor version with an explicit suite field; objects without a suite field stay readable while palladin-x25519-sealed-box-v1 is read-only. This version defines no in-place migration of such objects; a future migration is a separate task.",
+  "rule": "A sender selects the suite from the recipient key's publication, never from configuration or the envelope. Sealing to a key whose suite is not active fails with key-migration-pending; the recipient owner must publish an active-suite key first.",
+  "publications": [
+    {
+      "object": "Member and Agent key directory entries",
+      "addedField": {
+        "name": "keySuiteId",
+        "type": "registered suite id",
+        "required": true
+      },
+      "publicKeyLength": "exact suite publicKeyBytes",
+      "fingerprint": "suite fingerprint function",
+      "legacy": "entries without keySuiteId are palladin-x25519-sealed-box-v1"
+    },
+    {
+      "object": "VaultManifest (vault-v2)",
+      "successorSchema": "VaultManifest with vaultAgentMessageKeySuiteId",
+      "addedField": {
+        "name": "vaultAgentMessageKeySuiteId",
+        "type": "registered suite id",
+        "required": true,
+        "signed": true
+      },
+      "changedField": {
+        "name": "vaultAgentMessagePublicKey",
+        "maxBytes": "exact suite publicKeyBytes"
+      },
+      "keyReplacement": "A successor manifest carries an X-Wing vault agent message key. Replacing an existing X25519 key (agentMessageKeyVersion + 1) is not defined by this version; it is a separate future task.",
+      "legacy": "read-only for algorithm agility: a manifest without the field carries an X25519 key; it verifies and opens but is never sealed to"
+    },
+    {
+      "object": "OrganizationApproverManifest (agent-submission v1)",
+      "successorSchema": "palladin.organization-approver-manifest.v2",
+      "addedField": {
+        "name": "messageKeySuiteId",
+        "type": "registered suite id",
+        "required": true,
+        "signed": true
+      },
+      "changedField": {
+        "name": "messagePublicKey",
+        "maxBytes": "exact suite publicKeyBytes"
+      },
+      "keyReplacement": "A successor manifest carries an X-Wing message key. Replacing an existing X25519 key through the keyVersion + 1 rotation with continuitySignature is not defined by this version; it is a separate future task.",
+      "legacy": "read-only for algorithm agility: v1 manifests stay verifiable; this version defines no re-wrap of pending v1 submissions"
+    },
+    {
+      "object": "AgentEntrySubmission (agent-submission v1)",
+      "successorSchema": "palladin.agent-entry-submission.v2",
+      "addedFields": [
+        {
+          "name": "agentWrappedDekSuiteId",
+          "type": "registered suite id",
+          "required": true,
+          "signed": true
+        },
+        {
+          "name": "approverWrappedDekSuiteId",
+          "type": "registered suite id",
+          "required": true,
+          "signed": true
+        }
+      ],
+      "wrapperContext": "each wrapped DEK uses its own suite id in the key-wrapper context (purpose 7); the suite must equal the recipient key publication's suite",
+      "legacy": "read-only for algorithm agility: v1 submissions stay decidable while palladin-x25519-sealed-box-v1 is read-only"
+    },
+    {
+      "object": "Grant envelopes (vault-v2 GrantDEK, purpose 4), Agent Vault key (purpose 5), Agent discovery key (purpose 2) and Script execution packages (script-execution v1, purpose 6)",
+      "addedField": {
+        "name": "wrapperSuiteId",
+        "type": "registered suite id",
+        "required": true,
+        "signed": true
+      },
+      "wrapperContext": "the wrapper suite equals the recipient Agent key publication's suite; contracts that name palladin-x25519-sealed-box-v1 as a constant are superseded for new writes",
+      "legacy": "read-only for algorithm agility: envelopes and packages sealed with palladin-x25519-sealed-box-v1 stay openable while that suite is read-only; this version defines no re-wrap of them"
+    }
+  ],
+  "errors": [
+    "key-migration-pending"
+  ],
+  "encoding": {
+    "signatures": "Unchanged transcripts: domainPrefixAscii || u16be(protocolVersion) || RFC8785-UTF8(object excluding every signature field). The added suite fields are ordinary JSON string members, so they are covered by the existing signatures without new domains.",
+    "domains": {
+      "VaultManifest": "PLDNV2SIG:VAULT-MANIFEST:",
+      "OrganizationApproverManifest": "PLDNSUB1SIG:APPROVER-MANIFEST: (continuity: PLDNSUB1SIG:APPROVER-CONTINUITY:)",
+      "AgentEntrySubmission": "PLDNSUB1SIG:AGENT-SUBMISSION:"
+    },
+    "schemaStrings": {
+      "OrganizationApproverManifest": "palladin.organization-approver-manifest.v2",
+      "AgentEntrySubmission": "palladin.agent-entry-submission.v2",
+      "VaultManifest": "unchanged; a manifest is a successor exactly when it contains vaultAgentMessageKeySuiteId"
+    },
+    "unknownFields": "v1 readers keep rejecting unknown fields; successor readers accept exactly the v1 fields plus the listed suite fields",
+    "submissionAad": "Unchanged: the payload AAD covers identityFields only; the wrapped-DEK suite ids are bound by agentSignature and by each wrapper context.",
+    "publicKeyEncoding": "unpadded base64url of the exact suite public key bytes",
+    "conformance": "The RFC 8785 transcript vectors of vault-v2 and agent-submission v1 remain the conformance tests for canonicalization; implementations add successor round-trip tests signing and verifying an object that contains the suite field."
+  }
+}

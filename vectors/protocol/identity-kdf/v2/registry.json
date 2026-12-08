@@ -1,0 +1,287 @@
+{
+  "contract": "palladin-identity-kdf",
+  "schemaVersion": 1,
+  "securityVersion": 2,
+  "status": "accepted-implementation-pending",
+  "defaultProfileId": "identity-argon2id-account-secret-v2",
+  "compatibility": {
+    "legacyProfileId": "identity-argon2id-legacy-v1",
+    "legacyUse": "unlock-and-migrate-only",
+    "newAccountMinimumSecurityVersion": 2,
+    "minimumSecurityVersionAfterMigration": 2,
+    "unknownProfile": "fail-before-kdf",
+    "parameterMismatch": "fail-before-kdf",
+    "silentDowngrade": "forbidden"
+  },
+  "encoding": {
+    "password": "exact-user-input-utf8",
+    "passwordNormalization": "none",
+    "passwordMutation": ["no-trim", "no-case-fold", "no-null-termination", "no-truncation"],
+    "binaryWire": "unpadded-base64url",
+    "integers": "unsigned-big-endian",
+    "accountId": "rfc4122-network-bytes"
+  },
+  "limits": {
+    "maximumPasswordUtf8Bytes": 1024,
+    "accountSecretBytes": 32,
+    "kdfSaltBytes": 16,
+    "rootBytes": 32,
+    "authCredentialBytes": 32,
+    "masterKeyBytes": 32,
+    "webauthnPrfInputBytes": 32,
+    "webauthnPrfOutputBytes": 32
+  },
+  "performanceBudgets": {
+    "selectedProfileMemoryKiB": 32768,
+    "currentDesktopBrowser": {
+      "maximumMedianMs": 250,
+      "maximumObservedMs": 500
+    },
+    "weakestAvailablePhysicalMobile": {
+      "maximumMedianMs": 500,
+      "maximumObservedMs": 750
+    },
+    "releaseGate": "repeat-on-current-weakest-supported-web-android-and-ios-hardware-before-public-release"
+  },
+  "profiles": [
+    {
+      "id": "identity-argon2id-legacy-v1",
+      "securityVersion": 1,
+      "algorithm": "Argon2id-1.3",
+      "memoryKiB": 19456,
+      "iterations": 2,
+      "parallelism": 1,
+      "outputBytes": 32,
+      "accountSecretRequired": false,
+      "status": "compatibility-only",
+      "allowedOperations": ["legacy-unlock", "migration-read"]
+    },
+    {
+      "id": "identity-argon2id-account-secret-v2",
+      "securityVersion": 2,
+      "algorithm": "Argon2id-1.3",
+      "memoryKiB": 32768,
+      "iterations": 2,
+      "parallelism": 1,
+      "outputBytes": 32,
+      "accountSecretRequired": true,
+      "status": "production-default",
+      "allowedOperations": ["setup", "unlock", "password-change-write", "migration-write", "recovery-write"]
+    }
+  ],
+  "derivation": {
+    "accountSecret": "CSPRNG-32-bytes",
+    "passwordPrehash": {
+      "algorithm": "HMAC-SHA-256",
+      "key": "AccountSecret",
+      "input": "ASCII(PLDNID2PW)||u16be(securityVersion=2)||u32be(passwordUtf8ByteLength)||passwordUtf8",
+      "outputBytes": 32
+    },
+    "accountRoot": {
+      "algorithm": "registered-profile-Argon2id",
+      "passwordInput": "passwordPrehash",
+      "salt": "account.kdfSalt",
+      "outputBytes": 32,
+      "lifetime": "client-memory-only",
+      "wire": "forbidden"
+    },
+    "outputSalt": {
+      "algorithm": "SHA-256",
+      "input": "ASCII(PLDNID2HK)||u16be(securityVersion=2)||accountId[16]||kdfSalt[16]"
+    },
+    "outputs": [
+      {
+        "name": "AuthCredential",
+        "algorithm": "HKDF-SHA-256",
+        "ikm": "AccountRoot",
+        "salt": "outputSalt",
+        "info": "ASCII(palladin:identity:v2:auth-credential)",
+        "bytes": 32,
+        "clientLifetime": "request-only",
+        "serverUse": "verify-then-server-side-salted-hash"
+      },
+      {
+        "name": "MasterKey",
+        "algorithm": "HKDF-SHA-256",
+        "ikm": "AccountRoot",
+        "salt": "outputSalt",
+        "info": "ASCII(palladin:identity:v2:master-key)",
+        "bytes": 32,
+        "clientLifetime": "unlocked-memory-only",
+        "wire": "forbidden"
+      }
+    ],
+    "zeroization": ["passwordPrehash", "AccountRoot", "AuthCredential-after-request", "MasterKey-on-lock"]
+  },
+  "accountSecret": {
+    "rawStorage": "client-memory-only",
+    "forbiddenPersistentStores": [
+      "backend-plaintext",
+      "localStorage",
+      "sessionStorage",
+      "IndexedDB",
+      "SharedPreferences",
+      "application-database",
+      "logs",
+      "analytics"
+    ],
+    "allowedPersistentForm": "authenticated-encrypted-envelope-only",
+    "backendMayStore": ["wrappedAccountSecretCiphertext", "nonce", "wrapperMetadata"],
+    "backendMustNeverReceive": ["AccountSecret", "AccountRoot", "MasterKey", "privateKey", "VK", "VDK"]
+  },
+  "deviceAssistance": {
+    "webauthnPrf": {
+      "status": "optional-convenience-wrapper",
+      "credentialRequirement": "user-verifying-platform-or-roaming-authenticator",
+      "prfInput": "credential-scoped-CSPRNG-32-bytes",
+      "prfOutput": "client-only-32-bytes",
+      "kek": {
+        "algorithm": "HKDF-SHA-256",
+        "ikm": "WebAuthnPRFOutput",
+        "salt": "SHA-256(ASCII(PLDNID2PRF)||accountId[16]||credentialIdBytes)",
+        "info": "ASCII(palladin:identity:v2:account-secret-wrap)",
+        "bytes": 32
+      },
+      "envelopeAlgorithm": "XChaCha20-Poly1305-IETF",
+      "serverResponseRule": "client-extension-prf-results-never-forwarded",
+      "unavailableBehavior": "request-account-secret-or-recovery-never-password-only"
+    },
+    "mobileHardwareWrapper": {
+      "status": "optional-convenience-wrapper",
+      "key": "non-exportable-hardware-backed-user-presence-key",
+      "persistentValue": "authenticated-encrypted-account-secret-envelope-only",
+      "unavailableBehavior": "request-account-secret-or-recovery-never-password-only"
+    }
+  },
+  "multiDevice": {
+    "accountSecretScope": "account-wide",
+    "approvedTransfers": [
+      "authenticated-device-to-device-envelope-sealed-to-new-device-ephemeral-key",
+      "explicit-user-entry-from-offline-copy",
+      "recovery-rotation-to-new-account-secret"
+    ],
+    "backendRole": "opaque-ciphertext-relay-only",
+    "plaintextServerTransfer": "forbidden"
+  },
+  "devicePairing": {
+    "protocolVersion": 1,
+    "senderRequirement": "unlocked-authenticated-same-account-client",
+    "recipientRequirement": "authenticated-same-account-client-with-fresh-ephemeral-key",
+    "session": {
+      "pairingSessionId": "CSPRNG-16-byte-opaque-id",
+      "challenge": "server-issued-CSPRNG-32-bytes",
+      "recipientEphemeralPublicKey": "raw-X25519-32-bytes",
+      "maximumLifetimeSeconds": 300,
+      "singleUse": true
+    },
+    "recipientOfferAuthentication": {
+      "offerBytes": "ASCII(PLDNID2DO)||u16be(pairingProtocolVersion=1)||accountId[16]||pairingSessionId[16]||challenge[32]||recipientEphemeralPublicKey[32]",
+      "requiredBeforeAccountSecretEncryption": true,
+      "approvedMethods": ["direct-visual-qr-scan-from-recipient-device", "user-compared-sas-on-both-devices"],
+      "sas": {
+        "algorithm": "SHA-256",
+        "input": "recipientOfferBytes",
+        "truncate": "first-50-bits",
+        "encoding": "lowercase-base32-no-padding-grouped-5-5"
+      },
+      "backend-only-offer": "forbidden",
+      "mismatchBehavior": "reject-before-account-secret-envelope-creation"
+    },
+    "keyAgreement": {
+      "algorithm": "X25519",
+      "senderKey": "fresh-ephemeral-keypair",
+      "recipientKey": "session-recipient-ephemeral-public-key",
+      "sharedSecretLifetime": "client-memory-only"
+    },
+    "kek": {
+      "algorithm": "HKDF-SHA-256",
+      "ikm": "X25519-shared-secret",
+      "salt": "SHA-256(ASCII(PLDNID2DP)||u16be(pairingProtocolVersion=1)||accountId[16]||pairingSessionId[16]||challenge[32]||senderEphemeralPublicKey[32]||recipientEphemeralPublicKey[32])",
+      "info": "ASCII(palladin:identity:v2:device-pairing-account-secret)",
+      "bytes": 32
+    },
+    "envelope": {
+      "algorithm": "XChaCha20-Poly1305-IETF",
+      "nonceBytes": 24,
+      "plaintext": "AccountSecret[32]",
+      "aad": "ASCII(PLDNID2DA)||u16be(pairingProtocolVersion=1)||accountId[16]||pairingSessionId[16]||challenge[32]||senderEphemeralPublicKey[32]||recipientEphemeralPublicKey[32]"
+    },
+    "serverRole": "authorize-session-enforce-expiry-and-single-use-relay-opaque-envelope-only",
+    "reject": ["recipient-offer-not-confirmed", "recipient-offer-sas-mismatch", "expired-session", "consumed-session", "account-mismatch", "challenge-mismatch", "recipient-key-mismatch", "sender-key-mismatch", "aead-failure"],
+    "requiredNegativeTests": [
+      "active-backend-recipient-key-substitution-creates-no-envelope",
+      "active-backend-challenge-substitution-creates-no-envelope",
+      "one-bit-recipient-offer-change-produces-sas-mismatch",
+      "recipient-key-substitution-fails-aead",
+      "expired-session-rejected",
+      "consumed-session-replay-rejected"
+    ]
+  },
+  "recovery": {
+    "recoverySecretRole": "independently-wrap-user-private-key",
+    "oldAccountSecretRequired": false,
+    "flow": [
+      "decrypt-recovery-private-key-client-side",
+      "generate-new-account-secret-and-kdf-salt-client-side",
+      "derive-new-account-root-auth-credential-and-master-key-client-side",
+      "rewrap-unchanged-private-key-under-new-master-key-client-side",
+      "atomically-replace-credential-kdf-metadata-and-private-key-wrapper",
+      "invalidate-old-account-secret-and-device-wrappers"
+    ],
+    "vaultKeyImpact": "none-user-keypair-unchanged"
+  },
+  "migration": {
+    "sourceProfile": "identity-argon2id-legacy-v1",
+    "targetProfile": "identity-argon2id-account-secret-v2",
+    "requiresFreshLegacyUnlock": true,
+    "requiresAuthenticatedCompareAndSwap": true,
+    "clientSteps": [
+      "derive-legacy-mk-and-decrypt-private-key-in-memory",
+      "generate-account-secret-and-new-kdf-salt",
+      "derive-v2-account-root-auth-credential-and-master-key",
+      "rewrap-private-key-under-v2-master-key",
+      "prepare-new-optional-device-wrappers",
+      "submit-atomic-compare-and-swap-migration",
+      "zeroize-legacy-and-v2-intermediate-material-after-response-or-abort"
+    ],
+    "atomicServerWrite": [
+      "securityVersion",
+      "kdfProfileId",
+      "kdfSalt",
+      "credentialRevision",
+      "serverAuthVerifier",
+      "privateKeyWrapRevision",
+      "encryptedPrivateKey",
+      "deviceWrapperMetadata"
+    ],
+    "compareAndSwap": ["accountId", "baseCredentialRevision", "basePrivateKeyWrapRevision", "sourceSecurityVersion"],
+    "forbiddenUploads": ["AccountSecret", "AccountRoot", "MasterKey", "privateKey", "VK", "VDK", "recoverySecret"],
+    "partialWriteBehavior": "rollback-no-profile-change",
+    "retryBehavior": "idempotent-by-migration-id-and-base-revisions"
+  },
+  "downgradeProtection": {
+    "backendMinimumSecurityVersionMonotonic": true,
+    "clientHighestObservedSecurityVersionNonSecretCheckpoint": true,
+    "accountSecretArtifactPinsSecurityVersion": 2,
+    "legacyAfterMigration": "reject",
+    "profileParameters": "registry-pinned-no-server-tunable-values",
+    "unsupportedClient": "fail-closed-before-kdf-or-ciphertext",
+    "unknownFutureProfile": "upgrade-required",
+    "recoveryRollback": "reject-stale-credential-and-private-key-wrap-revisions"
+  },
+  "errors": [
+    "unsupported-kdf-profile",
+    "kdf-parameter-mismatch",
+    "account-secret-required",
+    "device-wrapper-unavailable",
+    "security-version-downgrade",
+    "stale-credential-revision",
+    "stale-private-key-wrap-revision",
+    "migration-conflict",
+    "recovery-conflict"
+  ],
+  "benchmarkEvidence": [
+    "../benchmarks/results/2026-07-17-browser-chrome150-m2max-32m-t2.json",
+    "../benchmarks/results/2026-07-17-flutter-android-f01l-api27-32m-t2.json"
+  ]
+}

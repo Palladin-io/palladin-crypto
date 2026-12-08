@@ -1,0 +1,442 @@
+{
+  "contract": "palladin-vault-v2-agent-visibility-policy",
+  "schemaVersion": 1,
+  "protocolVersion": 2,
+  "status": "frozen-implementation-pending",
+  "modeEnumRef": "registry.json#AgentFieldAccess",
+  "entryTypeEvidenceRegistry": "entry-type-evidence.json",
+  "fieldIdEncoding": {
+    "builtIn": "registered-lowercase-dot-path",
+    "custom": "custom:{canonical-lowercase-rfc4122-uuid}",
+    "mutableLabelsAreIdentifiers": false,
+    "unknownFieldOrType": "never"
+  },
+  "customFieldRules": {
+    "policyId": "custom:{canonical-lowercase-rfc4122-uuid}",
+    "memberSchema": {
+      "requiredFields": ["id", "label", "type", "value"],
+      "id": "canonical-lowercase-rfc4122-uuid",
+      "type": "text|multiline|concealed|totp|unknown",
+      "policyBinding": "custom:{id}",
+      "nestedTotpConfig": ["secret", "algorithm", "digits", "period", "issuer", "account"]
+    },
+    "labelExposure": "label-follows-the-fields-selected-access-outcome",
+    "labelMayBeProjectedSeparately": false,
+    "missingPolicy": "never",
+    "deletedFieldDeletesPolicy": true
+  },
+  "wholeEntry": {
+    "stateSource": "MemberSecretPayload.agentVisibilityPolicy.discoveryEnabled",
+    "memberCanDisableDiscovery": true,
+    "discoverableRequiresNonEmptyAgentLabel": true,
+    "memberLabelMaySubstituteAgentLabel": false,
+    "disabledProjection": "omit-entry",
+    "grantCanRestoreDisabledDiscovery": false
+  },
+  "policyEncoding": {
+    "requiredBuiltInPolicies": "all-common-and-current-entry-type-field-ids",
+    "requiredCustomPolicies": "one-custom:{id}-policy-for-every-present-supported-custom-field",
+    "missingBuiltInPolicy": "reject",
+    "missingCustomPolicy": "never",
+    "extraOrDuplicatePolicy": "reject",
+    "fixedDiscoveryFields": ["common.agent-label", "common.entry-type", "common.capabilities"]
+  },
+  "grantNarrowing": {
+    "rule": "a-grant-selects-a-subset-of-policy-fields-and-methods-and-never-changes-field-access",
+    "outcomesByAccess": {
+      "never": ["omit"],
+      "discovery": ["omit", "discovery-only"],
+      "on-grant-value": ["omit", "value"],
+      "on-grant-derived": ["omit", "derived"],
+      "on-grant-runtime": ["omit", "runtime-only"]
+    },
+    "unknownAccessOutcome": "reject",
+    "requestedMethodsMustBeSubsetOf": "entryType.allowedMethods-intersect-field.allowedMethods",
+    "selectedFieldsMustBeSubsetOfPolicy": true,
+    "neverCannotBeOverridden": true
+  },
+  "derivedOutputs": {
+    "totp-current-code": {
+      "shape": {
+        "code": "digits-only-string",
+        "expiresIn": "positive-integer-seconds"
+      },
+      "maximumLifetime": "configured-totp-period",
+      "sourceMaterialVisibleToAgent": false,
+      "forbiddenProperties": ["secret", "algorithm", "digits", "period", "issuer", "account"]
+    }
+  },
+  "commonFields": [
+    {
+      "id": "common.member-label",
+      "source": "MemberSecretPayload.memberLabel",
+      "defaultAccess": "never",
+      "allowedAccess": ["never"],
+      "allowedMethods": [],
+      "projection": "none",
+      "memberConfigurable": false
+    },
+    {
+      "id": "common.agent-label",
+      "source": "MemberSecretPayload.agentLabel",
+      "defaultAccess": "discovery",
+      "allowedAccess": ["discovery"],
+      "allowedMethods": [],
+      "projection": "agent-discovery",
+      "memberConfigurable": false
+    },
+    {
+      "id": "common.entry-type",
+      "source": "MemberSecretPayload.entryType",
+      "defaultAccess": "discovery",
+      "allowedAccess": ["discovery"],
+      "allowedMethods": [],
+      "projection": "agent-discovery",
+      "memberConfigurable": false
+    },
+    {
+      "id": "common.capabilities",
+      "source": "deriveAllowedMethods(MemberSecretPayload.entryType)",
+      "defaultAccess": "discovery",
+      "allowedAccess": ["discovery"],
+      "allowedMethods": [],
+      "projection": "agent-discovery",
+      "memberConfigurable": false
+    },
+    {
+      "id": "common.description",
+      "source": "MemberSecretPayload.description",
+      "defaultAccess": "never",
+      "allowedAccess": ["never", "discovery"],
+      "allowedMethods": [],
+      "projection": "agent-discovery-or-none",
+      "memberConfigurable": true
+    },
+    {
+      "id": "common.icon-reference",
+      "source": "MemberIndexPayload.iconReference",
+      "defaultAccess": "never",
+      "allowedAccess": ["never"],
+      "allowedMethods": [],
+      "projection": "none",
+      "memberConfigurable": false
+    },
+    {
+      "id": "common.search-fields",
+      "source": "MemberIndexPayload.searchFields",
+      "defaultAccess": "never",
+      "allowedAccess": ["never"],
+      "allowedMethods": [],
+      "projection": "none",
+      "memberConfigurable": false
+    }
+  ],
+  "entryTypes": [
+    {
+      "id": 0,
+      "name": "key",
+      "evidenceRef": "entry-type-evidence.json#/entryTypes/key",
+      "allowedMethods": ["get", "inject"],
+      "memberContentSchema": {
+        "schemaId": "key-content-v2",
+        "requiredFields": ["v", "value", "fields"],
+        "optionalFields": ["url", "notes"],
+        "policyBindings": {
+          "v": "common.capabilities",
+          "value": "key.value",
+          "url": "key.url",
+          "notes": "key.notes",
+          "fields": "custom:{uuid}"
+        }
+      },
+      "fields": [
+        {
+          "id": "key.value",
+          "source": "MemberSecretPayload.content.key.value",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "grant-value",
+          "memberConfigurable": true
+        },
+        {
+          "id": "key.url",
+          "source": "MemberSecretPayload.content.key.url",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "grant-value",
+          "memberConfigurable": true
+        },
+        {
+          "id": "key.notes",
+          "source": "MemberSecretPayload.content.key.notes",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "on-grant-value"],
+          "allowedMethods": ["get"],
+          "projection": "grant-value",
+          "memberConfigurable": true
+        }
+      ],
+      "customFieldTypes": [
+        {
+          "type": "text",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "discovery", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "policy-selected"
+        },
+        {
+          "type": "multiline",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "discovery", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "policy-selected"
+        },
+        {
+          "type": "concealed",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "grant-value"
+        },
+        {
+          "type": "totp",
+          "defaultAccess": "on-grant-derived",
+          "allowedAccess": ["never", "on-grant-derived"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "derived:totp-current-code"
+        },
+        {
+          "type": "unknown",
+          "defaultAccess": "never",
+          "allowedAccess": ["never"],
+          "allowedMethods": [],
+          "projection": "none"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "name": "credential",
+      "evidenceRef": "entry-type-evidence.json#/entryTypes/credential",
+      "allowedMethods": ["get", "inject"],
+      "memberContentSchema": {
+        "schemaId": "credential-content-v2",
+        "requiredFields": ["v", "username", "password", "fields"],
+        "optionalFields": ["url", "notes", "totp"],
+        "policyBindings": {
+          "v": "common.capabilities",
+          "username": "credential.username",
+          "password": "credential.password",
+          "url": "credential.url",
+          "notes": "credential.notes",
+          "totp": "credential.totp",
+          "fields": "custom:{uuid}"
+        }
+      },
+      "fields": [
+        {
+          "id": "credential.username",
+          "source": "MemberSecretPayload.content.credential.username",
+          "defaultAccess": "discovery",
+          "allowedAccess": ["never", "discovery", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "policy-selected",
+          "memberConfigurable": true
+        },
+        {
+          "id": "credential.url-domain",
+          "source": "deriveDomain(MemberSecretPayload.content.credential.url)",
+          "defaultAccess": "discovery",
+          "allowedAccess": ["never", "discovery"],
+          "allowedMethods": [],
+          "projection": "agent-discovery-derived-domain",
+          "memberConfigurable": true
+        },
+        {
+          "id": "credential.url",
+          "source": "MemberSecretPayload.content.credential.url",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "grant-value",
+          "memberConfigurable": true
+        },
+        {
+          "id": "credential.password",
+          "source": "MemberSecretPayload.content.credential.password",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "grant-value",
+          "memberConfigurable": true
+        },
+        {
+          "id": "credential.notes",
+          "source": "MemberSecretPayload.content.credential.notes",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "on-grant-value"],
+          "allowedMethods": ["get"],
+          "projection": "grant-value",
+          "memberConfigurable": true
+        },
+        {
+          "id": "credential.totp",
+          "source": "MemberSecretPayload.content.credential.totp",
+          "defaultAccess": "on-grant-derived",
+          "allowedAccess": ["never", "on-grant-derived"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "derived:totp-current-code",
+          "memberConfigurable": true
+        }
+      ],
+      "customFieldTypes": [
+        {
+          "type": "text",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "discovery", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "policy-selected"
+        },
+        {
+          "type": "multiline",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "discovery", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "policy-selected"
+        },
+        {
+          "type": "concealed",
+          "defaultAccess": "on-grant-value",
+          "allowedAccess": ["never", "on-grant-value"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "grant-value"
+        },
+        {
+          "type": "totp",
+          "defaultAccess": "on-grant-derived",
+          "allowedAccess": ["never", "on-grant-derived"],
+          "allowedMethods": ["get", "inject"],
+          "projection": "derived:totp-current-code"
+        },
+        {
+          "type": "unknown",
+          "defaultAccess": "never",
+          "allowedAccess": ["never"],
+          "allowedMethods": [],
+          "projection": "none"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "script",
+      "evidenceRef": "entry-type-evidence.json#/entryTypes/script",
+      "allowedMethods": ["exec"],
+      "memberContentSchema": {
+        "schemaId": "script-content-v2",
+        "requiredFields": ["v", "script", "interpreter", "refs", "fields"],
+        "optionalFields": ["notes"],
+        "policyBindings": {
+          "v": "common.capabilities",
+          "script": "script.source",
+          "interpreter": "script.interpreter",
+          "refs": "script.refs",
+          "notes": "script.notes",
+          "fields": "custom:{uuid}"
+        }
+      },
+      "constraints": [
+        "script-source-and-refs-are-never-readable-get-results",
+        "each-ref-target-requires-an-independent-valid-grant-and-allowed-method"
+      ],
+      "fields": [
+        {
+          "id": "script.interpreter",
+          "source": "MemberSecretPayload.content.script.interpreter",
+          "defaultAccess": "discovery",
+          "allowedAccess": ["never", "discovery"],
+          "allowedMethods": [],
+          "projection": "agent-discovery",
+          "memberConfigurable": false
+        },
+        {
+          "id": "script.source",
+          "source": "MemberSecretPayload.content.script.script",
+          "defaultAccess": "on-grant-runtime",
+          "allowedAccess": ["never", "on-grant-runtime"],
+          "allowedMethods": ["exec"],
+          "projection": "runtime-only",
+          "memberConfigurable": true
+        },
+        {
+          "id": "script.refs",
+          "source": "MemberSecretPayload.content.script.refs",
+          "defaultAccess": "on-grant-runtime",
+          "allowedAccess": ["never", "on-grant-runtime"],
+          "allowedMethods": ["exec"],
+          "projection": "runtime-only",
+          "memberConfigurable": true
+        },
+        {
+          "id": "script.notes",
+          "source": "MemberSecretPayload.content.script.notes",
+          "defaultAccess": "never",
+          "allowedAccess": ["never", "on-grant-runtime"],
+          "allowedMethods": ["exec"],
+          "projection": "runtime-only-or-none",
+          "memberConfigurable": true
+        }
+      ],
+      "customFieldTypes": [
+        {
+          "type": "text",
+          "defaultAccess": "on-grant-runtime",
+          "allowedAccess": ["never", "on-grant-runtime"],
+          "allowedMethods": ["exec"],
+          "projection": "runtime-only"
+        },
+        {
+          "type": "multiline",
+          "defaultAccess": "on-grant-runtime",
+          "allowedAccess": ["never", "on-grant-runtime"],
+          "allowedMethods": ["exec"],
+          "projection": "runtime-only"
+        },
+        {
+          "type": "concealed",
+          "defaultAccess": "on-grant-runtime",
+          "allowedAccess": ["never", "on-grant-runtime"],
+          "allowedMethods": ["exec"],
+          "projection": "runtime-only"
+        },
+        {
+          "type": "totp",
+          "defaultAccess": "on-grant-derived",
+          "allowedAccess": ["never", "on-grant-derived"],
+          "allowedMethods": ["exec"],
+          "projection": "derived:totp-current-code"
+        },
+        {
+          "type": "unknown",
+          "defaultAccess": "never",
+          "allowedAccess": ["never"],
+          "allowedMethods": [],
+          "projection": "none"
+        }
+      ]
+    }
+  ],
+  "newEntryTypeRequirements": [
+    "canonical-member-schema-and-stable-field-identifiers",
+    "allowed-agent-field-access-for-every-field",
+    "privacy-preserving-member-index-agent-discovery-and-grant-defaults",
+    "local-discovery-and-grant-projectors",
+    "allowed-agent-methods-and-runtime-sinks",
+    "local-search-autofill-injection-and-reference-behavior",
+    "history-serialization-restore-and-migration",
+    "shared-react-flutter-rust-fixtures-with-unknown-field-fail-closed",
+    "minimum-client-version-gate"
+  ]
+}

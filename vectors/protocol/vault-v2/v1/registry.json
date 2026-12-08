@@ -1,0 +1,861 @@
+{
+  "contract": "palladin-vault-v2",
+  "schemaVersion": 1,
+  "protocolVersion": 2,
+  "status": "frozen-implementation-pending",
+  "agentVisibilityPolicyRegistry": "agent-visibility-policy.json",
+  "compatibility": {
+    "minimumBackendProtocol": 2,
+    "minimumMemberClientProtocol": 2,
+    "minimumAgentRuntimeProtocol": 2,
+    "rejectLegacyProtocol": true,
+    "unsupportedProtocolError": "unsupported-protocol"
+  },
+  "instantEncoding": {
+    "format": "YYYY-MM-DDTHH:mm:ss[.ffffff]Z",
+    "timezone": "UTC-Z-only",
+    "precision": "microseconds",
+    "fractionRule": "omit-when-zero-otherwise-one-to-six-digits-with-no-trailing-zero",
+    "aadValue": "UTF8-canonical-text-without-JSON-quotes",
+    "reject": ["offset-timezones", "more-than-six-fractional-digits", "fraction-with-trailing-zero", "non-microsecond-precision"]
+  },
+  "limits": {
+    "maximumPageItems": 200,
+    "maximumResponseBytes": 4194304,
+    "memberVaultMetadataCiphertextBytes": 16384,
+    "memberIndexCiphertextBytes": 32768,
+    "memberSecretCiphertextBytes": 262144,
+    "agentDiscoveryCiphertextBytes": 16384,
+    "encryptedReasonCiphertextBytes": 4096,
+    "grantPayloadCiphertextBytes": 262144,
+    "maximumRotationBatchItems": 200,
+    "maximumRotationBatchBytes": 4194304
+  },
+  "algorithms": [
+    {
+      "id": 1,
+      "name": "PLV2-XC20P-HKDF256-X25519-ED25519",
+      "aead": "XChaCha20-Poly1305-IETF",
+      "kdf": "HKDF-SHA-256",
+      "recipientSealing": "libsodium-crypto_box_seal-X25519-XSalsa20-Poly1305-v1",
+      "signature": "Ed25519",
+      "canonicalJson": "RFC8785",
+      "keyBytes": 32,
+      "nonceBytes": 24,
+      "tagBytes": 16,
+      "signatureBytes": 64
+    }
+  ],
+  "publicKeyEncodings": [
+    { "name": "x25519-raw-rfc7748", "keyType": "X25519", "bytes": 32, "encoding": "RFC7748-32-byte-little-endian-u-coordinate" },
+    { "name": "ed25519-raw-rfc8032", "keyType": "Ed25519", "bytes": 32, "encoding": "RFC8032-compressed-y-with-x-sign-bit" }
+  ],
+  "fingerprints": [
+    { "name": "agent-x25519", "keyEncoding": "x25519-raw-rfc7748", "algorithm": "SHA-256", "keyKind": 1, "inputEncoding": "ASCII(PLDNV2FP)||u16be(protocolVersion)||u16be(keyKind)||rawPublicKey" },
+    { "name": "agent-ed25519", "keyEncoding": "ed25519-raw-rfc8032", "algorithm": "SHA-256", "keyKind": 2, "inputEncoding": "ASCII(PLDNV2FP)||u16be(protocolVersion)||u16be(keyKind)||rawPublicKey" },
+    { "name": "vault-signing-ed25519", "keyEncoding": "ed25519-raw-rfc8032", "algorithm": "SHA-256", "keyKind": 3, "inputEncoding": "ASCII(PLDNV2FP)||u16be(protocolVersion)||u16be(keyKind)||rawPublicKey" },
+    { "name": "vault-message-x25519", "keyEncoding": "x25519-raw-rfc7748", "algorithm": "SHA-256", "keyKind": 4, "inputEncoding": "ASCII(PLDNV2FP)||u16be(protocolVersion)||u16be(keyKind)||rawPublicKey" },
+    { "name": "member-x25519", "keyEncoding": "x25519-raw-rfc7748", "algorithm": "SHA-256", "keyKind": 5, "inputEncoding": "ASCII(PLDNV2FP)||u16be(protocolVersion)||u16be(keyKind)||rawPublicKey" }
+  ],
+  "digests": [
+    { "name": "agent-wrapped-vdk", "algorithm": "SHA-256", "inputEncoding": "ASCII(PLDNV2DG:AGENT-WRAPPED-VDK:)||u16be(protocolVersion)||decodedAgentWrappedVdk" },
+    { "name": "rotation-item", "algorithm": "SHA-256", "inputEncoding": "ASCII(PLDNV2DG:ROTATION-ITEM:)||u16be(protocolVersion)||u16be(itemKind)||itemId[16]||u8(entryIdPresent:0-or-1)||entryId?[16]||u32be(targetVersion)||RFC8785-UTF8(payload)" },
+    { "name": "rotation-batch", "algorithm": "SHA-256", "inputEncoding": "ASCII(PLDNV2DG:ROTATION-BATCH:)||u16be(protocolVersion)||rotationId[16]||u32be(batchIndex)||u16be(itemCount)||concat(decodedItemDigest[32])", "ordering": "items-strictly-ascending-by-itemKind-then-itemId-network-bytes-then-entryId-network-bytes-missing-first" },
+    { "name": "remaining-member-set", "algorithm": "SHA-256", "inputEncoding": "ASCII(PLDNV2DG:REMAINING-MEMBERS:)||u16be(protocolVersion)||organizationId[16]||vaultId[16]||u32be(count)||concat(memberId[16])", "ordering": "memberId-network-bytes-strictly-ascending" },
+    { "name": "remaining-agent-set", "algorithm": "SHA-256", "inputEncoding": "ASCII(PLDNV2DG:REMAINING-AGENTS:)||u16be(protocolVersion)||organizationId[16]||vaultId[16]||u32be(count)||concat(agentId[16])", "ordering": "agentId-network-bytes-strictly-ascending" },
+    { "name": "entry-coverage", "algorithm": "SHA-256", "inputEncoding": "ASCII(PLDNV2DG:ENTRY-COVERAGE:)||u16be(protocolVersion)||organizationId[16]||vaultId[16]||u32be(count)||concat(entryId[16]||u32be(targetEntryKeyVersion)||u32be(targetMemberKeyGeneration)||u32be(targetVdkVersion))", "ordering": "entryId-network-bytes-strictly-ascending" },
+    { "name": "pending-request-disposition", "algorithm": "SHA-256", "inputEncoding": "ASCII(PLDNV2DG:PENDING-REQUESTS:)||u16be(protocolVersion)||organizationId[16]||vaultId[16]||u32be(count)||concat(grantRequestId[16]||u16be(disposition)||u32be(agentMessageKeyVersion))", "ordering": "grantRequestId-network-bytes-strictly-ascending" }
+  ],
+  "enums": [
+    { "name": "EntryType", "kind": "enum", "wireType": "u16", "values": [{ "id": 0, "name": "key" }, { "id": 1, "name": "credential" }, { "id": 2, "name": "script" }] },
+    { "name": "AgentFieldAccess", "kind": "enum", "wireType": "u16", "values": [{ "id": 0, "name": "never" }, { "id": 1, "name": "discovery" }, { "id": 2, "name": "on-grant-value" }, { "id": 3, "name": "on-grant-derived" }, { "id": 4, "name": "on-grant-runtime" }] },
+    { "name": "EntryState", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "active" }, { "id": 2, "name": "archived" }, { "id": 3, "name": "deleted" }] },
+    { "name": "ActorType", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "member" }, { "id": 2, "name": "agent" }, { "id": 3, "name": "system" }] },
+    { "name": "EntryOperation", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "created" }, { "id": 2, "name": "updated" }, { "id": 3, "name": "archived" }, { "id": 4, "name": "restored" }, { "id": 5, "name": "deleted" }] },
+    { "name": "GrantMethods", "kind": "flags", "wireType": "u16", "rejectZero": true, "allowedMask": 7, "values": [{ "id": 1, "name": "get" }, { "id": 2, "name": "exec" }, { "id": 4, "name": "inject" }] },
+    { "name": "RotationCause", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "member-removal-requested" }, { "id": 2, "name": "agent-deactivation-requested" }, { "id": 3, "name": "suspected-compromise" }, { "id": 4, "name": "protocol-migration" }, { "id": 5, "name": "manual-security-rotation" }] },
+    { "name": "RotationScope", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "vault-key" }, { "id": 2, "name": "vdk" }, { "id": 3, "name": "agent-message" }, { "id": 4, "name": "manifest-signing" }, { "id": 5, "name": "entry-dek" }] },
+    { "name": "RotationStatus", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "pending-client" }, { "id": 2, "name": "preparing" }, { "id": 3, "name": "ready-to-commit" }, { "id": 4, "name": "committed" }, { "id": 5, "name": "failed-retryable" }] },
+    { "name": "RotationFailureCode", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "lease-expired" }, { "id": 2, "name": "fence-rejected" }, { "id": 3, "name": "stale-revision" }, { "id": 4, "name": "incomplete-coverage" }, { "id": 5, "name": "recipient-set-mismatch" }, { "id": 6, "name": "mixed-target-version" }, { "id": 7, "name": "invalid-manifest" }] },
+    { "name": "RotationItemKind", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "member-vault-key" }, { "id": 2, "name": "member-vault-metadata" }, { "id": 3, "name": "vault-private-key" }, { "id": 4, "name": "vault-entry-key" }, { "id": 5, "name": "agent-discovery" }, { "id": 6, "name": "agent-vault-discovery" }, { "id": 7, "name": "grant-entry" }, { "id": 8, "name": "vault-manifest" }, { "id": 9, "name": "vault-discovery-key" }] },
+    { "name": "VaultPrivateKeyKind", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "agent-message" }, { "id": 2, "name": "manifest-signing" }] },
+    { "name": "PendingRequestDisposition", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "retain" }, { "id": 2, "name": "invalidate-key-rotated" }, { "id": 3, "name": "delete-principal-removed" }] },
+    { "name": "ProtocolErrorCode", "kind": "enum", "wireType": "u16", "values": [{ "id": 1, "name": "unsupported-protocol" }, { "id": 2, "name": "unsupported-suite" }, { "id": 3, "name": "malformed-envelope" }, { "id": 4, "name": "unknown-key-version" }, { "id": 5, "name": "stale-revision" }, { "id": 6, "name": "size-limit-exceeded" }, { "id": 7, "name": "invalid-signature" }, { "id": 8, "name": "recipient-mismatch" }, { "id": 9, "name": "rotation-fence-rejected" }] }
+  ],
+  "identityKdfProfiles": [
+    {
+      "id": "identity-argon2id-legacy-v1",
+      "algorithm": "Argon2id",
+      "memoryKiB": 19456,
+      "iterations": 2,
+      "parallelism": 1,
+      "status": "unlock-and-migrate-only"
+    },
+    {
+      "id": "identity-argon2id-account-secret-v2",
+      "algorithm": "Argon2id-1.3",
+      "memoryKiB": 32768,
+      "iterations": 2,
+      "parallelism": 1,
+      "outputBytes": 32,
+      "accountSecretBytes": 32,
+      "status": "production-default"
+    }
+  ],
+  "hkdfPurposes": [
+    { "id": 1, "name": "member-vault-metadata", "baseKey": "VK", "resourceKind": "vault", "entryId": "zero-bytes" },
+    { "id": 2, "name": "member-index", "baseKey": "EntryDEK", "resourceKind": "entry", "entryId": "required" },
+    { "id": 3, "name": "member-secret", "baseKey": "EntryDEK", "resourceKind": "entry", "entryId": "required" },
+    { "id": 4, "name": "agent-discovery", "baseKey": "VDK", "resourceKind": "entry", "entryId": "required" },
+    { "id": 5, "name": "encrypted-asset", "baseKey": "VK-or-EntryDEK-by-resourceKind", "resourceKind": "vault-or-entry", "entryId": "zero-for-vault-required-for-entry" }
+  ],
+  "resourceKinds": [
+    { "id": 1, "name": "vault" },
+    { "id": 2, "name": "entry" },
+    { "id": 3, "name": "grant-request" },
+    { "id": 4, "name": "grant-entry" },
+    { "id": 5, "name": "vault-manifest" },
+    { "id": 6, "name": "vault-rotation" },
+    { "id": 7, "name": "encrypted-asset" }
+  ],
+  "projectionKinds": [
+    { "id": 1, "name": "member-vault-metadata" },
+    { "id": 2, "name": "member-index" },
+    { "id": 3, "name": "member-secret" },
+    { "id": 4, "name": "agent-discovery" },
+    { "id": 5, "name": "encrypted-reason" },
+    { "id": 6, "name": "grant-payload" },
+    { "id": 7, "name": "vault-private-key" },
+    { "id": 8, "name": "wrapped-key" },
+    { "id": 9, "name": "signed-manifest" },
+    { "id": 10, "name": "rotation-batch" },
+    { "id": 11, "name": "encrypted-asset" },
+    { "id": 12, "name": "vault-discovery-key" }
+  ],
+  "aad": {
+    "magicAscii": "PLDNV2AD",
+    "encodingVersion": 1,
+    "reserved": 0,
+    "typeCodes": [
+      { "id": 1, "name": "u16", "bytes": 2 },
+      { "id": 2, "name": "u32", "bytes": 4 },
+      { "id": 3, "name": "u64", "bytes": 8 },
+      { "id": 4, "name": "uuid", "bytes": 16 },
+      { "id": 5, "name": "bytes", "maximumBytes": 64 },
+      { "id": 6, "name": "instant", "maximumBytes": 27 }
+    ],
+    "fields": [
+      { "tag": 1, "name": "protocolVersion", "type": "u16", "required": true },
+      { "tag": 2, "name": "algorithmSuite", "type": "u16", "required": true },
+      { "tag": 3, "name": "resourceKind", "type": "u16", "required": true },
+      { "tag": 4, "name": "organizationId", "type": "uuid", "required": true },
+      { "tag": 5, "name": "vaultId", "type": "uuid", "required": true },
+      { "tag": 6, "name": "entryId", "type": "uuid", "required": false },
+      { "tag": 7, "name": "projectionKind", "type": "u16", "required": true },
+      { "tag": 8, "name": "resourceRevision", "type": "u64", "required": true },
+      { "tag": 9, "name": "keyVersion", "type": "u32", "required": true },
+      { "tag": 10, "name": "memberKeyGeneration", "type": "u32", "required": true },
+      { "tag": 11, "name": "grantId", "type": "uuid", "required": false },
+      { "tag": 12, "name": "grantRequestId", "type": "uuid", "required": false },
+      { "tag": 13, "name": "agentId", "type": "uuid", "required": false },
+      { "tag": 14, "name": "grantMethods", "type": "u16", "required": false },
+      { "tag": 15, "name": "expiresAt", "type": "instant", "required": false },
+      { "tag": 16, "name": "useLimit", "type": "u32", "required": false },
+      { "tag": 17, "name": "recipientKeyVersion", "type": "u32", "required": false },
+      { "tag": 18, "name": "recipientKeyFingerprint", "type": "bytes", "required": false },
+      { "tag": 19, "name": "entryRevision", "type": "u64", "required": false },
+      { "tag": 20, "name": "operation", "type": "u16", "required": false },
+      { "tag": 21, "name": "wrappingKeyVersion", "type": "u32", "required": false },
+      { "tag": 22, "name": "privateKeyKind", "type": "u16", "required": false }
+    ],
+    "profiles": [
+      {
+        "name": "member-vault-metadata",
+        "requiredTags": [1, 2, 3, 4, 5, 7, 8, 9, 10],
+        "optionalTags": [],
+        "bindings": [
+          { "tag": 1, "source": "header.protocolVersion" }, { "tag": 2, "source": "header.algorithmSuite" },
+          { "tag": 3, "source": "constant:resourceKind:vault" }, { "tag": 4, "source": "organizationId" },
+          { "tag": 5, "source": "vaultId" }, { "tag": 7, "source": "constant:projectionKind:member-vault-metadata" },
+          { "tag": 8, "source": "metadataRevision", "equals": ["header.resourceRevision"] },
+          { "tag": 9, "source": "header.keyVersion" }, { "tag": 10, "source": "header.memberKeyGeneration" }
+        ]
+      },
+      {
+        "name": "member-index",
+        "requiredTags": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        "optionalTags": [],
+        "bindings": [
+          { "tag": 1, "source": "header.protocolVersion" }, { "tag": 2, "source": "header.algorithmSuite" },
+          { "tag": 3, "source": "constant:resourceKind:entry" }, { "tag": 4, "source": "organizationId" },
+          { "tag": 5, "source": "vaultId" }, { "tag": 6, "source": "entryId" },
+          { "tag": 7, "source": "constant:projectionKind:member-index" },
+          { "tag": 8, "source": "memberIndexRevision", "equals": ["header.resourceRevision"] },
+          { "tag": 9, "source": "header.keyVersion" }, { "tag": 10, "source": "header.memberKeyGeneration" }
+        ]
+      },
+      {
+        "name": "member-secret",
+        "requiredTags": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20],
+        "optionalTags": [],
+        "bindings": [
+          { "tag": 1, "source": "header.protocolVersion" }, { "tag": 2, "source": "header.algorithmSuite" },
+          { "tag": 3, "source": "constant:resourceKind:entry" }, { "tag": 4, "source": "organizationId" },
+          { "tag": 5, "source": "vaultId" }, { "tag": 6, "source": "entryId" },
+          { "tag": 7, "source": "constant:projectionKind:member-secret" },
+          { "tag": 8, "source": "revision", "equals": ["header.resourceRevision", "VaultEntryVersion.revision"] },
+          { "tag": 9, "source": "header.keyVersion", "equals": ["VaultEntryVersion.keyVersion"] },
+          { "tag": 10, "source": "header.memberKeyGeneration" },
+          { "tag": 20, "source": "operation", "equals": ["VaultEntryVersion.operation"] }
+        ]
+      },
+      {
+        "name": "agent-discovery",
+        "requiredTags": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        "optionalTags": [],
+        "bindings": [
+          { "tag": 1, "source": "header.protocolVersion" }, { "tag": 2, "source": "header.algorithmSuite" },
+          { "tag": 3, "source": "constant:resourceKind:entry" }, { "tag": 4, "source": "organizationId" },
+          { "tag": 5, "source": "vaultId" }, { "tag": 6, "source": "entryId" },
+          { "tag": 7, "source": "constant:projectionKind:agent-discovery" },
+          { "tag": 8, "source": "agentDiscoveryRevision", "equals": ["header.resourceRevision"] },
+          { "tag": 9, "source": "vdkVersion", "equals": ["header.keyVersion"] },
+          { "tag": 10, "source": "header.memberKeyGeneration" }
+        ]
+      },
+      {
+        "name": "entry-key-wrapper",
+        "requiredTags": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21],
+        "optionalTags": [],
+        "bindings": [
+          { "tag": 1, "source": "header.protocolVersion" }, { "tag": 2, "source": "header.algorithmSuite" },
+          { "tag": 3, "source": "constant:resourceKind:entry" }, { "tag": 4, "source": "organizationId" },
+          { "tag": 5, "source": "vaultId" }, { "tag": 6, "source": "entryId" },
+          { "tag": 7, "source": "constant:projectionKind:wrapped-key" },
+          { "tag": 8, "source": "wrapperRevision", "equals": ["header.resourceRevision"] },
+          { "tag": 9, "source": "keyVersion", "equals": ["header.keyVersion"] },
+          { "tag": 10, "source": "memberKeyGeneration", "equals": ["header.memberKeyGeneration"] },
+          { "tag": 21, "source": "wrappingKeyVersion" }
+        ]
+      },
+      {
+        "name": "vault-private-key",
+        "requiredTags": [1, 2, 3, 4, 5, 7, 8, 9, 10, 21, 22],
+        "optionalTags": [],
+        "bindings": [
+          { "tag": 1, "source": "header.protocolVersion" }, { "tag": 2, "source": "header.algorithmSuite" },
+          { "tag": 3, "source": "constant:resourceKind:vault" }, { "tag": 4, "source": "organizationId" },
+          { "tag": 5, "source": "vaultId" }, { "tag": 7, "source": "constant:projectionKind:vault-private-key" },
+          { "tag": 8, "source": "privateKeyRevision", "equals": ["header.resourceRevision"] },
+          { "tag": 9, "source": "privateKeyVersion", "equals": ["header.keyVersion"] },
+          { "tag": 10, "source": "memberKeyGeneration", "equals": ["header.memberKeyGeneration"] },
+          { "tag": 21, "source": "wrappingKeyVersion" }, { "tag": 22, "source": "privateKeyKind" }
+        ]
+      },
+      {
+        "name": "vault-discovery-key",
+        "requiredTags": [1, 2, 3, 4, 5, 7, 8, 9, 10, 21],
+        "optionalTags": [],
+        "bindings": [
+          { "tag": 1, "source": "header.protocolVersion" }, { "tag": 2, "source": "header.algorithmSuite" },
+          { "tag": 3, "source": "constant:resourceKind:vault" }, { "tag": 4, "source": "organizationId" },
+          { "tag": 5, "source": "vaultId" }, { "tag": 7, "source": "constant:projectionKind:vault-discovery-key" },
+          { "tag": 8, "source": "discoveryKeyRevision", "equals": ["header.resourceRevision"] },
+          { "tag": 9, "source": "vdkVersion", "equals": ["header.keyVersion"] },
+          { "tag": 10, "source": "memberKeyGeneration", "equals": ["header.memberKeyGeneration"] },
+          { "tag": 21, "source": "wrappingKeyVersion" }
+        ]
+      },
+      {
+        "name": "encrypted-reason",
+        "requiredTags": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 17, 18],
+        "optionalTags": [],
+        "bindings": [
+          { "tag": 1, "source": "header.protocolVersion" }, { "tag": 2, "source": "header.algorithmSuite" },
+          { "tag": 3, "source": "constant:resourceKind:grant-request" }, { "tag": 4, "source": "organizationId" },
+          { "tag": 5, "source": "vaultId" }, { "tag": 6, "source": "entryId" },
+          { "tag": 7, "source": "constant:projectionKind:encrypted-reason" },
+          { "tag": 8, "source": "requestRevision", "equals": ["header.resourceRevision"] },
+          { "tag": 9, "source": "reasonKeyVersion", "equals": ["header.keyVersion"] },
+          { "tag": 10, "source": "header.memberKeyGeneration" }, { "tag": 12, "source": "grantRequestId" },
+          { "tag": 13, "source": "agentId" }, { "tag": 14, "source": "requestedMethods" },
+          { "tag": 17, "source": "agentMessageKeyVersion" },
+          { "tag": 18, "source": "recipientAgentMessageKeyFingerprint" }
+        ]
+      },
+      {
+        "name": "grant-payload",
+        "requiredTags": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 17, 18, 19],
+        "optionalTags": [15, 16],
+        "bindings": [
+          { "tag": 1, "source": "header.protocolVersion" }, { "tag": 2, "source": "header.algorithmSuite" },
+          { "tag": 3, "source": "constant:resourceKind:grant-entry" }, { "tag": 4, "source": "organizationId" },
+          { "tag": 5, "source": "vaultId" }, { "tag": 6, "source": "entryId" },
+          { "tag": 7, "source": "constant:projectionKind:grant-payload" },
+          { "tag": 8, "source": "grantEnvelopeRevision", "equals": ["header.resourceRevision"] },
+          { "tag": 9, "source": "grantKeyVersion", "equals": ["header.keyVersion"] },
+          { "tag": 10, "source": "header.memberKeyGeneration" }, { "tag": 11, "source": "grantId" },
+          { "tag": 13, "source": "agentId" },
+          { "tag": 14, "source": "approvedMethods", "equals": ["GrantEntryScope.approvedMethods"] },
+          { "tag": 15, "source": "expiresAt", "equals": ["GrantEntryScope.expiresAt"] },
+          { "tag": 16, "source": "useLimit", "equals": ["GrantEntryScope.useLimit"] },
+          { "tag": 17, "source": "recipientAgentKeyVersion" }, { "tag": 18, "source": "recipientAgentKeyFingerprint" },
+          { "tag": 19, "source": "entryRevision" }
+        ]
+      }
+    ]
+  },
+  "invariants": [
+    "all-entry-identities-are-organization-vault-entry-scoped",
+    "agent-discovery-never-exposes-current-member-revision",
+    "unknown-protocol-suite-resource-projection-or-key-version-fails-closed",
+    "ciphertext-is-authenticated-before-plaintext-parsing",
+    "reason-and-grant-recipient-identity-is-aad-bound",
+    "timestamps-are-canonical-utc-instants-not-persisted-epoch-numbers",
+    "server-owned-actor-time-sequence-and-state-cannot-be-client-asserted",
+    "rotation-fencing-token-is-opaque-and-required-for-batch-and-commit",
+    "a-new-fence-preserves-a-complete-recovery-seed-or-atomically-clears-every-incomplete-seed-item-before-accepting-new-material"
+  ],
+  "envelopeBindings": [
+    { "type": "MemberVaultMetadataEnvelope", "aadProfile": "member-vault-metadata", "resourceKind": "vault", "projectionKind": "member-vault-metadata", "headerResourceRevision": "metadataRevision", "headerKeyVersion": "server-current-vk-version" },
+    { "type": "MemberIndexEnvelope", "aadProfile": "member-index", "resourceKind": "entry", "projectionKind": "member-index", "headerResourceRevision": "memberIndexRevision", "headerKeyVersion": "server-current-entry-key-version" },
+    { "type": "MemberSecretEnvelope", "aadProfile": "member-secret", "resourceKind": "entry", "projectionKind": "member-secret", "headerResourceRevision": "revision", "headerKeyVersion": "server-current-entry-key-version" },
+    { "type": "AgentDiscoveryEnvelope", "aadProfile": "agent-discovery", "resourceKind": "entry", "projectionKind": "agent-discovery", "headerResourceRevision": "agentDiscoveryRevision", "headerKeyVersion": "vdkVersion" },
+    { "type": "VaultEntryKey", "aadProfile": "entry-key-wrapper", "resourceKind": "entry", "projectionKind": "wrapped-key", "headerResourceRevision": "wrapperRevision", "headerKeyVersion": "keyVersion" },
+    { "type": "VaultPrivateKeyEnvelope", "aadProfile": "vault-private-key", "resourceKind": "vault", "projectionKind": "vault-private-key", "headerResourceRevision": "privateKeyRevision", "headerKeyVersion": "privateKeyVersion" },
+    { "type": "VaultDiscoveryKeyEnvelope", "aadProfile": "vault-discovery-key", "resourceKind": "vault", "projectionKind": "vault-discovery-key", "headerResourceRevision": "discoveryKeyRevision", "headerKeyVersion": "vdkVersion" },
+    { "type": "EncryptedReasonEnvelope", "aadProfile": "encrypted-reason", "resourceKind": "grant-request", "projectionKind": "encrypted-reason", "headerResourceRevision": "requestRevision", "headerKeyVersion": "reasonKeyVersion", "aadRecipientKeyVersion": "agentMessageKeyVersion", "aadRecipientKeyFingerprint": "recipientAgentMessageKeyFingerprint" },
+    { "type": "GrantEntryEnvelope", "aadProfile": "grant-payload", "resourceKind": "grant-entry", "projectionKind": "grant-payload", "headerResourceRevision": "grantEnvelopeRevision", "headerKeyVersion": "grantKeyVersion", "aadRecipientKeyVersion": "recipientAgentKeyVersion", "aadRecipientKeyFingerprint": "recipientAgentKeyFingerprint" }
+  ],
+  "signatures": [
+    { "type": "VaultManifest", "field": "signature", "algorithm": "Ed25519", "canonicalization": "RFC8785", "domainPrefixAscii": "PLDNV2SIG:VAULT-MANIFEST:", "inputEncoding": "domainPrefixAscii||u16be(protocolVersion)||RFC8785-UTF8(unsigned-object)", "signedFields": "all-fields-except-signature" },
+    { "type": "EncryptedReasonEnvelope", "field": "agentSignature", "algorithm": "Ed25519", "canonicalization": "RFC8785", "domainPrefixAscii": "PLDNV2SIG:ENCRYPTED-REASON:", "inputEncoding": "domainPrefixAscii||u16be(header.protocolVersion)||RFC8785-UTF8(unsigned-object)", "signedFields": "all-fields-except-agentSignature" }
+  ],
+  "sealedBoxBindings": [
+    { "type": "MemberVaultKeyEnvelope", "ciphertextField": "sealedVaultKeyPackage", "plaintextType": "VaultKeyPackagePayload", "recipientKeyVersionField": "recipientMemberKeyVersion", "recipientFingerprintField": "recipientMemberKeyFingerprint", "recipientFingerprintRef": "member-x25519", "publicKeySource": "authenticated-member-key-directory", "outerEqualsInner": ["protocolVersion", "organizationId", "vaultId", "memberId", "vkVersion", "memberKeyGeneration"] },
+    { "type": "AgentVaultDiscoveryEnvelope", "ciphertextField": "agentWrappedVdk", "plaintextType": "AgentVdkPackagePayload", "recipientKeyVersionField": "recipientAgentKeyVersion", "recipientFingerprintField": "recipientAgentKeyFingerprint", "recipientFingerprintRef": "agent-x25519", "publicKeySource": "authenticated-agent-key-directory", "outerEqualsInner": ["protocolVersion", "organizationId", "vaultId", "agentId", "vdkVersion"] }
+  ],
+  "keyFingerprintBindings": [
+    { "type": "VaultManifest", "publicKeyField": "vaultSigningPublicKey", "fingerprintField": "vaultSigningKeyFingerprint", "fingerprintRef": "vault-signing-ed25519", "keyVersionField": "manifestSigningKeyVersion" },
+    { "type": "VaultManifest", "publicKeyField": "vaultAgentMessagePublicKey", "fingerprintField": "vaultAgentMessageKeyFingerprint", "fingerprintRef": "vault-message-x25519", "keyVersionField": "agentMessageKeyVersion" }
+  ],
+  "rotationItemKinds": [
+    { "id": 1, "name": "member-vault-key", "payloadField": "memberVaultKey", "payloadType": "MemberVaultKeyEnvelope", "targetVersionNamespace": "memberKeyGeneration", "identityFields": ["organizationId", "vaultId", "memberId"] },
+    { "id": 2, "name": "member-vault-metadata", "payloadField": "memberVaultMetadata", "payloadType": "MemberVaultMetadataEnvelope", "targetVersionNamespace": "header.keyVersion", "identityFields": ["organizationId", "vaultId"] },
+    { "id": 3, "name": "vault-private-key", "payloadField": "vaultPrivateKey", "payloadType": "VaultPrivateKeyEnvelope", "targetVersionNamespace": "privateKeyVersion", "identityFields": ["organizationId", "vaultId", "privateKeyKind"] },
+    { "id": 4, "name": "vault-entry-key", "payloadField": "vaultEntryKey", "payloadType": "VaultEntryKey", "targetVersionNamespace": "wrappingKeyVersion", "identityFields": ["organizationId", "vaultId", "entryId", "keyVersion"] },
+    { "id": 5, "name": "agent-discovery", "payloadField": "agentDiscovery", "payloadType": "AgentDiscoveryEnvelope", "targetVersionNamespace": "vdkVersion", "identityFields": ["organizationId", "vaultId", "entryId"] },
+    { "id": 6, "name": "agent-vault-discovery", "payloadField": "agentVaultDiscovery", "payloadType": "AgentVaultDiscoveryEnvelope", "targetVersionNamespace": "vdkVersion", "identityFields": ["organizationId", "vaultId", "agentId"] },
+    { "id": 7, "name": "grant-entry", "payloadField": "grantEntry", "payloadType": "GrantEntryEnvelope", "targetVersionNamespace": "grantKeyVersion", "identityFields": ["organizationId", "vaultId", "grantId", "entryId"] },
+    { "id": 8, "name": "vault-manifest", "payloadField": "vaultManifest", "payloadType": "VaultManifest", "targetVersionNamespace": "manifestRevision", "identityFields": ["organizationId", "vaultId", "agentId"] },
+    { "id": 9, "name": "vault-discovery-key", "payloadField": "vaultDiscoveryKey", "payloadType": "VaultDiscoveryKeyEnvelope", "targetVersionNamespace": "vdkVersion", "identityFields": ["organizationId", "vaultId"] }
+  ],
+  "types": [
+    {
+      "name": "EnvelopeHeader",
+      "transport": true,
+      "fields": [
+        { "name": "protocolVersion", "type": "u16", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "algorithmSuite", "type": "u16", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "resourceKind", "type": "u16", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "projectionKind", "type": "u16", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "resourceRevision", "type": "u64-decimal", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "keyVersion", "type": "u32", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "memberKeyGeneration", "type": "u32", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "nonce", "type": "base64url-bytes", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 24 }
+      ]
+    },
+    {
+      "name": "MemberVaultMetadataPayload",
+      "transport": false,
+      "fields": [
+        { "name": "name", "type": "nfc-string", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 256 },
+        { "name": "description", "type": "nfc-string", "required": false, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 2048 },
+        { "name": "iconReference", "type": "nfc-string", "required": false, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 1024 },
+        { "name": "color", "type": "nfc-string", "required": false, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 32 }
+      ]
+    },
+    {
+      "name": "MemberVaultMetadataEnvelope",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "metadataRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "header", "type": "EnvelopeHeader", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 256 },
+        { "name": "ciphertext", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 16384 }
+      ]
+    },
+    {
+      "name": "MemberIndexPayload",
+      "transport": false,
+      "fields": [
+        { "name": "memberLabel", "type": "nfc-string", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 256 },
+        { "name": "entryType", "type": "enum:EntryType", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 5 },
+        { "name": "searchFields", "type": "list:nfc-string", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 8192, "maxItems": 16 },
+        { "name": "iconReference", "type": "nfc-string", "required": false, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 1024 }
+      ]
+    },
+    {
+      "name": "MemberIndexEnvelope",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "entryId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "memberIndexRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "header", "type": "EnvelopeHeader", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 256 },
+        { "name": "ciphertext", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 32768 }
+      ]
+    },
+    {
+      "name": "MemberSecretPayload",
+      "transport": false,
+      "constraints": ["agentLabel-is-distinct-from-memberLabel-and-never-filled-by-server", "agentVisibilityPolicy.discoveryEnabled-true-requires-non-empty-agentLabel", "agentVisibilityPolicy.discoveryEnabled-false-requires-AgentDiscovery-envelope-omission"],
+      "fields": [
+        { "name": "entryType", "type": "enum:EntryType", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 5 },
+        { "name": "memberLabel", "type": "nfc-string", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 256 },
+        { "name": "description", "type": "nfc-string", "required": false, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 4096 },
+        { "name": "agentLabel", "type": "nfc-string", "required": false, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 256 },
+        { "name": "content", "type": "canonical-json", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 196608 },
+        { "name": "agentVisibilityPolicy", "type": "AgentVisibilityPolicy", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 32768 }
+      ]
+    },
+    {
+      "name": "AgentFieldPolicy",
+      "transport": false,
+      "fields": [
+        { "name": "fieldId", "type": "nfc-string", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 128 },
+        { "name": "access", "type": "enum:AgentFieldAccess", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 5 }
+      ]
+    },
+    {
+      "name": "AgentVisibilityPolicy",
+      "transport": false,
+      "constraints": ["fields-strictly-ascending-by-NFC-UTF8-fieldId", "duplicate-fieldId-rejected", "all-registered-common-and-entry-type-built-in-field-policies-required", "missing-custom-field-policy-equals-never", "unknown-or-extra-built-in-field-policy-rejected", "discoveryEnabled-true-requires-common.agent-label-common.entry-type-common.capabilities-equal-discovery", "discoveryEnabled-false-omits-the-complete-AgentDiscovery-projection"],
+      "fields": [
+        { "name": "schemaVersion", "type": "u16", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 5 },
+        { "name": "discoveryEnabled", "type": "boolean", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 5 },
+        { "name": "fields", "type": "list:AgentFieldPolicy", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 32768, "maxItems": 128 }
+      ]
+    },
+    {
+      "name": "MemberSecretEnvelope",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "entryId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "revision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "operation", "type": "enum:EntryOperation", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "header", "type": "EnvelopeHeader", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 256 },
+        { "name": "ciphertext", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 262144 }
+      ]
+    },
+    {
+      "name": "AgentDiscoveryPayload",
+      "transport": false,
+      "fields": [
+        { "name": "agentLabel", "type": "nfc-string", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 256 },
+        { "name": "entryType", "type": "enum:EntryType", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 5 },
+        { "name": "capabilities", "type": "flags:GrantMethods", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 5 },
+        { "name": "discoveryFields", "type": "canonical-json", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 8192 }
+      ]
+    },
+    {
+      "name": "AgentDiscoveryEnvelope",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "entryId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "agentDiscoveryRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "vdkVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "header", "type": "EnvelopeHeader", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 256 },
+        { "name": "ciphertext", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 16384 }
+      ]
+    },
+    {
+      "name": "VaultEntry",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "id", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "state", "type": "enum:EntryState", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "currentRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "memberIndexRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "agentDiscoveryRevision", "type": "u64-decimal", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "currentKeyVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "createdAt", "type": "instant", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "createdBy", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "updatedAt", "type": "instant", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "updatedBy", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "archivedAt", "type": "instant", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "archivedBy", "type": "uuid", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "deletedAt", "type": "instant", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "deletedBy", "type": "uuid", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 36 }
+      ]
+    },
+    {
+      "name": "VaultEntryKey",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "entryId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "wrapperRevision", "type": "u64-decimal", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "keyVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "memberKeyGeneration", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "wrappingKeyVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "header", "type": "EnvelopeHeader", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 256 },
+        { "name": "wrappedEntryDekByVk", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 64 }
+      ]
+    },
+    {
+      "name": "VaultEntryVersion",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "entryId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "revision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "memberSequence", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "discoverySequence", "type": "u64-decimal", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "changedAt", "type": "instant", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "changedByType", "type": "enum:ActorType", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "changedById", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "operation", "type": "enum:EntryOperation", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "keyVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "memberSecret", "type": "MemberSecretEnvelope", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 263000 }
+      ]
+    },
+    {
+      "name": "VaultKeyPackagePayload",
+      "transport": false,
+      "fields": [
+        { "name": "protocolVersion", "type": "u16", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 5 },
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 36 },
+        { "name": "memberId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 36 },
+        { "name": "vkVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 10 },
+        { "name": "memberKeyGeneration", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 10 },
+        { "name": "vaultKey", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 32 }
+      ]
+    },
+    {
+      "name": "MemberVaultKeyEnvelope",
+      "transport": true,
+      "fields": [
+        { "name": "protocolVersion", "type": "u16", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "algorithmSuite", "type": "u16", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "memberId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vkVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "memberKeyGeneration", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "recipientMemberKeyVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "recipientMemberKeyFingerprint", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "fingerprintRef": "member-x25519" },
+        { "name": "sealedVaultKeyPackage", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 256 }
+      ]
+    },
+    {
+      "name": "VaultPrivateKeyEnvelope",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "privateKeyKind", "type": "enum:VaultPrivateKeyKind", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "privateKeyRevision", "type": "u64-decimal", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "privateKeyVersion", "type": "u32", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "memberKeyGeneration", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "wrappingKeyVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "header", "type": "EnvelopeHeader", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 256 },
+        { "name": "ciphertext", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 256 }
+      ]
+    },
+    {
+      "name": "VaultDiscoveryKeyEnvelope",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "discoveryKeyRevision", "type": "u64-decimal", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "vdkVersion", "type": "u32", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "memberKeyGeneration", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "wrappingKeyVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "header", "type": "EnvelopeHeader", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 256 },
+        { "name": "ciphertext", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 256 }
+      ]
+    },
+    {
+      "name": "AgentVdkPackagePayload",
+      "transport": false,
+      "fields": [
+        { "name": "protocolVersion", "type": "u16", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 5 },
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 36 },
+        { "name": "agentId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 36 },
+        { "name": "vdkVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 10 },
+        { "name": "vdk", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "plaintext-client-only", "maxBytes": 32 }
+      ]
+    },
+    {
+      "name": "AgentVaultDiscoveryEnvelope",
+      "transport": true,
+      "fields": [
+        { "name": "protocolVersion", "type": "u16", "required": true, "owner": "joint", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "agentId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vdkVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "algorithmSuite", "type": "u16", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "recipientAgentKeyVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "recipientAgentKeyFingerprint", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "fingerprintRef": "agent-x25519" },
+        { "name": "agentWrappedVdk", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 512 },
+        { "name": "manifestRevision", "type": "u64-decimal", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "manifestSignature", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "signature", "maxBytes": 64, "signatureRef": "VaultManifest.signature" }
+      ]
+    },
+    {
+      "name": "VaultManifest",
+      "transport": true,
+      "fields": [
+        { "name": "protocolVersion", "type": "u16", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "algorithmSuite", "type": "u16", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "agentId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "agentX25519Fingerprint", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "fingerprintRef": "agent-x25519" },
+        { "name": "agentEd25519Fingerprint", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "fingerprintRef": "agent-ed25519" },
+        { "name": "vaultSigningPublicKey", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "public-key", "maxBytes": 32, "keyEncodingRef": "ed25519-raw-rfc8032" },
+        { "name": "vaultSigningKeyFingerprint", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "fingerprintRef": "vault-signing-ed25519" },
+        { "name": "manifestSigningKeyVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "vaultAgentMessagePublicKey", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "public-key", "maxBytes": 32, "keyEncodingRef": "x25519-raw-rfc7748" },
+        { "name": "vaultAgentMessageKeyFingerprint", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "fingerprintRef": "vault-message-x25519" },
+        { "name": "agentMessageKeyVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "vdkVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "agentWrappedVdkDigest", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "digestRef": "agent-wrapped-vdk" },
+        { "name": "manifestRevision", "type": "u64-decimal", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "issuedAt", "type": "instant", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "minimumAgentRuntimeProtocol", "type": "u16", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "signature", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "signature", "maxBytes": 64, "signatureRef": "VaultManifest.signature" }
+      ]
+    },
+    {
+      "name": "EncryptedReasonEnvelope",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "entryId", "type": "uuid", "required": true, "owner": "agent-runtime", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "grantRequestId", "type": "uuid", "required": true, "owner": "agent-runtime", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "agentId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "requestRevision", "type": "u64-decimal", "required": true, "owner": "agent-runtime", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "header", "type": "EnvelopeHeader", "required": true, "owner": "agent-runtime", "confidentiality": "structural", "maxBytes": 256 },
+        { "name": "reasonKeyVersion", "type": "u32", "required": true, "owner": "agent-runtime", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "agentMessageKeyVersion", "type": "u32", "required": true, "owner": "agent-runtime", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "recipientAgentMessageKeyFingerprint", "type": "base64url-bytes", "required": true, "owner": "agent-runtime", "confidentiality": "digest", "maxBytes": 32, "fingerprintRef": "vault-message-x25519" },
+        { "name": "requestedMethods", "type": "flags:GrantMethods", "required": true, "owner": "agent-runtime", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "ciphertext", "type": "base64url-bytes", "required": true, "owner": "agent-runtime", "confidentiality": "ciphertext", "maxBytes": 4096 },
+        { "name": "agentMessageWrappedReasonDek", "type": "base64url-bytes", "required": true, "owner": "agent-runtime", "confidentiality": "ciphertext", "maxBytes": 128 },
+        { "name": "agentSignature", "type": "base64url-bytes", "required": true, "owner": "agent-runtime", "confidentiality": "signature", "maxBytes": 64, "signatureRef": "EncryptedReasonEnvelope.agentSignature" }
+      ]
+    },
+    {
+      "name": "GrantEntryScope",
+      "transport": true,
+      "constraints": ["at-least-one-of-expiresAt-or-useLimit"],
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "grantId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "entryId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "approvedFieldIds", "type": "list:nfc-string", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 8192, "maxItems": 128 },
+        { "name": "approvedMethods", "type": "flags:GrantMethods", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "expiresAt", "type": "instant", "required": false, "owner": "member-client", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "useLimit", "type": "u32", "required": false, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 }
+      ]
+    },
+    {
+      "name": "GrantEntryEnvelope",
+      "transport": true,
+      "constraints": ["at-least-one-of-expiresAt-or-useLimit", "remainingUses-present-if-and-only-if-useLimit-present"],
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "grantId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "entryId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "agentId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "grantEnvelopeRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "entryRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "header", "type": "EnvelopeHeader", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 256 },
+        { "name": "grantKeyVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "approvedMethods", "type": "flags:GrantMethods", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "expiresAt", "type": "instant", "required": false, "owner": "member-client", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "useLimit", "type": "u32", "required": false, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "remainingUses", "type": "u32", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "recipientAgentKeyVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "recipientAgentKeyFingerprint", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "fingerprintRef": "agent-x25519" },
+        { "name": "ciphertext", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 262144 },
+        { "name": "agentWrappedGrantDek", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 128 }
+      ]
+    },
+    {
+      "name": "VaultKeyRotation",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "rotationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "rotationRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "cause", "type": "enum:RotationCause", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "scope", "type": "list:enum:RotationScope", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 64, "maxItems": 5 },
+        { "name": "status", "type": "enum:RotationStatus", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "targetMemberKeyGeneration", "type": "u32", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "targetVkVersion", "type": "u32", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "targetVdkVersion", "type": "u32", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "targetAgentMessageKeyVersion", "type": "u32", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "targetManifestSigningKeyVersion", "type": "u32", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "entryScopeIds", "type": "list:uuid", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 7200, "maxItems": 200 },
+        { "name": "baseVaultRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "triggeredAt", "type": "instant", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "triggeredByType", "type": "enum:ActorType", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "triggeredById", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "committedAt", "type": "instant", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "lastFailureCode", "type": "enum:RotationFailureCode", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 5 }
+      ]
+    },
+    {
+      "name": "RotationClaimRequest",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "rotationId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "expectedRotationRevision", "type": "u64-decimal", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "clientInstanceId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "clientProtocolVersion", "type": "u16", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 5 }
+      ]
+    },
+    {
+      "name": "RotationLease",
+      "transport": true,
+      "fields": [
+        { "name": "rotationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "leaseId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "opaque-token", "maxBytes": 36 },
+        { "name": "fencingToken", "type": "base64url-bytes", "required": true, "owner": "server", "confidentiality": "opaque-token", "maxBytes": 32 },
+        { "name": "rotationRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "expiresAt", "type": "instant", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "maximumBatchItems", "type": "u16", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "maximumBatchBytes", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 }
+      ]
+    },
+    {
+      "name": "RotationBatchPayload",
+      "transport": false,
+      "constraints": ["exactly-one-field-present", "present-field-matches-RotationBatchItem.itemKind"],
+      "fields": [
+        { "name": "memberVaultKey", "type": "MemberVaultKeyEnvelope", "required": false, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 1024 },
+        { "name": "memberVaultMetadata", "type": "MemberVaultMetadataEnvelope", "required": false, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 17408 },
+        { "name": "vaultPrivateKey", "type": "VaultPrivateKeyEnvelope", "required": false, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 2048 },
+        { "name": "vaultDiscoveryKey", "type": "VaultDiscoveryKeyEnvelope", "required": false, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 2048 },
+        { "name": "vaultEntryKey", "type": "VaultEntryKey", "required": false, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 2048 },
+        { "name": "agentDiscovery", "type": "AgentDiscoveryEnvelope", "required": false, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 17408 },
+        { "name": "agentVaultDiscovery", "type": "AgentVaultDiscoveryEnvelope", "required": false, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 2048 },
+        { "name": "grantEntry", "type": "GrantEntryEnvelope", "required": false, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 263168 },
+        { "name": "vaultManifest", "type": "VaultManifest", "required": false, "owner": "member-client", "confidentiality": "signature", "maxBytes": 65536, "signatureRef": "VaultManifest.signature" }
+      ]
+    },
+    {
+      "name": "EntryCoverageDigestRecord",
+      "transport": false,
+      "fields": [
+        { "name": "entryId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "targetEntryKeyVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "targetMemberKeyGeneration", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "targetVdkVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 }
+      ]
+    },
+    {
+      "name": "PendingRequestDispositionDigestRecord",
+      "transport": false,
+      "fields": [
+        { "name": "grantRequestId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "disposition", "type": "enum:PendingRequestDisposition", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "agentMessageKeyVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 }
+      ]
+    },
+    {
+      "name": "RotationBatchItem",
+      "transport": true,
+      "fields": [
+        { "name": "itemKind", "type": "enum:RotationItemKind", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "itemId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "entryId", "type": "uuid", "required": false, "owner": "member-client", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "targetVersion", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "payload", "type": "RotationBatchPayload", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 278528 },
+        { "name": "payloadDigest", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "digestRef": "rotation-item" }
+      ]
+    },
+    {
+      "name": "RotationBatchUpload",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "rotationId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "leaseId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "opaque-token", "maxBytes": 36 },
+        { "name": "fencingToken", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "opaque-token", "maxBytes": 32 },
+        { "name": "expectedRotationRevision", "type": "u64-decimal", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "batchIndex", "type": "u32", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "items", "type": "list:RotationBatchItem", "required": true, "owner": "member-client", "confidentiality": "ciphertext", "maxBytes": 4194304, "maxItems": 200 },
+        { "name": "batchDigest", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "digestRef": "rotation-batch" }
+      ]
+    },
+    {
+      "name": "RotationCommitRequest",
+      "transport": true,
+      "fields": [
+        { "name": "organizationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "vaultId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "rotationId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "leaseId", "type": "uuid", "required": true, "owner": "member-client", "confidentiality": "opaque-token", "maxBytes": 36 },
+        { "name": "fencingToken", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "opaque-token", "maxBytes": 32 },
+        { "name": "expectedRotationRevision", "type": "u64-decimal", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "baseVaultRevision", "type": "u64-decimal", "required": true, "owner": "member-client", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "finalDirtySetSequence", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "remainingMemberSetDigest", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "digestRef": "remaining-member-set" },
+        { "name": "remainingAgentSetDigest", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "digestRef": "remaining-agent-set" },
+        { "name": "entryCoverageDigest", "type": "base64url-bytes", "required": true, "owner": "member-client", "confidentiality": "digest", "maxBytes": 32, "digestRef": "entry-coverage" },
+        { "name": "pendingRequestDispositionDigest", "type": "base64url-bytes", "required": true, "owner": "server", "confidentiality": "digest", "maxBytes": 32, "digestRef": "pending-request-disposition" },
+        { "name": "signedManifest", "type": "VaultManifest", "required": true, "owner": "member-client", "confidentiality": "signature", "maxBytes": 65536, "signatureRef": "VaultManifest.signature" }
+      ]
+    },
+    {
+      "name": "RotationCommitResult",
+      "transport": true,
+      "fields": [
+        { "name": "rotationId", "type": "uuid", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 36 },
+        { "name": "status", "type": "enum:RotationStatus", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "vaultRevision", "type": "u64-decimal", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 20 },
+        { "name": "memberKeyGeneration", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "vdkVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "agentMessageKeyVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "manifestSigningKeyVersion", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 },
+        { "name": "committedAt", "type": "instant", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 27 },
+        { "name": "invalidatedPendingRequestCount", "type": "u32", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 10 }
+      ]
+    },
+    {
+      "name": "ProtocolError",
+      "transport": true,
+      "fields": [
+        { "name": "code", "type": "enum:ProtocolErrorCode", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "minimumProtocolVersion", "type": "u16", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 5 },
+        { "name": "supportedProtocolVersions", "type": "list:u16", "required": false, "owner": "server", "confidentiality": "structural", "maxBytes": 64, "maxItems": 8 },
+        { "name": "retryable", "type": "boolean", "required": true, "owner": "server", "confidentiality": "structural", "maxBytes": 5 }
+      ]
+    }
+  ]
+}

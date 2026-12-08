@@ -1,11 +1,45 @@
 [package]
 name = "palladin-crypto"
+description = "Palladin's zero-knowledge client protocols: envelopes, grants, key wrappers, signatures, pairing and submissions."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dependencies]
+base64 = { workspace = true, features = ["std"] }
+blake2.workspace = true
+chacha20poly1305 = { workspace = true, features = ["std"] }
+crypto_box = { workspace = true, features = ["std"] }
+crypto_secretbox = { workspace = true, features = ["std"] }
+ed25519-dalek = { workspace = true, features = ["std"] }
+getrandom.workspace = true
+hex = { workspace = true, features = ["std"] }
+hkdf.workspace = true
+hmac.workspace = true
+palladin-crypto-primitives = { workspace = true, features = ["std"] }
+palladin-mldsa.workspace = true
+salsa20.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_jcs.workspace = true
+sha2 = { workspace = true, features = ["std"] }
+sha1.workspace = true
+sha3.workspace = true
+subtle = { workspace = true, features = ["std"] }
+thiserror.workspace = true
+time.workspace = true
+unicode-normalization.workspace = true
+url.workspace = true
+uuid.workspace = true
+x25519-dalek.workspace = true
+zeroize = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+ml-dsa = { workspace = true, features = ["getrandom"] }
 
 [lints]
 workspace = true

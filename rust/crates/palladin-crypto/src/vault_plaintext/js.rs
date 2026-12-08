@@ -1,0 +1,370 @@
+//! JavaScript-compatible JSON semantics for the canonical Vault plaintext contract.
+//!
+//! The contract was first defined by the TypeScript client (`JSON.parse`, zod and a
+//! canonical sorted-key encoder). These helpers reproduce exactly what that contract
+//! accepts and emits: UTF-16 string lengths and ordering, JavaScript `trim`, `JSON.stringify`
+//! escaping, and numbers as IEEE-754 doubles that must be safe integers when canonicalized.
+
+use std::cmp::Ordering;
+
+use serde_json::Value;
+use unicode_normalization::{IsNormalized, is_nfc_quick};
+use zeroize::Zeroize;
+
+use super::PlaintextError;
+
+pub(crate) const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+/// Strict UTF-8 → JSON value, rejecting duplicate object keys at any depth.
+pub(crate) fn parse_json(bytes: &[u8]) -> Result<Value, PlaintextError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| PlaintextError::InvalidJson)?;
+    reject_duplicate_keys(text)?;
+    serde_json::from_str(text).map_err(|_| PlaintextError::InvalidJson)
+}
+
+/// Port of the TypeScript `rejectDuplicateKeys` scanner (same grammar, same error).
+pub(crate) fn reject_duplicate_keys(json: &str) -> Result<(), PlaintextError> {
+    let chars: Vec<char> = json.chars().collect();
+    let mut scanner = Scanner {
+        chars: &chars,
+        index: 0,
+    };
+    scanner.value()?;
+    scanner.whitespace();
+    if scanner.index != chars.len() {
+        return Err(PlaintextError::InvalidJson);
+    }
+    Ok(())
+}
+
+struct Scanner<'a> {
+    chars: &'a [char],
+    index: usize,
+}
+
+impl Scanner<'_> {
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.index).copied()
+    }
+
+    fn whitespace(&mut self) {
+        while self.peek().is_some_and(is_js_whitespace) {
+            self.index += 1;
+        }
+    }
+
+    fn string(&mut self) -> Result<String, PlaintextError> {
+        let start = self.index;
+        self.index += 1;
+        while self.index < self.chars.len() {
+            if self.chars[self.index] == '\\' {
+                self.index += 2;
+            } else {
+                let current = self.chars[self.index];
+                self.index += 1;
+                if current == '"' {
+                    let literal: String = self.chars[start..self.index].iter().collect();
+                    return serde_json::from_str::<String>(&literal)
+                        .map_err(|_| PlaintextError::InvalidJson);
+                }
+            }
+        }
+        Err(PlaintextError::InvalidJson)
+    }
+
+    fn value(&mut self) -> Result<(), PlaintextError> {
+        self.whitespace();
+        match self.peek() {
+            Some('{') => {
+                self.index += 1;
+                self.whitespace();
+                let mut keys = std::collections::HashSet::new();
+                if self.peek() == Some('}') {
+                    self.index += 1;
+                    return Ok(());
+                }
+                loop {
+                    self.whitespace();
+                    if self.peek() != Some('"') {
+                        return Err(PlaintextError::InvalidJson);
+                    }
+                    let key = self.string()?;
+                    if !keys.insert(key.clone()) {
+                        return Err(PlaintextError::DuplicateProperty(key));
+                    }
+                    self.whitespace();
+                    if self.next() != Some(':') {
+                        return Err(PlaintextError::InvalidJson);
+                    }
+                    self.value()?;
+                    self.whitespace();
+                    if self.peek() == Some('}') {
+                        self.index += 1;
+                        return Ok(());
+                    }
+                    if self.next() != Some(',') {
+                        return Err(PlaintextError::InvalidJson);
+                    }
+                }
+            }
+            Some('[') => {
+                self.index += 1;
+                self.whitespace();
+                if self.peek() == Some(']') {
+                    self.index += 1;
+                    return Ok(());
+                }
+                loop {
+                    self.value()?;
+                    self.whitespace();
+                    if self.peek() == Some(']') {
+                        self.index += 1;
+                        return Ok(());
+                    }
+                    if self.next() != Some(',') {
+                        return Err(PlaintextError::InvalidJson);
+                    }
+                }
+            }
+            Some('"') => self.string().map(|mut value| value.zeroize()),
+            _ => self.literal(),
+        }
+    }
+
+    fn next(&mut self) -> Option<char> {
+        let current = self.peek();
+        self.index += 1;
+        current
+    }
+
+    /// `true|false|null|-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?`
+    fn literal(&mut self) -> Result<(), PlaintextError> {
+        for word in ["true", "false", "null"] {
+            if self.starts_with(word) {
+                self.index += word.len();
+                return Ok(());
+            }
+        }
+        let start = self.index;
+        if self.peek() == Some('-') {
+            self.index += 1;
+        }
+        match self.peek() {
+            Some('0') => self.index += 1,
+            Some('1'..='9') => self.digits(),
+            _ => {
+                self.index = start;
+                return Err(PlaintextError::InvalidJson);
+            }
+        }
+        if self.peek() == Some('.')
+            && self
+                .chars
+                .get(self.index + 1)
+                .is_some_and(char::is_ascii_digit)
+        {
+            self.index += 1;
+            self.digits();
+        }
+        if matches!(self.peek(), Some('e' | 'E')) {
+            let mark = self.index;
+            self.index += 1;
+            if matches!(self.peek(), Some('+' | '-')) {
+                self.index += 1;
+            }
+            if self.peek().is_some_and(|c| c.is_ascii_digit()) {
+                self.digits();
+            } else {
+                self.index = mark;
+            }
+        }
+        Ok(())
+    }
+
+    fn digits(&mut self) {
+        while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+            self.index += 1;
+        }
+    }
+
+    fn starts_with(&self, word: &str) -> bool {
+        word.chars()
+            .enumerate()
+            .all(|(offset, expected)| self.chars.get(self.index + offset) == Some(&expected))
+    }
+}
+
+/// JavaScript `\s`: WhiteSpace and LineTerminator code points.
+pub(crate) fn is_js_whitespace(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0009}'..='\u{000D}'
+            | '\u{0020}'
+            | '\u{00A0}'
+            | '\u{1680}'
+            | '\u{2000}'..='\u{200A}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202F}'
+            | '\u{205F}'
+            | '\u{3000}'
+            | '\u{FEFF}'
+    )
+}
+
+/// `String.prototype.trim`.
+pub(crate) fn js_trim(value: &str) -> &str {
+    value.trim_matches(is_js_whitespace)
+}
+
+/// `String.prototype.length` (UTF-16 code units).
+pub(crate) fn js_length(value: &str) -> usize {
+    value.encode_utf16().count()
+}
+
+/// `value === value.normalize('NFC')`.
+pub(crate) fn is_nfc(value: &str) -> bool {
+    match is_nfc_quick(value.chars()) {
+        IsNormalized::Yes => true,
+        IsNormalized::No => false,
+        IsNormalized::Maybe => unicode_normalization::is_nfc(value),
+    }
+}
+
+/// JavaScript `<` on strings: UTF-16 code unit order.
+pub(crate) fn js_compare(left: &str, right: &str) -> Ordering {
+    left.encode_utf16().cmp(right.encode_utf16())
+}
+
+pub(crate) fn js_sort(values: &mut [String]) {
+    values.sort_by(|left, right| js_compare(left, right));
+}
+
+/// A JSON number that is a JavaScript safe integer.
+pub(crate) fn safe_integer(value: &Value) -> Option<i64> {
+    let number = value.as_f64()?;
+    if number.is_finite() && number.fract() == 0.0 && number.abs() <= MAX_SAFE_INTEGER {
+        // In range and integral, so the conversion is exact.
+        #[allow(clippy::cast_possible_truncation)]
+        Some(number as i64)
+    } else {
+        None
+    }
+}
+
+/// The TypeScript `encodeCanonicalVaultJson`: sorted keys (UTF-16 order), no whitespace,
+/// `JSON.stringify` string escaping, safe integers only.
+pub(crate) fn canonical(value: &Value) -> Result<String, PlaintextError> {
+    let mut output = String::new();
+    write_canonical(value, &mut output)?;
+    Ok(output)
+}
+
+fn write_canonical(value: &Value, output: &mut String) -> Result<(), PlaintextError> {
+    match value {
+        Value::Null => output.push_str("null"),
+        Value::Bool(true) => output.push_str("true"),
+        Value::Bool(false) => output.push_str("false"),
+        Value::Number(_) => {
+            let integer = safe_integer(value).ok_or(PlaintextError::NonCanonicalNumber)?;
+            output.push_str(&integer.to_string());
+        }
+        Value::String(text) => write_string(text, output),
+        Value::Array(items) => {
+            output.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                write_canonical(item, output)?;
+            }
+            output.push(']');
+        }
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort_by(|left, right| js_compare(left, right));
+            output.push('{');
+            for (index, key) in keys.into_iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                write_string(key, output);
+                output.push(':');
+                write_canonical(&map[key], output)?;
+            }
+            output.push('}');
+        }
+    }
+    Ok(())
+}
+
+/// `JSON.stringify` for a well-formed string.
+pub(crate) fn write_string(text: &str, output: &mut String) {
+    output.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => output.push_str("\\\""),
+            '\\' => output.push_str("\\\\"),
+            '\u{08}' => output.push_str("\\b"),
+            '\u{0C}' => output.push_str("\\f"),
+            '\n' => output.push_str("\\n"),
+            '\r' => output.push_str("\\r"),
+            '\t' => output.push_str("\\t"),
+            c if (c as u32) < 0x20 => output.push_str(&format!("\\u{:04x}", c as u32)),
+            c => output.push(c),
+        }
+    }
+    output.push('"');
+}
+
+pub(crate) fn zeroize_json(value: &mut Value) {
+    match value {
+        Value::String(text) => text.zeroize(),
+        Value::Array(items) => items.iter_mut().for_each(zeroize_json),
+        Value::Object(map) => {
+            for (mut key, mut item) in std::mem::take(map) {
+                key.zeroize();
+                zeroize_json(&mut item);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_matches_json_stringify_conventions() {
+        let value: Value =
+            serde_json::from_str(r#"{"b":[1,-0,"\u0001\u2028"],"a":null,"\uE000":1,"😀":2}"#)
+                .unwrap();
+        // UTF-16 order puts the surrogate pair (0xD83D) before U+E000.
+        assert_eq!(
+            canonical(&value).unwrap(),
+            "{\"a\":null,\"b\":[1,0,\"\\u0001\u{2028}\"],\"😀\":2,\"\u{E000}\":1}"
+        );
+        assert!(canonical(&serde_json::json!(1.5)).is_err());
+        assert!(canonical(&serde_json::json!(9_007_199_254_740_992_u64)).is_err());
+    }
+
+    #[test]
+    fn duplicate_keys_are_rejected_at_any_depth() {
+        assert!(matches!(
+            reject_duplicate_keys(r#"{"a":{"x":1,"x":2}}"#),
+            Err(PlaintextError::DuplicateProperty(key)) if key == "x"
+        ));
+        assert!(reject_duplicate_keys(r#"{"a":"\"","b":[1,{"a":2}]}"#).is_ok());
+        assert!(reject_duplicate_keys(r#"{"\u0061":1,"a":2}"#).is_err());
+    }
+
+    #[test]
+    fn javascript_string_semantics() {
+        assert_eq!(js_trim("\u{FEFF} a \u{3000}"), "a");
+        assert_eq!(js_trim("\u{85}a"), "\u{85}a");
+        assert_eq!(js_length("😀"), 2);
+        assert!(!is_nfc("e\u{301}"));
+        assert!(is_nfc("é"));
+    }
+}

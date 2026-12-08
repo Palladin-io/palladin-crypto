@@ -1,0 +1,4 @@
+repository=https://github.com/Palladin-io/palladin-agent
+branch=feat/cvt-690-xwing-agent
+commit=7d115f41404618ca09ee52613d4c2d93ddd8ef3d
+path=runtime/contracts/v2

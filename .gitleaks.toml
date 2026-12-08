@@ -194,6 +194,7 @@ description = "Synthetic cross-implementation vectors for the Rust core, pinned 
 paths = [
   '''^vectors/protocol/.*\.json$''',
   '''^vectors/agent/v2/.*\.json$''',
+  '''^vectors/root-vault-v2/.*\.json$''',
   '''^vectors/primitives/javascript-reference\.json$''',
   '''^vectors/acvp/.*\.json$''',
   '''^vectors/mldsa65-aws-lc\.json$''',
