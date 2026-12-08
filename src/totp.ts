@@ -1,4 +1,4 @@
-import { createHMAC, createSHA1, createSHA256, createSHA512 } from 'hash-wasm'
+import { call } from './core/wasm'
 import type { TotpParams } from './payload-types'
 
 /**
@@ -8,9 +8,8 @@ import type { TotpParams } from './payload-types'
  * the zero-knowledge key hierarchy — the secret is stored inside the entry's
  * encrypted blob and only ever decoded client-side. Because it is deterministic
  * and unrelated to the swappable asymmetric scheme, it stays a standalone
- * utility rather than routing through the crypto provider. We use `hash-wasm`
- * for HMAC because it exposes SHA-1 (the TOTP default), which libsodium.js does
- * not, and it is already a dependency.
+ * utility rather than routing through the crypto provider. HMAC runs in the
+ * Rust core.
  *
  * Nothing here is logged or sent to analytics — the secret and the generated
  * code are treated as secret material.
@@ -29,23 +28,7 @@ const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
  * work. Throws on any character outside the alphabet.
  */
 export function base32Decode(input: string): Uint8Array {
-  const clean = input.replace(/[\s=]/g, '').toUpperCase()
-  if (clean.length === 0) throw new Error('Empty base32 secret')
-
-  const bytes: number[] = []
-  let bits = 0
-  let value = 0
-  for (const char of clean) {
-    const index = BASE32_ALPHABET.indexOf(char)
-    if (index === -1) throw new Error(`Invalid base32 character: ${char}`)
-    value = (value << 5) | index
-    bits += 5
-    if (bits >= 8) {
-      bits -= 8
-      bytes.push((value >>> bits) & 0xff)
-    }
-  }
-  return new Uint8Array(bytes)
+  return call((core) => core.base32Decode(input))
 }
 
 function normalizeAlgorithm(raw: string | null): TotpParams['algorithm'] {
@@ -130,24 +113,6 @@ export function totpParamsFromSecret(
   }
 }
 
-function counterToBytes(counter: number): Uint8Array {
-  const buffer = new Uint8Array(8)
-  // 64-bit big-endian counter. JS bit ops are 32-bit, so fill from the low end
-  // dividing by 256 each step — safe for the whole TOTP counter range.
-  let value = counter
-  for (let i = 7; i >= 0; i--) {
-    buffer[i] = value & 0xff
-    value = Math.floor(value / 256)
-  }
-  return buffer
-}
-
-function hashFor(algorithm: TotpParams['algorithm']) {
-  if (algorithm === 'SHA256') return createSHA256()
-  if (algorithm === 'SHA512') return createSHA512()
-  return createSHA1()
-}
-
 export interface TotpCode {
   /** Current code, zero-padded to `digits`. */
   code: string
@@ -165,34 +130,10 @@ export async function generateTotp(
   params: TotpParams,
   now: number = Date.now(),
 ): Promise<TotpCode> {
-  const period = params.period > 0 ? params.period : DEFAULT_PERIOD
-  const digits = params.digits >= 6 && params.digits <= 10 ? params.digits : DEFAULT_DIGITS
-  const seconds = Math.floor(now / 1000)
-  const counter = Math.floor(seconds / period)
-
-  const key = base32Decode(params.secret)
-  let digest: Uint8Array | undefined
-  try {
-    const hmac = await createHMAC(hashFor(params.algorithm), key)
-    hmac.init()
-    hmac.update(counterToBytes(counter))
-    digest = hmac.digest('binary')
-
-    // Dynamic truncation (RFC 4226 §5.3).
-    const offset = digest[digest.length - 1] & 0x0f
-    const binary =
-      ((digest[offset] & 0x7f) << 24) |
-      ((digest[offset + 1] & 0xff) << 16) |
-      ((digest[offset + 2] & 0xff) << 8) |
-      (digest[offset + 3] & 0xff)
-
-    const code = (binary % 10 ** digits).toString().padStart(digits, '0')
-    const expiresIn = period - (seconds % period)
-    return { code, expiresIn, period }
-  } finally {
-    key.fill(0)
-    digest?.fill(0)
-  }
+  const json = call((core) => core.generateTotp(
+    String(params.secret), String(params.algorithm), Number(params.digits), Number(params.period), Number(now),
+  ))
+  return JSON.parse(json) as TotpCode
 }
 
 export function formatOtpauthUri(value: Omit<TotpParams, 'issuer' | 'account'> & {

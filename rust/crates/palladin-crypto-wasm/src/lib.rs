@@ -6,6 +6,7 @@
 //! carries key material or plaintext.
 
 mod encoding;
+mod generators;
 mod identity;
 mod primitives;
 mod protocol;

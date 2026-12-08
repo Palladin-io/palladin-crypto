@@ -14,19 +14,20 @@ pub struct TotpCode {
     pub period: i64,
 }
 
-/// Case-insensitive Base32; JavaScript whitespace and `=` padding are ignored.
+/// Case-insensitive Base32 (RFC 4648); JavaScript whitespace and `=` padding are ignored.
 pub fn base32_decode(input: &str) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
     let mut bytes = Zeroizing::new(Vec::with_capacity(input.len() * 5 / 8));
     let mut bits = 0_u32;
     let mut value = 0_u32;
     let mut seen = false;
-    for c in input.chars() {
-        if c == '=' || crate::vault_plaintext::js::is_js_whitespace(c) {
-            continue;
-        }
+    // JavaScript strips `\s` and `=` first, then applies the full Unicode `toUpperCase`.
+    for c in input
+        .chars()
+        .filter(|c| *c != '=' && !crate::vault_plaintext::js::is_js_whitespace(*c))
+        .flat_map(char::to_uppercase)
+    {
         seen = true;
-        let upper = c.to_ascii_uppercase();
-        let index = u8::try_from(upper)
+        let index = u8::try_from(c)
             .ok()
             .and_then(|byte| ALPHABET.iter().position(|&candidate| candidate == byte))
             .ok_or(CryptoError::InvalidEncoding)?;
@@ -127,5 +128,81 @@ mod tests {
         assert_eq!(base32_decode("my======").unwrap().as_slice(), b"f");
         assert!(base32_decode(" = ").is_err());
         assert!(base32_decode("A1").is_err());
+    }
+}
+
+/// `generateTotp` with JavaScript number semantics for every parameter (the TypeScript API
+/// accepts any numbers): `digits` outside 6..=10 and non-positive `period` fall back to the
+/// RFC defaults, and `NaN` compares false exactly as in JavaScript.
+pub fn generate_js(
+    secret: &str,
+    algorithm: &str,
+    digits: f64,
+    period: f64,
+    now_ms: f64,
+) -> Result<JsTotpCode, CryptoError> {
+    let period = if period > 0.0 { period } else { 30.0 };
+    let digits = if (6.0..=10.0).contains(&digits) {
+        digits
+    } else {
+        6.0
+    };
+    let seconds = (now_ms / 1000.0).floor();
+    let mut counter = (seconds / period).floor();
+    let key = base32_decode(secret)?;
+    let mut counter_bytes = Zeroizing::new([0_u8; 8]);
+    for byte in counter_bytes.iter_mut().rev() {
+        // `value & 0xff` applies ToInt32 first; its low byte is the low byte of the integer.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let low = if counter.is_finite() {
+            (counter.rem_euclid(256.0)) as u8
+        } else {
+            0
+        };
+        *byte = low;
+        counter = (counter / 256.0).floor();
+    }
+    let digest = Zeroizing::new(match algorithm {
+        "SHA256" => mac::<Hmac<sha2::Sha256>>(&key, counter_bytes.as_slice()),
+        "SHA512" => mac::<Hmac<sha2::Sha512>>(&key, counter_bytes.as_slice()),
+        _ => mac::<Hmac<sha1::Sha1>>(&key, counter_bytes.as_slice()),
+    });
+    let offset = usize::from(digest[digest.len() - 1] & 0x0f);
+    let binary = (u32::from(digest[offset] & 0x7f) << 24)
+        | (u32::from(digest[offset + 1]) << 16)
+        | (u32::from(digest[offset + 2]) << 8)
+        | u32::from(digest[offset + 3]);
+    let remainder = f64::from(binary) % 10_f64.powf(digits);
+    let text = crate::js_value::js_number_to_string(remainder);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let width = digits.floor() as usize;
+    let padding = width.saturating_sub(text.encode_utf16().count());
+    let code = Zeroizing::new(format!("{}{text}", "0".repeat(padding)));
+    Ok(JsTotpCode {
+        code,
+        // JavaScript `%` keeps the sign of the dividend, exactly like Rust's `%` on f64.
+        expires_in: period - seconds % period,
+        period,
+    })
+}
+
+#[derive(Debug)]
+pub struct JsTotpCode {
+    pub code: Zeroizing<String>,
+    pub expires_in: f64,
+    pub period: f64,
+}
+
+#[cfg(test)]
+mod wiping {
+    /// Replaces the TypeScript `totp-cleanup` test: the decoded seed, the counter and the
+    /// digest are all `Zeroizing`, so they are wiped on every return path.
+    #[test]
+    fn secret_buffers_are_zeroizing() {
+        fn wiped_on_drop<T: zeroize::ZeroizeOnDrop>(_: &T) {}
+        let key = super::base32_decode("JBSWY3DP").unwrap();
+        wiped_on_drop(&key);
+        let code = super::generate_js("JBSWY3DP", "SHA1", 6.0, 30.0, 59_000.0).unwrap();
+        wiped_on_drop(&code.code);
     }
 }

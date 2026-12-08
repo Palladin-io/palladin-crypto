@@ -4,6 +4,7 @@ pub mod account_kdf;
 pub mod canonical_aad;
 pub mod encoding;
 mod envelope;
+pub mod generators;
 mod grant;
 mod hybrid_signing;
 mod identity;
