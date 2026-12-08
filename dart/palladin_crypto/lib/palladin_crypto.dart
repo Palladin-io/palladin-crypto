@@ -12,6 +12,7 @@ import 'src/rust/frb_generated.dart';
 export 'src/rust/api/error.dart';
 export 'src/rust/api/identity.dart';
 export 'src/rust/api/primitives.dart';
+export 'src/rust/api/protocol.dart';
 
 /// Loads the native core. Idempotent; concurrent callers share one load.
 abstract final class PalladinCrypto {

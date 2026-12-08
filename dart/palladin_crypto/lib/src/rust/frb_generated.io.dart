@@ -6,6 +6,7 @@
 import 'api/error.dart';
 import 'api/identity.dart';
 import 'api/primitives.dart';
+import 'api/protocol.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
@@ -28,6 +29,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EncapsulationBytes dco_decode_encapsulation_bytes(dynamic raw);
+
+  @protected
+  double dco_decode_f_64(dynamic raw);
 
   @protected
   IdentityKeyMaterial dco_decode_identity_key_material(dynamic raw);
@@ -66,6 +70,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EncapsulationBytes sse_decode_encapsulation_bytes(
     SseDeserializer deserializer,
   );
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
   IdentityKeyMaterial sse_decode_identity_key_material(
@@ -112,6 +119,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     EncapsulationBytes self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_identity_key_material(
