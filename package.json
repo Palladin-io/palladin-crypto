@@ -1,6 +1,6 @@
 {
   "name": "@palladin/crypto",
-  "version": "0.18.0-rc.4",
+  "version": "0.18.0-rc.5",
   "description": "Candidate shared zero-knowledge crypto package for Palladin clients; consumer cutover is pending.",
   "license": "Apache-2.0",
   "author": "Patryk Roguszewski <patryk.roguszewski@palladin.io>",
