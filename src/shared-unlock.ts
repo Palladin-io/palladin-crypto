@@ -1,10 +1,11 @@
-import { call } from './core/wasm'
+import { toCoreJson } from './core/json'
+import { call, coreReady } from './core/wasm'
 import { getCryptoProvider } from './provider/active-provider'
 import { fromBase64Url, toBase64Url } from './encoding'
 import {
-  generateXWingSeed, XWING_CIPHERTEXT_BYTES, XWING_PUBLIC_KEY_BYTES, xwingDecapsulate, xwingEncapsulate, xwingPublicKey,
+  generateXWingSeed, XWING_CIPHERTEXT_BYTES, XWING_PUBLIC_KEY_BYTES, xwingEncapsulate, xwingPublicKey,
 } from './key-wrapper/suites/xwing-kem'
-import { deriveHkdfSha256, sha256Digest } from './portable-sha256'
+import { sha256Digest } from './portable-sha256'
 import { wipe } from './sodium'
 
 export const SHARED_UNLOCK_PROTOCOL = 'palladin.shared-unlock.v2' as const
@@ -71,7 +72,6 @@ const fields = [
   'absoluteDeadlineMs', 'offlineDeadlineMs',
 ] as const
 const envelopeFields = ['protocol', 'suite', 'context', 'recipientPublicKey', 'kemCiphertext', 'nonce', 'ciphertext']
-const encoder = new TextEncoder()
 function invalid(code: SharedUnlockErrorCode): never { throw new SharedUnlockError(code) }
 function object(value: unknown): asserts value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('shape')
@@ -95,70 +95,25 @@ export interface SharedUnlockTransportPolicy {
   readonly allowHttpOrigins?: readonly string[]
 }
 
+const sharedUnlockError = (kind: string, detail: string): Error | undefined =>
+  kind === 'SharedUnlockError' ? new SharedUnlockError(detail as SharedUnlockErrorCode) : undefined
+const origins = (policy: SharedUnlockTransportPolicy) => JSON.stringify(policy.allowHttpOrigins ?? [])
+
 function context(value: unknown, policy: SharedUnlockTransportPolicy = {}): SharedUnlockContext {
-  exact(value, fields)
-  if (value.protocol !== SHARED_UNLOCK_PROTOCOL) invalid('protocol')
-  if (!['web-to-extension', 'extension-to-web'].includes(value.direction as string)) invalid('shape')
-  for (const name of ['operationId', 'accountId', 'organizationId', 'linkId']) {
-    if (typeof value[name] !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value[name] as string)) invalid('shape')
-  }
-  for (const name of ['apiOrigin', 'webOrigin']) {
-    if (typeof value[name] !== 'string' || (value[name] as string).length > 256) invalid('shape')
-    let url: URL
-    try { url = new URL(value[name] as string) } catch { return invalid('shape') }
-    if (url.origin !== value[name] || (url.protocol !== 'https:' &&
-        !(url.protocol === 'http:' && (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-          || policy.allowHttpOrigins?.includes(url.origin))))) invalid('shape')
-  }
-  for (const name of ['extensionId', 'documentBinding']) {
-    if (typeof value[name] !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(value[name] as string)) invalid('shape')
-  }
-  for (const name of ['webGeneration', 'extensionGeneration', 'keyContextDigest']) bytes(value[name], 32)
-  for (const name of ['linkEpoch', 'preferenceRevision', 'authorizationVersion', 'issuedAtMs',
-    'expiresAtMs', 'unlockedAtMs', 'idleDeadlineMs', 'absoluteDeadlineMs', 'offlineDeadlineMs']) {
-    if (!Number.isSafeInteger(value[name]) || (value[name] as number) <= 0) invalid('shape')
-  }
-  const c = value as unknown as SharedUnlockContext
-  if (c.expiresAtMs <= c.issuedAtMs || c.expiresAtMs - c.issuedAtMs > 30_000 ||
-    c.unlockedAtMs > c.issuedAtMs || c.expiresAtMs > Math.min(c.idleDeadlineMs, c.absoluteDeadlineMs, c.offlineDeadlineMs)) invalid('time')
-  return Object.freeze({ ...c })
+  call((core) => core.sharedUnlockContext(toCoreJson(value), origins(policy)), sharedUnlockError)
+  return Object.freeze({ ...(value as SharedUnlockContext) })
 }
-function encode(values: readonly (string | number)[]): Uint8Array {
-  const parts = values.map(value => encoder.encode(String(value)))
-  const output = new Uint8Array(parts.reduce((n, part) => n + part.length + 4, 0))
-  const view = new DataView(output.buffer)
-  let offset = 0
-  for (const part of parts) {
-    view.setUint32(offset, part.length, false)
-    output.set(part, offset + 4)
-    offset += 4 + part.length
-  }
-  return output
-}
-function transcriptOf(c: SharedUnlockContext, recipientPublicKey: string, kemCiphertext: string): Uint8Array {
-  bytes(recipientPublicKey, XWING_PUBLIC_KEY_BYTES, 'public-key')
-  bytes(kemCiphertext, XWING_CIPHERTEXT_BYTES, 'kem-ciphertext')
-  return encode([SHARED_UNLOCK_PROTOCOL, SHARED_UNLOCK_SUITE, ...fields.map(field => c[field]), recipientPublicKey, kemCiphertext])
+function transcriptOf(c: SharedUnlockContext, policy: SharedUnlockTransportPolicy, recipientPublicKey: string, kemCiphertext: string, authorized?: { hash: unknown }): Uint8Array {
+  return call((core) => core.sharedUnlockTranscript(toCoreJson(c), origins(policy), toCoreJson(recipientPublicKey),
+    toCoreJson(kemCiphertext), authorized && toCoreJson(authorized.hash ?? null)), sharedUnlockError)
 }
 export function encodeSharedUnlockTranscript(expected: SharedUnlockContext, recipientPublicKey: string, kemCiphertext: string, policy: SharedUnlockTransportPolicy = {}): Uint8Array {
-  return transcriptOf(context(expected, policy), recipientPublicKey, kemCiphertext)
+  return transcriptOf(context(expected, policy), policy, recipientPublicKey, kemCiphertext)
 }
 /** Hash the complete MK transcript; Identity's operation must return exactly this value. */
 export async function hashSharedUnlockTranscript(expected: SharedUnlockContext, recipientPublicKey: string, kemCiphertext: string, policy: SharedUnlockTransportPolicy = {}): Promise<string> {
-  return toBase64Url(sha256Digest(transcriptOf(context(expected, policy), recipientPublicKey, kemCiphertext)))
+  return toBase64Url(sha256Digest(transcriptOf(context(expected, policy), policy, recipientPublicKey, kemCiphertext)))
 }
-function authorizedTranscript(c: SharedUnlockContext, recipientPublicKey: string, kemCiphertext: string, authorizedTranscriptHash: string) {
-  const transcript = transcriptOf(c, recipientPublicKey, kemCiphertext)
-  if (typeof authorizedTranscriptHash !== 'string' || toBase64Url(sha256Digest(transcript)) !== authorizedTranscriptHash) invalid('binding')
-  return transcript
-}
-
-async function derive(shared: Uint8Array, transcript: Uint8Array, direction: SharedUnlockDirection): Promise<Uint8Array> {
-  try {
-    return deriveHkdfSha256(shared, sha256Digest(transcript), encoder.encode(`${SHARED_UNLOCK_PROTOCOL}/mk/${direction}`))
-  } finally { wipe(shared) }
-}
-
 interface OfferOptions {
   assertCurrent: (expected: Readonly<SharedUnlockContext>) => void
   now?: () => number
@@ -243,7 +198,6 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
         publicKey,
         dispose: state.dispose,
         async open(envelope) {
-          let key: Uint8Array | undefined
           let plain: Uint8Array | undefined
           try {
             take()
@@ -257,21 +211,19 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
             // Decode/copy attacker-controlled inputs before awaiting derivation.
             const kemCiphertext = bytes(envelope.kemCiphertext, XWING_CIPHERTEXT_BYTES, 'kem-ciphertext')
             if (fields.some(field => received[field] !== expected[field]) || envelope.recipientPublicKey !== publicKey) invalid('binding')
-            const transcript = authorizedTranscript(expected, publicKey, envelope.kemCiphertext as string, authorizedTranscriptHash)
+            const transcript = transcriptOf(expected, state.policy, publicKey, envelope.kemCiphertext as string, { hash: authorizedTranscriptHash })
             const nonce = bytes(envelope.nonce, 24)
             const ciphertext = bytes(envelope.ciphertext, 48)
             if (state.isDisposed()) invalid('cancelled')
-            key = await derive(xwingDecapsulate(kemCiphertext, seed), transcript, expected.direction)
+            await coreReady()
             check()
-            try { plain = call((core) => core.xchachaOpen(ciphertext, transcript, nonce, key!)) }
-            catch { invalid('authentication') }
-            if (plain.length !== 32) invalid('authentication')
+            plain = call((core) => core.sharedUnlockOpen(seed, kemCiphertext, transcript, expected.direction, nonce, ciphertext), sharedUnlockError)
             check()
             const result = plain
             plain = undefined
             return result
           } catch (error) { return rethrow(error) }
-          finally { if (plain) wipe(plain); if (key) wipe(key); state.dispose() }
+          finally { if (plain) wipe(plain); state.dispose() }
         },
       }))
     },
@@ -312,27 +264,26 @@ export async function createSharedUnlockSourceOffer(options: OfferOptions & { re
     dispose: state.dispose,
     bind(expectedInput, authorizedTranscriptHash) {
       return state.bind(expectedInput, (expected, check, take) => {
-        const transcript = authorizedTranscript(expected, recipientPublicKey, kemCiphertext, authorizedTranscriptHash)
+        const transcript = transcriptOf(expected, state.policy, recipientPublicKey, kemCiphertext, { hash: authorizedTranscriptHash })
         return {
           kemCiphertext,
           dispose: state.dispose,
           async seal(masterKey) {
             // Copy before any await so caller mutation cannot change the encrypted MK.
             let plain: Uint8Array | undefined
-            let key: Uint8Array | undefined
             try {
               take()
               if (!(masterKey instanceof Uint8Array) || masterKey.length !== 32) invalid('shape')
               plain = new Uint8Array(masterKey)
-              key = await derive(new Uint8Array(sharedSecret), transcript, expected.direction)
+              await coreReady()
               check()
               const nonce = getCryptoProvider().randomBytes(24)
-              const ciphertext = call((core) => core.xchachaSeal(plain!, transcript, nonce, key!))
+              const ciphertext = call((core) => core.sharedUnlockSeal(sharedSecret, transcript, expected.direction, plain!, nonce), sharedUnlockError)
               return { protocol: SHARED_UNLOCK_PROTOCOL, suite: SHARED_UNLOCK_SUITE,
                 context: { ...expected }, recipientPublicKey, kemCiphertext,
                 nonce: toBase64Url(nonce), ciphertext: toBase64Url(ciphertext) }
             } catch (error) { return rethrow(error) }
-            finally { if (plain) wipe(plain); if (key) wipe(key); state.dispose() }
+            finally { if (plain) wipe(plain); state.dispose() }
           },
         }
       })

@@ -485,3 +485,75 @@ pub fn open_encrypted_reason(
     .map(|reason| reason.to_string())
     .map_err(core_error)
 }
+
+use palladin_crypto::shared_unlock;
+
+fn shared_unlock_error(code: shared_unlock::Code) -> JsError {
+    crate::error("SharedUnlockError", code)
+}
+
+#[wasm_bindgen(js_name = sharedUnlockContext)]
+pub fn shared_unlock_context(
+    context_json: &str,
+    allow_http_origins_json: &str,
+) -> Result<(), JsError> {
+    let origins: Vec<String> = serde_json::from_str(allow_http_origins_json).unwrap_or_default();
+    shared_unlock::validate_context(&json(context_json), &origins).map_err(shared_unlock_error)
+}
+
+/// Validates the context, then encodes the transcript; with `authorized_hash_json` it must match.
+#[wasm_bindgen(js_name = sharedUnlockTranscript)]
+pub fn shared_unlock_transcript(
+    context_json: &str,
+    allow_http_origins_json: &str,
+    recipient_public_key_json: &str,
+    kem_ciphertext_json: &str,
+    authorized_hash_json: Option<String>,
+) -> Result<Vec<u8>, JsError> {
+    shared_unlock_context(context_json, allow_http_origins_json)?;
+    let (context, public_key, kem) = (
+        json(context_json),
+        json(recipient_public_key_json),
+        json(kem_ciphertext_json),
+    );
+    match authorized_hash_json {
+        Some(hash) => {
+            shared_unlock::authorized_transcript(&context, &public_key, &kem, &json(&hash))
+        }
+        None => shared_unlock::transcript(&context, &public_key, &kem),
+    }
+    .map_err(shared_unlock_error)
+}
+
+#[wasm_bindgen(js_name = sharedUnlockSeal)]
+pub fn shared_unlock_seal(
+    shared_secret: &[u8],
+    transcript: &[u8],
+    direction: &str,
+    master_key: &[u8],
+    nonce: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    shared_unlock::seal(shared_secret, transcript, direction, master_key, nonce)
+        .map_err(shared_unlock_error)
+}
+
+#[wasm_bindgen(js_name = sharedUnlockOpen)]
+pub fn shared_unlock_open(
+    seed: &[u8],
+    kem_ciphertext: &[u8],
+    transcript: &[u8],
+    direction: &str,
+    nonce: &[u8],
+    ciphertext: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    shared_unlock::open(
+        seed,
+        kem_ciphertext,
+        transcript,
+        direction,
+        nonce,
+        ciphertext,
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(shared_unlock_error)
+}

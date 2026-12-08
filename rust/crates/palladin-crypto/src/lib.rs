@@ -21,6 +21,7 @@ mod reason;
 pub mod reason_open;
 mod runtime_totp;
 mod script_execution;
+pub mod shared_unlock;
 pub mod signature_suite;
 pub mod signature_suite_api;
 mod submission;
