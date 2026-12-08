@@ -10,8 +10,11 @@ import { assertEnvelopeScope, openVaultEnvelope, toEnvelopeDescriptor, type Vaul
 import { deriveRecipientPublicKey, openKey, type KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
 import { KEY_WRAPPER_PURPOSE, RECIPIENT_KEY_KIND } from './key-wrapper/registry'
 import { fingerprint32ByteKey, SIGNING_KEY_KIND } from './signing-key-fingerprint'
+import { signingKeyFingerprint, verifyWithSuite, type SigningKeyPublication } from './signature-suite/signature-suite'
+import { SIGNATURE_SUITE } from './signature-suite/registry'
 
 const MAX_SEALED_KEY_PACKAGE_BYTES = 1168
+const REASON_CONTEXT = 'PLDNV2SIG:ENCRYPTED-REASON:'
 
 export type VaultPrivateKeyEnvelopeContract = VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>
 
@@ -26,6 +29,9 @@ export interface EncryptedReasonContract extends VaultEnvelopeContract<{
     encodedSealedKeyPackage: string
   }
   agentSignature: string
+  /** Hybrid format (agent-structure-signatures v1): the Agent signing key that signed the reason. */
+  signatureSuiteId?: string
+  agentSigningKeyVersion?: number
 }
 
 export interface ExpectedReasonCoordinates {
@@ -38,10 +44,25 @@ export interface ExpectedReasonCoordinates {
   vaultAgentMessageKeySuiteId: string
 }
 
+/**
+ * The authoring Agent's signing keys from the authenticated grant response, never from the reason.
+ * `publicKey`/`keyVersion`/`keyFingerprint` are its Ed25519 key (keyVersion 1); `current` is its
+ * current key publication. A hybrid reason verifies only with `current`. A frozen Ed25519 reason is
+ * rejected once `current` is not Ed25519 (no downgrade), unless `acceptFrozenAfterRotation` is set
+ * for read-only display of a reason accepted before the rotation; approval never sets it.
+ */
 export interface AgentSigningIdentity {
   publicKey: string
   keyVersion: number
   keyFingerprint: string
+  current?: SigningKeyPublication
+  acceptFrozenAfterRotation?: boolean
+}
+
+/** The signing key a hybrid reason names inside its signed bytes. */
+export interface ReasonSigningKey {
+  signatureSuiteId: string
+  agentSigningKeyVersion: number
 }
 
 export async function verifyEncryptedReasonSignature(
@@ -51,9 +72,19 @@ export async function verifyEncryptedReasonSignature(
   encodedSealedKeyPackage: string,
   signatureValue: string,
   agentSigning: AgentSigningIdentity,
+  signingKey?: ReasonSigningKey,
 ): Promise<void> {
   const encodedPayload = fromBase64Url(encodedSuitePayload, MAX_ENCODED_SUITE_PAYLOAD_BYTES)
   const encodedWrapper = fromBase64Url(encodedSealedKeyPackage, MAX_SEALED_KEY_PACKAGE_BYTES)
+  if (signingKey) {
+    await verifyHybridReason(descriptorBytes, encodedPayload, wrapperSuiteId, encodedWrapper, signatureValue,
+      agentSigning, signingKey)
+    return
+  }
+  if (agentSigning.current && agentSigning.current.signatureSuiteId !== SIGNATURE_SUITE.ed25519
+    && !agentSigning.acceptFrozenAfterRotation) {
+    throw new Error('Encrypted reason uses the frozen Ed25519 format after the Agent rotated its signing key')
+  }
   if (agentSigning.keyVersion !== 1) throw new Error('Unsupported Agent signing key version')
   if (agentSigning.publicKey.length !== 44) throw new Error('Invalid Agent signing public key')
   const signingPublicKey = fromBase64(agentSigning.publicKey)
@@ -83,6 +114,77 @@ export async function verifyEncryptedReasonSignature(
     }
   } finally {
     wipe(signingPublicKey); wipe(signature); wipe(transcript)
+  }
+}
+
+/**
+ * `context || u16be(2) || [u16be(len) || signatureSuiteId || u32be(agentSigningKeyVersion)] ||
+ * descriptor || payload || u16be(len) || wrapperSuiteId || wrapper`; the bracketed signing key
+ * only in the hybrid format.
+ */
+export function encryptedReasonTranscript(
+  descriptorBytes: Uint8Array,
+  encodedPayload: Uint8Array,
+  wrapperSuiteId: string,
+  encodedWrapper: Uint8Array,
+  signingKey?: ReasonSigningKey,
+): Uint8Array {
+  const prefix = new TextEncoder().encode(REASON_CONTEXT)
+  const wrapperSuite = new TextEncoder().encode(wrapperSuiteId)
+  const signingSuite = new TextEncoder().encode(signingKey?.signatureSuiteId ?? '')
+  const signingKeyLength = signingKey ? 2 + signingSuite.length + 4 : 0
+  const transcript = new Uint8Array(prefix.length + 2 + signingKeyLength + descriptorBytes.length
+    + encodedPayload.length + 2 + wrapperSuite.length + encodedWrapper.length)
+  const view = new DataView(transcript.buffer)
+  let offset = 0
+  transcript.set(prefix, offset); offset += prefix.length
+  view.setUint16(offset, 2); offset += 2
+  if (signingKey) {
+    view.setUint16(offset, signingSuite.length); offset += 2
+    transcript.set(signingSuite, offset); offset += signingSuite.length
+    view.setUint32(offset, signingKey.agentSigningKeyVersion); offset += 4
+  }
+  transcript.set(descriptorBytes, offset); offset += descriptorBytes.length
+  transcript.set(encodedPayload, offset); offset += encodedPayload.length
+  view.setUint16(offset, wrapperSuite.length); offset += 2
+  transcript.set(wrapperSuite, offset); offset += wrapperSuite.length
+  transcript.set(encodedWrapper, offset)
+  return transcript
+}
+
+async function verifyHybridReason(
+  descriptorBytes: Uint8Array,
+  encodedPayload: Uint8Array,
+  wrapperSuiteId: string,
+  encodedWrapper: Uint8Array,
+  signatureValue: string,
+  agentSigning: AgentSigningIdentity,
+  signingKey: ReasonSigningKey,
+): Promise<void> {
+  const current = agentSigning.current
+  if (!current || signingKey.signatureSuiteId === SIGNATURE_SUITE.ed25519) {
+    throw new Error('Encrypted reason names an unsupported Agent signing key')
+  }
+  if (signingKey.signatureSuiteId !== current.signatureSuiteId || signingKey.agentSigningKeyVersion !== current.keyVersion
+    || current.keyKind !== SIGNING_KEY_KIND.agentSigning) {
+    throw new Error('Encrypted reason was not signed by the Agent\'s current signing key')
+  }
+  const transcript = encryptedReasonTranscript(descriptorBytes, encodedPayload, wrapperSuiteId, encodedWrapper, signingKey)
+  try {
+    await verifyWithSuite({
+      pinned: {
+        signatureSuiteId: current.signatureSuiteId,
+        keyKind: current.keyKind,
+        keyVersion: current.keyVersion,
+        fingerprint: toBase64Url(signingKeyFingerprint(current)),
+      },
+      publication: current,
+      envelope: { signatureSuiteId: signingKey.signatureSuiteId, signature: signatureValue },
+      context: REASON_CONTEXT,
+      message: transcript,
+    })
+  } finally {
+    wipe(transcript)
   }
 }
 
@@ -137,9 +239,15 @@ export async function openEncryptedReason(
     throw new Error('Reason wrapper parent descriptor hash does not match')
   }
   expectedParentHash.fill(0); suppliedParentHash.fill(0)
+  if ((envelope.signatureSuiteId === undefined) !== (envelope.agentSigningKeyVersion === undefined)) {
+    throw new Error('Encrypted reason signing key is incomplete')
+  }
   await verifyEncryptedReasonSignature(
     descriptorBytes, envelope.encodedSuitePayload, expected.vaultAgentMessageKeySuiteId,
     envelope.wrappedReasonDek.encodedSealedKeyPackage, envelope.agentSignature, agentSigning,
+    envelope.signatureSuiteId === undefined
+      ? undefined
+      : { signatureSuiteId: envelope.signatureSuiteId, agentSigningKeyVersion: envelope.agentSigningKeyVersion! },
   )
   const privateDescriptor = toEnvelopeDescriptor(privateEnvelope.descriptor)
   const wrappingKey = await deriveVaultSubkey(vaultKey, {

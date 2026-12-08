@@ -1,38 +1,73 @@
 import { deriveHkdfSha256, sha256Digest } from './portable-sha256'
 import { fromBase64Url, toBase64Url } from './encoding'
 import { loadSodium } from './sodium-loader'
+import { generateXWingSeed, xwingDecapsulate, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
+import { SIGNATURE_SUITE, SIGNING_KEY_KIND } from './signature-suite/registry'
+import { signingKeyFingerprint, verifyWithSuite, type PinnedSigningKey, type SigningKeyPublication } from './signature-suite/signature-suite'
 
+/**
+ * palladin-protocol `contracts/inject-provider/v2/contract.json`. The session protocol is v2;
+ * the application messages inside secure frames keep their own schema identifier
+ * {@link INJECT_PROVIDER_PROTOCOL}.
+ */
+export const INJECT_PROVIDER_SESSION_PROTOCOL = 'palladin.inject-provider.v2' as const
 export const INJECT_PROVIDER_PROTOCOL = 'palladin.inject-provider.v1' as const
 
-const SESSION_TRANSCRIPT_PREFIX = `${INJECT_PROVIDER_PROTOCOL}\0extension-session-v1\0`
-const SESSION_ID_PREFIX = `${INJECT_PROVIDER_PROTOCOL}\0extension-session-id-v1\0`
-const SESSION_KEYS_INFO = `${INJECT_PROVIDER_PROTOCOL}\0extension-session-keys-v1\0`
-const SECURE_FRAME_PREFIX = `${INJECT_PROVIDER_PROTOCOL}\0extension-secure-frame-v1\0`
+const SESSION_SUITE = 'XWING-HKDF-SHA256-XCHACHA20POLY1305'
+const SIGNATURE_SUITE_ID = SIGNATURE_SUITE.ed25519MlDsa65
+const SIGNATURE_CONTEXT = 'PLDNV2SIG:INJECT-PROVIDER-SESSION:'
+const SESSION_ID_PREFIX = `${INJECT_PROVIDER_SESSION_PROTOCOL}\0session-id\0`
+const SESSION_KEYS_INFO = `${INJECT_PROVIDER_SESSION_PROTOCOL}\0session-keys\0`
+const SECURE_FRAME_PREFIX = `${INJECT_PROVIDER_SESSION_PROTOCOL}\0secure-frame\0`
+const HOST_KEY_VERSION = 1
+const HOST_PUBLIC_KEY_BYTES = 1984
+const HOST_SIGNATURE_BYTES = 3373
+const KEM_CIPHERTEXT_BYTES = 1120
+const NONCE_BYTES = 32
 const EXTENSION_ORIGIN = /^(?:chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|safari-web-extension:\/\/[A-Za-z0-9.-]+)\/$/
 const MAX_PLAINTEXT_BYTES = 768 * 1024
 const MAX_SEQUENCE = 0xffff_ffff_ffff_ffffn
 const textEncoder = new TextEncoder()
 
+export type InjectChannelErrorCode =
+  | 'unsupported-protocol' | 'shape' | 'suite' | 'encoding' | 'kem-ciphertext' | 'binding'
+  | 'signature' | 'session-id' | 'frame' | 'authentication' | 'disposed'
+
+/** Carries only a contract error code; never key material or frame content. */
+export class InjectChannelError extends Error {
+  constructor(readonly code: InjectChannelErrorCode) {
+    super(`Inject provider session rejected: ${code}`)
+    this.name = 'InjectChannelError'
+  }
+}
+const fail = (code: InjectChannelErrorCode): never => { throw new InjectChannelError(code) }
+
+export interface InjectSessionOffer {
+  readonly protocol: typeof INJECT_PROVIDER_SESSION_PROTOCOL
+  readonly type: 'session.offer'
+  readonly signatureSuiteId: typeof SIGNATURE_SUITE_ID
+  readonly hostSigningPublicKey: string
+}
+
 export interface InjectSessionOpen {
-  readonly protocol: typeof INJECT_PROVIDER_PROTOCOL
+  readonly protocol: typeof INJECT_PROVIDER_SESSION_PROTOCOL
   readonly type: 'session.open'
   readonly extensionNonce: string
-  readonly extensionEphemeralPublicKey: string
+  readonly extensionKemPublicKey: string
 }
 
 export interface InjectSessionReady {
-  readonly protocol: typeof INJECT_PROVIDER_PROTOCOL
+  readonly protocol: typeof INJECT_PROVIDER_SESSION_PROTOCOL
   readonly type: 'session.ready'
   readonly extensionNonce: string
   readonly hostNonce: string
-  readonly hostEphemeralPublicKey: string
-  readonly hostSigningPublicKey: string
+  readonly kemCiphertext: string
   readonly signature: string
   readonly sessionId: string
 }
 
 export interface InjectSecureFrame {
-  readonly protocol: typeof INJECT_PROVIDER_PROTOCOL
+  readonly protocol: typeof INJECT_PROVIDER_SESSION_PROTOCOL
   readonly type: 'secure'
   readonly sessionId: string
   readonly sequence: string
@@ -52,10 +87,9 @@ export interface InjectClientSession {
 }
 
 export interface CreateInjectClientSessionOptions {
-  readonly protocol: typeof INJECT_PROVIDER_PROTOCOL
   readonly extensionOrigin: string
-  /** Canonical unpadded base64url Ed25519 public key accepted during pairing. */
-  readonly pinnedHostSigningPublicKey: string
+  /** The session.offer received on the same browser-authenticated Native Messaging port. */
+  readonly offer: unknown
 }
 
 function concat(...parts: readonly Uint8Array[]): Uint8Array {
@@ -68,13 +102,10 @@ function concat(...parts: readonly Uint8Array[]): Uint8Array {
   return output
 }
 
-function u32be(value: number): Uint8Array {
-  if (!Number.isSafeInteger(value) || value < 0 || value > 0xffff_ffff) {
-    throw new TypeError('Transcript component is too large')
-  }
-  const output = new Uint8Array(4)
-  new DataView(output.buffer).setUint32(0, value, false)
-  return output
+function item(value: Uint8Array): Uint8Array {
+  const length = new Uint8Array(4)
+  new DataView(length.buffer).setUint32(0, value.length, false)
+  return concat(length, value)
 }
 
 function u64be(value: bigint): Uint8Array {
@@ -84,85 +115,67 @@ function u64be(value: bigint): Uint8Array {
   return output
 }
 
-function lengthPrefixed(value: Uint8Array): Uint8Array {
-  return concat(u32be(value.length), value)
-}
-
-function transcript(
-  extensionOrigin: string,
-  extensionNonce: Uint8Array,
-  extensionPublicKey: Uint8Array,
-  hostNonce: Uint8Array,
-  hostPublicKey: Uint8Array,
-  hostSigningPublicKey: Uint8Array,
-): Uint8Array {
+function transcript(parts: {
+  extensionOrigin: string
+  extensionNonce: Uint8Array
+  extensionKemPublicKey: Uint8Array
+  hostNonce: Uint8Array
+  kemCiphertext: Uint8Array
+  hostSigningPublicKey: Uint8Array
+}): Uint8Array {
   return concat(
-    textEncoder.encode(SESSION_TRANSCRIPT_PREFIX),
-    lengthPrefixed(textEncoder.encode(extensionOrigin)),
-    lengthPrefixed(extensionNonce),
-    lengthPrefixed(extensionPublicKey),
-    lengthPrefixed(hostNonce),
-    lengthPrefixed(hostPublicKey),
-    lengthPrefixed(hostSigningPublicKey),
+    textEncoder.encode(SIGNATURE_CONTEXT),
+    item(textEncoder.encode(INJECT_PROVIDER_SESSION_PROTOCOL)),
+    item(textEncoder.encode(SESSION_SUITE)),
+    item(textEncoder.encode(SIGNATURE_SUITE_ID)),
+    item(textEncoder.encode(parts.extensionOrigin)),
+    item(parts.extensionNonce),
+    item(parts.extensionKemPublicKey),
+    item(parts.hostNonce),
+    item(parts.kemCiphertext),
+    item(parts.hostSigningPublicKey),
   )
 }
 
-function exactObject(value: unknown, keys: readonly string[], label: string): asserts value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError(`${label} must be an object`)
-  }
-  const actual = Object.keys(value).sort()
+function message(value: unknown, type: string, keys: readonly string[]): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail('shape')
+  const record = value as Record<string, unknown>
+  if (record.protocol !== INJECT_PROVIDER_SESSION_PROTOCOL) return fail('unsupported-protocol')
+  if (record.type !== type) return fail('shape')
+  const actual = Object.keys(record).sort()
   const expected = [...keys].sort()
-  if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
-    throw new TypeError(`${label} contains an unexpected field`)
+  if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) return fail('shape')
+  return record
+}
+
+function exactBytes(value: unknown, length: number, code: InjectChannelErrorCode = 'encoding'): Uint8Array {
+  if (typeof value !== 'string') return fail(code)
+  try {
+    const decoded = fromBase64Url(value, length)
+    if (decoded.length !== length) return fail(code)
+    return decoded
+  } catch (error) {
+    if (error instanceof InjectChannelError) throw error
+    return fail(code)
   }
-}
-
-function canonicalBytes(value: unknown, length: number, label: string): Uint8Array {
-  if (typeof value !== 'string') throw new TypeError(`${label} must be canonical base64url`)
-  const decoded = fromBase64Url(value, length)
-  if (decoded.length !== length) throw new TypeError(`${label} has the wrong length`)
-  return decoded
-}
-
-function canonicalVariableBytes(value: unknown, maximumLength: number, label: string): Uint8Array {
-  if (typeof value !== 'string') throw new TypeError(`${label} must be canonical base64url`)
-  return fromBase64Url(value, maximumLength)
 }
 
 function canonicalSequence(value: unknown): bigint {
-  if (typeof value !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(value)) {
-    throw new TypeError('Secure-frame sequence is not canonical')
-  }
+  if (typeof value !== 'string' || !/^(?:0|[1-9][0-9]{0,19})$/.test(value)) return fail('frame')
   const parsed = BigInt(value)
-  if (parsed > MAX_SEQUENCE) throw new TypeError('Secure-frame sequence is outside uint64')
+  if (parsed > MAX_SEQUENCE) return fail('frame')
   return parsed
 }
 
-async function hkdfSha256(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array): Promise<Uint8Array> {
-  const ikmCopy = new Uint8Array(ikm.length)
-  const saltCopy = new Uint8Array(salt.length)
-  const infoCopy = new Uint8Array(info.length)
-  ikmCopy.set(ikm)
-  saltCopy.set(salt)
-  infoCopy.set(info)
-  try {
-    return deriveHkdfSha256(ikmCopy, saltCopy, infoCopy, 112)
-  } finally {
-    ikmCopy.fill(0)
-    saltCopy.fill(0)
-    infoCopy.fill(0)
-  }
-}
-
-async function sha256(value: Uint8Array): Promise<Uint8Array> {
-  const copy = new Uint8Array(value.length)
-  copy.set(value)
-  try {
-    return sha256Digest(copy)
-  } finally {
-    copy.fill(0)
-  }
+/**
+ * Validates a session.offer. A v1 offer (X25519 + Ed25519) or any other protocol fails with
+ * `unsupported-protocol` so the caller can report an outdated native host.
+ */
+export function parseInjectSessionOffer(value: unknown): InjectSessionOffer {
+  const offer = message(value, 'session.offer', ['protocol', 'type', 'signatureSuiteId', 'hostSigningPublicKey'])
+  if (offer.signatureSuiteId !== SIGNATURE_SUITE_ID) fail('suite')
+  exactBytes(offer.hostSigningPublicKey, HOST_PUBLIC_KEY_BYTES)
+  return offer as unknown as InjectSessionOffer
 }
 
 function frameNonce(base: Uint8Array, sequence: bigint): Uint8Array {
@@ -200,7 +213,7 @@ class SecureChannel implements InjectSecureChannel {
 
   async seal(plaintext: Uint8Array): Promise<InjectSecureFrame> {
     this.assertActive()
-    if (!(plaintext instanceof Uint8Array) || plaintext.length > MAX_PLAINTEXT_BYTES) {
+    if (!(plaintext instanceof Uint8Array) || plaintext.length < 1 || plaintext.length > MAX_PLAINTEXT_BYTES) {
       throw new TypeError('Secure-frame plaintext exceeds the permitted size')
     }
     const sodium = await loadSodium()
@@ -209,16 +222,10 @@ class SecureChannel implements InjectSecureChannel {
     const nonce = frameNonce(this.outboundNonceBase, sequence)
     const aad = frameAad(this.sessionId, 'extension-to-host', sequence)
     try {
-      const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-        plaintext,
-        aad,
-        null,
-        nonce,
-        this.outboundKey,
-      )
+      const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plaintext, aad, null, nonce, this.outboundKey)
       this.outboundSequence += 1n
       return {
-        protocol: INJECT_PROVIDER_PROTOCOL,
+        protocol: INJECT_PROVIDER_SESSION_PROTOCOL,
         type: 'secure',
         sessionId: this.sessionId,
         sequence: sequence.toString(10),
@@ -232,35 +239,32 @@ class SecureChannel implements InjectSecureChannel {
 
   async open(frame: InjectSecureFrame): Promise<Uint8Array> {
     this.assertActive()
-    exactObject(frame, ['protocol', 'type', 'sessionId', 'sequence', 'ciphertext'], 'Secure frame')
-    if (frame.protocol !== INJECT_PROVIDER_PROTOCOL || frame.type !== 'secure') {
-      throw new TypeError('Unexpected secure-frame protocol or type')
-    }
-    if (frame.sessionId !== this.sessionId) throw new Error('Secure frame belongs to another session')
+    message(frame, 'secure', ['protocol', 'type', 'sessionId', 'sequence', 'ciphertext'])
+    if (frame.sessionId !== this.sessionId) fail('frame')
     const sequence = canonicalSequence(frame.sequence)
-    const ciphertext = canonicalVariableBytes(
-      frame.ciphertext,
-      MAX_PLAINTEXT_BYTES + 16,
-      'Secure-frame ciphertext',
-    )
-    if (ciphertext.length < 16 || ciphertext.length > MAX_PLAINTEXT_BYTES + 16) {
+    let ciphertext: Uint8Array
+    try {
+      ciphertext = fromBase64Url(frame.ciphertext, MAX_PLAINTEXT_BYTES + 16)
+    } catch {
+      return fail('frame')
+    }
+    if (ciphertext.length <= 16) {
       ciphertext.fill(0)
-      throw new TypeError('Secure-frame ciphertext has an invalid size')
+      fail('frame')
     }
     try {
       const sodium = await loadSodium()
       this.assertActive()
-      if (sequence !== this.inboundSequence) throw new Error('Secure frame is replayed or out of order')
+      if (sequence !== this.inboundSequence) fail('frame')
       const nonce = frameNonce(this.inboundNonceBase, sequence)
       const aad = frameAad(this.sessionId, 'host-to-extension', sequence)
       try {
-        const plaintext = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
-          null,
-          ciphertext,
-          aad,
-          nonce,
-          this.inboundKey,
-        )
+        let plaintext: Uint8Array
+        try {
+          plaintext = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ciphertext, aad, nonce, this.inboundKey)
+        } catch {
+          return fail('authentication')
+        }
         this.inboundSequence += 1n
         return plaintext
       } finally {
@@ -282,45 +286,55 @@ class SecureChannel implements InjectSecureChannel {
   }
 
   private assertActive(): void {
-    if (this.disposed) throw new Error('Inject secure channel is disposed')
+    if (this.disposed) fail('disposed')
     if (this.outboundSequence > MAX_SEQUENCE || this.inboundSequence > MAX_SEQUENCE) {
       this.dispose()
-      throw new Error('Inject secure-channel sequence exhausted')
+      fail('frame')
     }
   }
 }
 
-/** Fingerprint displayed during explicit host pairing; never a secret. */
-export async function injectHostKeyFingerprint(hostSigningPublicKey: string): Promise<string> {
-  const publicKey = canonicalBytes(hostSigningPublicKey, 32, 'Host signing public key')
+/**
+ * Creates the browser side of the authenticated native-host session. The extension's X-Wing seed
+ * lives in RAM until acceptReady or dispose.
+ */
+export async function createInjectClientSession(options: CreateInjectClientSessionOptions): Promise<InjectClientSession> {
   const sodium = await loadSodium()
-  try {
-    return toBase64Url(await sha256(publicKey))
-  } finally {
-    sodium.memzero(publicKey)
-  }
+  return createInjectClientSessionWithMaterial(options, await generateXWingSeed(), sodium.randombytes_buf(NONCE_BYTES))
 }
 
-/**
- * Creates the browser side of the authenticated native-host session.
- * The returned object owns ephemeral secret material until acceptReady or dispose.
- */
-export async function createInjectClientSession(
+/** Fixed material exists only to reproduce the shared protocol vectors; production uses {@link createInjectClientSession}. */
+export async function createInjectClientSessionWithMaterial(
   options: CreateInjectClientSessionOptions,
+  kemSeed: Uint8Array,
+  extensionNonce: Uint8Array,
 ): Promise<InjectClientSession> {
-  exactObject(options, ['protocol', 'extensionOrigin', 'pinnedHostSigningPublicKey'], 'Inject client options')
-  if (options.protocol !== INJECT_PROVIDER_PROTOCOL) throw new TypeError('Unsupported inject-provider protocol')
+  if (typeof options !== 'object' || options === null || Object.keys(options).sort().join(',') !== 'extensionOrigin,offer') {
+    throw new TypeError('Invalid inject client options')
+  }
   if (!EXTENSION_ORIGIN.test(options.extensionOrigin)) throw new TypeError('Invalid browser extension origin')
-  const pinnedHostKey = canonicalBytes(options.pinnedHostSigningPublicKey, 32, 'Pinned host signing public key')
+  const offer = parseInjectSessionOffer(options.offer)
+  const hostSigningPublicKey = exactBytes(offer.hostSigningPublicKey, HOST_PUBLIC_KEY_BYTES)
   const sodium = await loadSodium()
-  const extensionPrivateKey = sodium.randombytes_buf(32)
-  const extensionPublicKey = sodium.crypto_scalarmult_base(extensionPrivateKey)
-  const extensionNonce = sodium.randombytes_buf(32)
+  const extensionKemPublicKey = xwingPublicKey(kemSeed)
   const openFrame: InjectSessionOpen = {
-    protocol: INJECT_PROVIDER_PROTOCOL,
+    protocol: INJECT_PROVIDER_SESSION_PROTOCOL,
     type: 'session.open',
     extensionNonce: toBase64Url(extensionNonce),
-    extensionEphemeralPublicKey: toBase64Url(extensionPublicKey),
+    extensionKemPublicKey: toBase64Url(extensionKemPublicKey),
+  }
+  const publication: SigningKeyPublication = {
+    signatureSuiteId: SIGNATURE_SUITE_ID,
+    keyKind: SIGNING_KEY_KIND.browserHostSigning,
+    keyVersion: HOST_KEY_VERSION,
+    publicKey: offer.hostSigningPublicKey,
+  }
+  // The port-scoped offer key is the pin; the browser allowlist, not this key, admits the extension.
+  const pinned: PinnedSigningKey = {
+    signatureSuiteId: SIGNATURE_SUITE_ID,
+    keyKind: SIGNING_KEY_KIND.browserHostSigning,
+    keyVersion: HOST_KEY_VERSION,
+    fingerprint: toBase64Url(signingKeyFingerprint(publication)),
   }
   let disposed = false
   let accepting = false
@@ -328,102 +342,72 @@ export async function createInjectClientSession(
   const dispose = (): void => {
     if (disposed) return
     disposed = true
-    sodium.memzero(extensionPrivateKey)
-    sodium.memzero(extensionPublicKey)
+    sodium.memzero(kemSeed)
     sodium.memzero(extensionNonce)
-    sodium.memzero(pinnedHostKey)
   }
 
   return {
     openFrame,
     async acceptReady(frame: InjectSessionReady): Promise<InjectSecureChannel> {
-      if (disposed) throw new Error('Inject client session is disposed')
-      if (accepting) throw new Error('Inject client session is already accepting a ready frame')
+      if (disposed) fail('disposed')
+      if (accepting) fail('binding')
       accepting = true
       try {
-        exactObject(frame, [
-          'protocol', 'type', 'extensionNonce', 'hostNonce', 'hostEphemeralPublicKey',
-          'hostSigningPublicKey', 'signature', 'sessionId',
-        ], 'Session-ready frame')
-        if (frame.protocol !== INJECT_PROVIDER_PROTOCOL || frame.type !== 'session.ready') {
-          throw new TypeError('Unexpected session-ready protocol or type')
-        }
-        const echoedExtensionNonce = canonicalBytes(frame.extensionNonce, 32, 'Extension nonce')
-        const hostNonce = canonicalBytes(frame.hostNonce, 32, 'Host nonce')
-        const hostPublicKey = canonicalBytes(frame.hostEphemeralPublicKey, 32, 'Host ephemeral public key')
-        const hostSigningPublicKey = canonicalBytes(frame.hostSigningPublicKey, 32, 'Host signing public key')
-        const signature = canonicalBytes(frame.signature, 64, 'Host signature')
+        const ready = message(frame, 'session.ready', [
+          'protocol', 'type', 'extensionNonce', 'hostNonce', 'kemCiphertext', 'signature', 'sessionId',
+        ])
+        if (ready.extensionNonce !== openFrame.extensionNonce) fail('binding')
+        const hostNonce = exactBytes(ready.hostNonce, NONCE_BYTES)
+        const kemCiphertext = exactBytes(ready.kemCiphertext, KEM_CIPHERTEXT_BYTES, 'kem-ciphertext')
+        const signature = exactBytes(ready.signature, HOST_SIGNATURE_BYTES)
+        exactBytes(ready.sessionId, 32)
+        const signedTranscript = transcript({
+          extensionOrigin: options.extensionOrigin,
+          extensionNonce,
+          extensionKemPublicKey,
+          hostNonce,
+          kemCiphertext,
+          hostSigningPublicKey,
+        })
         try {
-          if (!sodium.memcmp(echoedExtensionNonce, extensionNonce)) {
-            throw new Error('Session-ready frame does not echo the extension nonce')
-          }
-          if (!sodium.memcmp(hostSigningPublicKey, pinnedHostKey)) {
-            throw new Error('Native host identity does not match the paired key')
-          }
-          const signedTranscript = transcript(
-            options.extensionOrigin,
-            extensionNonce,
-            extensionPublicKey,
-            hostNonce,
-            hostPublicKey,
-            hostSigningPublicKey,
-          )
           try {
-            if (!sodium.crypto_sign_verify_detached(signature, signedTranscript, hostSigningPublicKey)) {
-              throw new Error('Native host handshake signature is invalid')
-            }
-            const sessionIdBytes = await sha256(concat(
-              textEncoder.encode(SESSION_ID_PREFIX),
-              signedTranscript,
-              signature,
-            ))
-            let expectedSessionId: string
-            try {
-              if (disposed) throw new Error('Inject client session is disposed')
-              expectedSessionId = toBase64Url(sessionIdBytes)
-            } finally {
-              sodium.memzero(sessionIdBytes)
-            }
-            if (frame.sessionId !== expectedSessionId) throw new Error('Native host session ID is invalid')
-
-            if (disposed) throw new Error('Inject client session is disposed')
-            const shared = sodium.crypto_scalarmult(extensionPrivateKey, hostPublicKey)
-            if (shared.every((byte) => byte === 0)) {
-              sodium.memzero(shared)
-              throw new Error('Native host produced an invalid shared key')
-            }
-            const salt = await sha256(signedTranscript)
-            const info = textEncoder.encode(SESSION_KEYS_INFO)
-            try {
-              if (disposed) throw new Error('Inject client session is disposed')
-              const material = await hkdfSha256(shared, salt, info)
-              try {
-                if (disposed) throw new Error('Inject client session is disposed')
-                const channel = new SecureChannel(
-                  expectedSessionId,
-                  material.slice(32, 64),
-                  material.slice(0, 32),
-                  material.slice(88, 112),
-                  material.slice(64, 88),
-                )
-                dispose()
-                return channel
-              } finally {
-                sodium.memzero(material)
-              }
-            } finally {
-              sodium.memzero(shared)
-              sodium.memzero(salt)
-              sodium.memzero(info)
-            }
+            await verifyWithSuite({
+              pinned,
+              publication,
+              envelope: { signatureSuiteId: SIGNATURE_SUITE_ID, signature: ready.signature as string },
+              context: SIGNATURE_CONTEXT,
+              message: signedTranscript,
+            })
+          } catch {
+            fail('signature')
+          }
+          const sessionIdBytes = sha256Digest(concat(textEncoder.encode(SESSION_ID_PREFIX), signedTranscript, signature))
+          const expectedSessionId = toBase64Url(sessionIdBytes)
+          sodium.memzero(sessionIdBytes)
+          if (ready.sessionId !== expectedSessionId) fail('session-id')
+          if (disposed) fail('disposed')
+          const shared = xwingDecapsulate(kemCiphertext, kemSeed)
+          const salt = sha256Digest(signedTranscript)
+          const material = deriveHkdfSha256(shared, salt, textEncoder.encode(SESSION_KEYS_INFO), 112)
+          sodium.memzero(shared)
+          sodium.memzero(salt)
+          try {
+            const channel = new SecureChannel(
+              expectedSessionId,
+              material.slice(32, 64),
+              material.slice(0, 32),
+              material.slice(88, 112),
+              material.slice(64, 88),
+            )
+            dispose()
+            return channel
           } finally {
-            sodium.memzero(signedTranscript)
+            sodium.memzero(material)
           }
         } finally {
-          sodium.memzero(echoedExtensionNonce)
+          sodium.memzero(signedTranscript)
           sodium.memzero(hostNonce)
-          sodium.memzero(hostPublicKey)
-          sodium.memzero(hostSigningPublicKey)
+          sodium.memzero(kemCiphertext)
           sodium.memzero(signature)
         }
       } catch (error) {
