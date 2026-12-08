@@ -52,11 +52,8 @@ pub fn encode_delivery_bound_grant_aad(
     descriptor_json: String,
     extension_json: String,
 ) -> CryptoResult<Vec<u8>> {
-    canonical_aad::encode_delivery_bound_grant_aad(
-        &json(&descriptor_json),
-        &json(&extension_json),
-    )
-    .map_err(core_error)
+    canonical_aad::encode_delivery_bound_grant_aad(&json(&descriptor_json), &json(&extension_json))
+        .map_err(core_error)
 }
 
 /// Canonical `PLDNKDF2` HKDF info of a KDF context model.

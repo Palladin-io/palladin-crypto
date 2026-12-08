@@ -3,6 +3,7 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/entry_share.dart';
 import 'api/error.dart';
 import 'api/identity.dart';
 import 'api/primitives.dart';
@@ -60,6 +61,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PalladinCryptoException dco_decode_palladin_crypto_exception(dynamic raw);
 
   @protected
+  PreparedEntryShareBytes dco_decode_prepared_entry_share_bytes(dynamic raw);
+
+  @protected
   TransferEnvelope dco_decode_transfer_envelope(dynamic raw);
 
   @protected
@@ -110,6 +114,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PalladinCryptoException sse_decode_palladin_crypto_exception(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PreparedEntryShareBytes sse_decode_prepared_entry_share_bytes(
     SseDeserializer deserializer,
   );
 
@@ -176,6 +185,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_palladin_crypto_exception(
     PalladinCryptoException self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_prepared_entry_share_bytes(
+    PreparedEntryShareBytes self,
     SseSerializer serializer,
   );
 

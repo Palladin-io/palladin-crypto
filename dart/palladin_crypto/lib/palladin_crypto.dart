@@ -9,6 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'src/rust/frb_generated.dart';
 
+export 'src/rust/api/entry_share.dart';
 export 'src/rust/api/error.dart';
 export 'src/rust/api/identity.dart';
 export 'src/rust/api/primitives.dart';
