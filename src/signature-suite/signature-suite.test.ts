@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import registryJson from '../fixtures/signature-suite-v1/registry.json'
-import vectors from '../fixtures/signature-suite-v1/vectors.json'
+import registryJson from '../../vectors/protocol/signature-suite/v1/registry.json'
+import vectors from '../../vectors/protocol/signature-suite/v1/vectors.json'
 import { decodeHex, encodeBase64Url, encodeHex, encodeUtf8 } from '../vault-v2-bytes'
 import {
   SIGNATURE_SUITE_ERROR_CODES,

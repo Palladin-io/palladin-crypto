@@ -9,7 +9,7 @@ import {
 } from './browser-session-envelope'
 import { fromBase64Url } from './encoding'
 import { wipe } from './sodium'
-import webCryptoFixture from './fixtures/browser-session-webcrypto-v1.json'
+import webCryptoFixture from '../vectors/local/browser-session-webcrypto-v1.json'
 
 const context: BrowserSessionEnvelopeContext = {
   apiUrl: 'https://api.palladin.io',

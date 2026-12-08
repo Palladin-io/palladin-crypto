@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import vectors from './fixtures/inject-provider-v2/vectors.json'
+import vectors from '../vectors/protocol/inject-provider/v2/vectors.json'
 import { fromBase64Url } from './encoding'
 import {
   InjectChannelError,

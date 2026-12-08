@@ -9,7 +9,7 @@ import * as current from '../src/shared-unlock-identity-proof'
 import * as reference from './reference/src/shared-unlock-identity-proof'
 import { deriveSigningPublicKey, verifyWithSuite, signingKeyFingerprint } from './reference/src/signature-suite/signature-suite'
 import { toBase64Url } from './reference/src/encoding'
-import fixtures from '../src/fixtures/shared-unlock-v2/identity-proof-fixtures.json'
+import fixtures from '../vectors/protocol/shared-unlock/v2/identity-proof-fixtures.json'
 import { RUNS, outcome, outcomeAsync, settings } from './harness'
 
 const vector = fixtures.positive[0]

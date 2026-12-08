@@ -7,7 +7,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import * as current from '../src/shared-unlock'
 import * as reference from './reference/src/shared-unlock'
-import fixtures from '../src/fixtures/shared-unlock-v2/fixtures.json'
+import fixtures from '../vectors/protocol/shared-unlock/v2/fixtures.json'
 import { HEAVY_RUNS, RUNS, outcomeAsync, settings } from './harness'
 
 const vector = fixtures.positive[0]

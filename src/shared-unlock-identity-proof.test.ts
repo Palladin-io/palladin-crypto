@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import rawFixture from './fixtures/shared-unlock-v2/identity-proof-fixtures.json'
+import rawFixture from '../vectors/protocol/shared-unlock/v2/identity-proof-fixtures.json'
 import { fromBase64Url, toBase64Url } from './encoding'
 import { compositeSign } from './signature-suite/suites/ed25519-mldsa65-v1'
 import { verifyWithSuite, signingKeyFingerprint } from './signature-suite/signature-suite'

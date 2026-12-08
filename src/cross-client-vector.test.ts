@@ -4,7 +4,7 @@ import { requireCryptoSuite, VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
 import type { EncodedSuitePayload } from './envelope'
 import { ENVELOPE_PURPOSE } from './envelope'
 import { deriveVaultSubkey } from './hkdf'
-import envelopeVector from './vectors/envelope-xchacha-hkdf.json'
+import envelopeVector from '../vectors/local/envelope-xchacha-hkdf.json'
 
 const bytes = (hex: string): Uint8Array =>
   Uint8Array.from(hex.match(/../g)?.map((value) => Number.parseInt(value, 16)) ?? [])

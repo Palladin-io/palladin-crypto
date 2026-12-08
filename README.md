@@ -126,6 +126,12 @@ Never change the behaviour of an existing operation (KDF params, wire formats) â
 it breaks already-stored data and other clients. See [`AGENTS.md`](./AGENTS.md)
 for the full rules and [`SECURITY.md`](./SECURITY.md) for responsible disclosure.
 
+Rust dependency exceptions in [`rust/deny.toml`](./rust/deny.toml) are dated and
+enforced by `scripts/check_advisory_expiry.py`. RUSTSEC-2026-0173 (unmaintained
+`proc-macro-error2`) is ignored until 2027-03-31: it is a compile-time
+proc-macro of `hax-lib`, pulled in by `libcrux-ml-kem`, and emits no runtime
+code. The exception is removed as soon as libcrux drops the dependency.
+
 Licensed under [Apache-2.0](./LICENSE). See [NOTICE](./NOTICE),
 [third-party notices](./THIRD_PARTY_NOTICES.md), and the
 [trademark policy](./TRADEMARKS.md).
@@ -159,8 +165,8 @@ markers, copied tokens and possession of an MK cannot authorize a new session.
 
 The candidate contract and generated synthetic vectors are owned by
 [palladin-protocol](https://github.com/Palladin-io/palladin-protocol/tree/5b97f3a120c05ec45ffe1413af59844fdb7d72a3/contracts/shared-unlock).
-The fixture copy in `src/fixtures/shared-unlock-v2/` is test-only and excluded
-from the package. The contract remains candidate pending the complete Identity
+The pinned copy in `vectors/protocol/shared-unlock/v2/` is test-only and
+excluded from the package. The contract remains candidate pending the complete Identity
 bootstrap/lifecycle contract, browser integration and release verification;
 The contract source is pinned to the immutable commit above; package release
 provenance and fixture digests must be verified before consumer cutover. Existing
@@ -277,7 +283,7 @@ Every failure throws `AccountRecoveryChallengeError` without partial data, and
 the opened plaintext is wiped. Existing operations are unchanged.
 
 Synthetic vectors for other implementations live in
-`src/fixtures/account-recovery-challenge-v1/vectors.json` (test-only, excluded
+`vectors/local/account-recovery-challenge-v1/vectors.json` (test-only, excluded
 from the package). `node scripts/generate-account-recovery-challenge-vectors.mjs`
 regenerates them with libsodium directly; sealed boxes use a fresh ephemeral key,
 so regeneration changes the sealed bytes while keys, userId and secret stay fixed.
@@ -316,11 +322,10 @@ openable. Breaking signatures:
   `unsupported-purpose` or `malformed-descriptor`.
 
 Byte contracts: palladin-protocol `contracts/key-wrapper/v1`,
-`contracts/identity-kdf/v2` + `v3` and `contracts/qr-sign-in/v1`. Copies of the
-registry and vectors live in `src/fixtures/` (test-only, excluded from the
-package). The `key-wrapper-v1`, `identity-kdf-v3`, `qr-sign-in-v1` and
-`shared-unlock-v2` copies are byte-identical to palladin-protocol commit
-`5b97f3a120c05ec45ffe1413af59844fdb7d72a3`.
+`contracts/identity-kdf/v2` + `v3` and `contracts/qr-sign-in/v1`. All protocol
+contracts and vectors are pinned once, byte for byte, in `vectors/protocol/`
+(test-only, excluded from the package); `vectors/protocol/SOURCE` records the
+palladin-protocol commit and `SHA256SUMS` the digests.
 
 **Key wrapper.** `sealKey(descriptor, key, recipient)` returns the base64url
 package; `openKey(descriptor, package, recipient)` returns the 32-byte key.

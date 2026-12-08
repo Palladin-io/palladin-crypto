@@ -15,7 +15,7 @@ import {
   type PairingSession,
 } from './device-pairing'
 import { fromBase64Url, toBase64Url } from './encoding'
-import v3 from './fixtures/identity-kdf-v3/vectors.json'
+import v3 from '../vectors/protocol/identity-kdf/v3/vectors.json'
 import { decodeHex, encodeHex } from './vault-v2-bytes'
 
 const vector = v3.devicePairing

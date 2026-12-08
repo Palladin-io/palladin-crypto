@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { AccountRecoveryChallengeError, openAccountRecoveryChallengeV2 } from './account-recovery-challenge'
 import { fromBase64Url, toBase64Url } from './encoding'
-import keyWrapperVectors from './fixtures/key-wrapper-v1/vectors.json'
-import v3 from './fixtures/identity-kdf-v3/vectors.json'
+import keyWrapperVectors from '../vectors/protocol/key-wrapper/v1/vectors.json'
+import v3 from '../vectors/protocol/identity-kdf/v3/vectors.json'
 import { decodeHex } from './vault-v2-bytes'
 
 const vector = v3.recoveryChallenge

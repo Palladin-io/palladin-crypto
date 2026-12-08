@@ -31,7 +31,7 @@ describe('canonical Grant protocol', () => {
     const agent = await generateRecipientKeyPair()
     try {
       const build = version === 2 ? buildCanonicalGrantEnvelopeV2 : buildCanonicalGrantEnvelope
-      const totpSource = { source: 'totp', secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', algorithm: 'SHA1', digits: 8, period: 30 } as const
+      const totpSource = { source: 'totp', secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', algorithm: 'SHA1', digits: 8, period: 30 } as const // gitleaks:allow (RFC 6238 Appendix B seed)
       const inputSecret: MemberSecretV1 = version === 1 ? secret : {
         ...secret, agentFieldAccess: { ...secret.agentFieldAccess, 'credential.totp': 'onGrantDerived' },
         content: { ...secret.content, totp: { secret: totpSource.secret, algorithm: totpSource.algorithm, digits: totpSource.digits, period: totpSource.period, issuer: null, account: null } },

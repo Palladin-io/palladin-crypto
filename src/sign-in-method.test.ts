@@ -191,7 +191,7 @@ describe('strict v2 helpers', () => {
 describe('protocol v2 conformance fixtures', () => {
   it('accepts the language-neutral positives and rejects all negative vectors', async () => {
     const { signInMethodsDiscoverySchema } = await import('./sign-in-method')
-    const { default: fixtures } = await import('./sign-in-method-v2.fixtures.json')
+    const { default: fixtures } = await import('../vectors/protocol/federated-signin/v2/fixtures.json')
     for (const value of fixtures.positive) expect(signInMethodsDiscoverySchema.safeParse(value).success).toBe(true)
     for (const value of fixtures.negative) expect(signInMethodsDiscoverySchema.safeParse(value).success).toBe(false)
   })

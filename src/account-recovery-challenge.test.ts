@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import vectors from './fixtures/account-recovery-challenge-v1/vectors.json'
+import vectors from '../vectors/local/account-recovery-challenge-v1/vectors.json'
 import {
   ACCOUNT_RECOVERY_CHALLENGE_MAGIC,
   ACCOUNT_RECOVERY_CHALLENGE_PLAINTEXT_BYTES,

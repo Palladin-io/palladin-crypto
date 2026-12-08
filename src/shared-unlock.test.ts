@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import rawFixture from './fixtures/shared-unlock-v2/fixtures.json'
-import rawNegative from './fixtures/shared-unlock-v2/negative-fixtures.json'
+import rawFixture from '../vectors/protocol/shared-unlock/v2/fixtures.json'
+import rawNegative from '../vectors/protocol/shared-unlock/v2/negative-fixtures.json'
 import { getCryptoProvider } from './provider/active-provider'
 import { loadSodium } from './sodium-loader'
 import { fromBase64Url, toBase64Url } from './encoding'
