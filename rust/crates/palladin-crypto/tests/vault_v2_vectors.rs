@@ -9,7 +9,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-const FIXTURES: &str = "../../../vectors/root-vault-v2";
+const FIXTURES: &str = "../../../vectors/protocol/vault-v2/fixtures/v2";
 
 fn fixture(relative: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

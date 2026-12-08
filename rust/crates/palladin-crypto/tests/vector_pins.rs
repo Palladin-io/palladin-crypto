@@ -28,5 +28,4 @@ fn verify(directory: &str) -> usize {
 fn pinned_fixtures_match_their_manifests() {
     assert!(verify("protocol") >= 70);
     assert!(verify("agent") >= 2);
-    assert!(verify("root-vault-v2") >= 8);
 }

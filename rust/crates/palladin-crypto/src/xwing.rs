@@ -22,14 +22,17 @@ impl ExpandedKey {
         self.0.public_key()
     }
 
-    pub(crate) fn decapsulate(&self, ciphertext: &[u8; CIPHERTEXT_BYTES]) -> Zeroizing<[u8; 32]> {
-        self.0
-            .decapsulate(ciphertext)
-            .unwrap_or_else(|_| unreachable!())
+    /// `None` for a ciphertext whose X25519 component is a low-order point.
+    pub(crate) fn decapsulate(
+        &self,
+        ciphertext: &[u8; CIPHERTEXT_BYTES],
+    ) -> Option<Zeroizing<[u8; 32]>> {
+        self.0.decapsulate(ciphertext).ok()
     }
 }
 
-/// Returns `None` for an encapsulation key that fails the FIPS 203 modulus check.
+/// Returns `None` for an encapsulation key that fails the FIPS 203 modulus check or whose X25519
+/// component is a low-order point.
 pub(crate) fn encapsulate(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     randomness: &[u8; ENCAPSULATION_RANDOMNESS_BYTES],
@@ -59,11 +62,13 @@ impl XWingKeyPair {
         self.0.public_key()
     }
 
-    #[must_use]
-    pub fn decapsulate(&self, ciphertext: &[u8; CIPHERTEXT_BYTES]) -> Zeroizing<[u8; 32]> {
+    pub fn decapsulate(
+        &self,
+        ciphertext: &[u8; CIPHERTEXT_BYTES],
+    ) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
         self.0
             .decapsulate(ciphertext)
-            .unwrap_or_else(|_| unreachable!())
+            .map_err(|_| CryptoError::InvalidEncoding)
     }
 }
 

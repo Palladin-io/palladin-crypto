@@ -2796,7 +2796,7 @@ mod tests {
     #[test]
     fn full_projection_accepts_the_pinned_member_secret_payload() {
         let fixture: Value = serde_json::from_str(include_str!(
-            "../../../../vectors/root-vault-v2/vectors/envelopes.json"
+            "../../../../vectors/protocol/vault-v2/fixtures/v2/vectors/envelopes.json"
         ))
         .expect("pinned envelope fixture");
         let plaintext = fixture["aeadVectors"]

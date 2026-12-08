@@ -143,6 +143,13 @@ fn resolve(
     let object = descriptor
         .as_object()
         .ok_or(KeyWrapperCode::MalformedDescriptor)?;
+    // Presence and JSON type come before the discriminator values; an explicit null is present.
+    let (Some(Value::String(_)), Some(purpose_value)) =
+        (object.get("wrapperSuiteId"), object.get("purpose"))
+    else {
+        return malformed();
+    };
+    let purpose_value = safe_integer(purpose_value).ok_or(KeyWrapperCode::MalformedDescriptor)?;
     let suite = object
         .get("wrapperSuiteId")
         .and_then(suite_of)
@@ -150,10 +157,8 @@ fn resolve(
     if operation == Operation::Seal && !suite.can_seal() {
         return Err(KeyWrapperCode::SuiteNotWritable);
     }
-    let purpose = object
-        .get("purpose")
-        .and_then(safe_integer)
-        .and_then(|purpose| u16::try_from(purpose).ok())
+    let purpose = u16::try_from(purpose_value)
+        .ok()
         .filter(|purpose| (1..=10).contains(purpose))
         .ok_or(KeyWrapperCode::UnsupportedPurpose)?;
     if !suite_allows(suite, purpose) {

@@ -227,6 +227,7 @@ pub fn qr_sign_in_seal(
         served_challenge,
         recipient_public_key.as_deref(),
         &material,
+        None,
     )
     .map(|(kem, ciphertext)| vec![kem, ciphertext])
     .map_err(core_error)

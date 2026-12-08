@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 fn fixture() -> GrantEnvelopeV2 {
     let root: Value = serde_json::from_str(include_str!(
-        "../../../../vectors/root-vault-v2/vectors/envelopes.json"
+        "../../../../vectors/protocol/vault-v2/fixtures/v2/vectors/envelopes.json"
     ))
     .unwrap();
     let envelope = root["aeadVectors"]

@@ -605,11 +605,13 @@ fn open_xwing(
         .expose_secret()
         .try_into()
         .map_err(|_| WrapperError::RecipientMismatch)?;
-    let shared = xwing::ExpandedKey::from_seed(seed).decapsulate(
-        kem_ciphertext
-            .try_into()
-            .map_err(|_| WrapperError::MalformedPackage)?,
-    );
+    let shared = xwing::ExpandedKey::from_seed(seed)
+        .decapsulate(
+            kem_ciphertext
+                .try_into()
+                .map_err(|_| WrapperError::MalformedPackage)?,
+        )
+        .ok_or(WrapperError::OpenFailed)?;
     let aead_key = xwing_aead_key(&shared, context_hash, &recipient.public_key, kem_ciphertext);
     let opened = Zeroizing::new(
         XChaCha20Poly1305::new(aead_key.as_ref().into())
@@ -745,7 +747,9 @@ impl EncryptionIdentity {
             .expose_secret()
             .try_into()
             .map_err(|_| CryptoError::InvalidLength)?;
-        Ok(xwing::ExpandedKey::from_seed(seed).decapsulate(ciphertext))
+        xwing::ExpandedKey::from_seed(seed)
+            .decapsulate(ciphertext)
+            .ok_or(CryptoError::AuthenticationFailed)
     }
 
     pub fn open_sealed_to_self(
@@ -766,11 +770,13 @@ impl EncryptionIdentity {
                     .expose_secret()
                     .try_into()
                     .map_err(|_| CryptoError::InvalidLength)?;
-                let shared = xwing::ExpandedKey::from_seed(seed).decapsulate(
-                    kem_ciphertext
-                        .try_into()
-                        .map_err(|_| CryptoError::InvalidLength)?,
-                );
+                let shared = xwing::ExpandedKey::from_seed(seed)
+                    .decapsulate(
+                        kem_ciphertext
+                            .try_into()
+                            .map_err(|_| CryptoError::InvalidLength)?,
+                    )
+                    .ok_or(CryptoError::AuthenticationFailed)?;
                 let key = self_seal_key(&shared, &self.public_key, kem_ciphertext);
                 XChaCha20Poly1305::new(key.as_ref().into())
                     .decrypt(&XNonce::default(), sealed)
@@ -1140,7 +1146,7 @@ mod tests {
         assert!(hex::encode(ciphertext).starts_with(&field("ciphertextPrefixHex")));
         assert_eq!(hex::encode(*shared), field("sharedSecretHex"));
         assert_eq!(
-            hex::encode(*key.decapsulate(&ciphertext)),
+            hex::encode(*key.decapsulate(&ciphertext).expect("not low order")),
             field("sharedSecretHex")
         );
     }
