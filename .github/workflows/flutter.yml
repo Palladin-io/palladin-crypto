@@ -46,6 +46,9 @@ jobs:
           flutter_rust_bridge_codegen generate
           git diff --exit-code -- lib/src/rust ../../rust/crates/palladin-crypto-frb/src/frb_generated.rs
       - run: flutter analyze
+      - name: Native third-party notices are current
+        working-directory: .
+        run: node scripts/generate-dart-native-notices.mjs --check
       - name: Build the host core
         working-directory: rust
         run: cargo build -p palladin-crypto-frb --locked --release
