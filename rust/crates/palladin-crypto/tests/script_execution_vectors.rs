@@ -165,7 +165,7 @@ fn public_script_execution_fixture_verifies_and_opens_byte_exactly() {
             package_revision: "8".to_owned(),
             recipient_agent_key_version: 2,
             vault_signing_key_version: 5,
-            vault_signing_key_fingerprint: "eIlglh_0MHyCt47BrH6DP4PXTIzG1V_QT6L96VxCk_A".to_owned(),
+            vault_signing_key_fingerprint: "eIlglh_0MHyCt47BrH6DP4PXTIzG1V_QT6L96VxCk_A".to_owned(), // gitleaks:allow (public key fingerprint)
             vault_signing_key: SigningKeyPublication {
                 signature_suite_id: SIGNATURE_SUITE_ED25519_V1.to_owned(),
                 key_kind: 3,
