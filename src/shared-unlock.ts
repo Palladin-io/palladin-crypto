@@ -1,4 +1,5 @@
-import { loadSodium } from './sodium-loader'
+import { call } from './core/wasm'
+import { getCryptoProvider } from './provider/active-provider'
 import { fromBase64Url, toBase64Url } from './encoding'
 import {
   generateXWingSeed, XWING_CIPHERTEXT_BYTES, XWING_PUBLIC_KEY_BYTES, xwingDecapsulate, xwingEncapsulate, xwingPublicKey,
@@ -227,7 +228,7 @@ export interface SharedUnlockRecipientOffer {
  * installing the MK, and wipe the returned buffer when installation is cancelled.
  * This primitive neither authenticates a browser nor issues an Identity session. */
 export async function createSharedUnlockRecipientOffer(options: OfferOptions): Promise<SharedUnlockRecipientOffer> {
-  const sodium = await loadSodium()
+  await getCryptoProvider().ready()
   const seed = await generateXWingSeed()
   let state: ReturnType<typeof lifecycle>
   try {
@@ -262,7 +263,7 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
             if (state.isDisposed()) invalid('cancelled')
             key = await derive(xwingDecapsulate(kemCiphertext, seed), transcript, expected.direction)
             check()
-            try { plain = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ciphertext, transcript, nonce, key) }
+            try { plain = call((core) => core.xchachaOpen(ciphertext, transcript, nonce, key!)) }
             catch { invalid('authentication') }
             if (plain.length !== 32) invalid('authentication')
             check()
@@ -295,7 +296,7 @@ export interface SharedUnlockSourceOffer {
 /** Rejects a recipient key with another length or failing the FIPS 203 modulus check
  * (`public-key`). The shared secret stays in RAM until seal or disposal. */
 export async function createSharedUnlockSourceOffer(options: OfferOptions & { recipientPublicKey: string }): Promise<SharedUnlockSourceOffer> {
-  const sodium = await loadSodium()
+  await getCryptoProvider().ready()
   const recipientPublicKey = options.recipientPublicKey
   const recipientKey = bytes(recipientPublicKey, XWING_PUBLIC_KEY_BYTES, 'public-key')
   let encapsulated: Awaited<ReturnType<typeof xwingEncapsulate>>
@@ -325,8 +326,8 @@ export async function createSharedUnlockSourceOffer(options: OfferOptions & { re
               plain = new Uint8Array(masterKey)
               key = await derive(new Uint8Array(sharedSecret), transcript, expected.direction)
               check()
-              const nonce = sodium.randombytes_buf(24)
-              const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, transcript, null, nonce, key)
+              const nonce = getCryptoProvider().randomBytes(24)
+              const ciphertext = call((core) => core.xchachaSeal(plain!, transcript, nonce, key!))
               return { protocol: SHARED_UNLOCK_PROTOCOL, suite: SHARED_UNLOCK_SUITE,
                 context: { ...expected }, recipientPublicKey, kemCiphertext,
                 nonce: toBase64Url(nonce), ciphertext: toBase64Url(ciphertext) }

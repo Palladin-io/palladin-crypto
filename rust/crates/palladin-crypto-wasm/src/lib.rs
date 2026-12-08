@@ -8,6 +8,7 @@
 mod encoding;
 mod generators;
 mod identity;
+mod plaintext;
 mod primitives;
 mod protocol;
 

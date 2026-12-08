@@ -26,10 +26,14 @@ pub use sign_in::{SIGN_IN_FIELD_TYPE, SIGN_IN_FIELD_TYPE_V2};
 pub enum PlaintextError {
     #[error("Invalid JSON")]
     InvalidJson,
+    #[error("The encoded data was not valid for encoding utf-8")]
+    InvalidUtf8,
     #[error("Duplicate JSON property")]
     DuplicateProperty(String),
     #[error("Canonical Vault JSON permits bounded integers only")]
     NonCanonicalNumber,
+    #[error("Unsupported canonical JSON value")]
+    UnsupportedCanonical,
     #[error("Vault plaintext does not match its schema")]
     Schema,
     #[error("{0}")]
@@ -99,6 +103,13 @@ pub fn validated_member_secret(value: &Value) -> Result<MemberSecret, PlaintextE
     let mut value = Sensitive(value.clone());
     validate_member_secret(&mut value.0)?;
     Ok(VaultJson(value.take()))
+}
+
+/// The caller's object, unchanged, once a copy passed the schema and the policy. Projections
+/// read the object exactly as given (no defaults or trimming), as the TypeScript API does.
+pub fn checked_member_secret(value: &Value) -> Result<MemberSecret, PlaintextError> {
+    validated_member_secret(value)?;
+    Ok(VaultJson(value.clone()))
 }
 
 pub fn parse_member_vault_metadata(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
@@ -214,10 +225,10 @@ fn entry_type(secret: &MemberSecret) -> &str {
     secret.field("entryType").as_str().unwrap_or_default()
 }
 
+static EMPTY: std::sync::LazyLock<Map<String, Value>> = std::sync::LazyLock::new(Map::new);
+
 fn content(secret: &MemberSecret) -> &Map<String, Value> {
-    secret.0["content"]
-        .as_object()
-        .unwrap_or_else(|| unreachable!())
+    secret.0["content"].as_object().unwrap_or(&EMPTY)
 }
 
 fn custom_fields(secret: &MemberSecret) -> &[Value] {
@@ -228,9 +239,7 @@ fn custom_fields(secret: &MemberSecret) -> &[Value] {
 }
 
 fn access(secret: &MemberSecret) -> &Map<String, Value> {
-    secret.0["agentFieldAccess"]
-        .as_object()
-        .unwrap_or_else(|| unreachable!())
+    secret.0["agentFieldAccess"].as_object().unwrap_or(&EMPTY)
 }
 
 fn custom_field<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> {
@@ -240,6 +249,10 @@ fn custom_field<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> {
 }
 
 fn field_value<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> {
+    crate::js_value::defined(raw_field_value(secret, id))
+}
+
+fn raw_field_value<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> {
     match id {
         "memberLabel" | "agentLabel" | "description" | "icon" | "color" | "entryType" => {
             secret.0.get(id)

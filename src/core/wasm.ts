@@ -25,6 +25,11 @@ export function core(): Core {
   return bindings
 }
 
+/** Awaits once (as the former lazy library load did) and returns the initialized core. */
+export async function coreReady(): Promise<Core> {
+  return core()
+}
+
 type ErrorFactory = (kind: string, detail: string) => Error | undefined
 
 const STANDARD_ERRORS: Record<string, new (message: string) => Error> = {

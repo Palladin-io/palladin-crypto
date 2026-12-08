@@ -2,6 +2,8 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::js_value::defined;
+
 use super::js::{is_nfc, js_length, js_sort, js_trim, safe_integer};
 use super::{PlaintextError, sign_in};
 
@@ -99,6 +101,8 @@ pub(super) fn json_value(value: &Value) -> Checked {
         Value::Null | Value::Bool(_) | Value::String(_) => Ok(()),
         Value::Number(_) => ensure(safe_integer(value).is_some()),
         Value::Array(items) => items.iter().try_for_each(json_value),
+        // Tagged JavaScript values (bigint, typed arrays, non-finite numbers) are not JSON.
+        Value::Object(map) if map.keys().any(|key| key.starts_with("__palladin")) => fail(),
         Value::Object(map) => map.values().try_for_each(json_value),
     }
 }
@@ -245,7 +249,7 @@ pub(super) fn legacy_mobile_custom_field(value: &Value) -> Option<Value> {
     nfc(&object["label"], 1, 128).ok()?;
     nfc(&object["kind"], 1, 64).ok()?;
     json_value(&object["value"]).ok()?;
-    if let Some(flag) = object.get("includeInMemberIndex") {
+    if let Some(flag) = defined(object.get("includeInMemberIndex")) {
         boolean(flag).ok()?;
     }
     Some(json!({
@@ -341,7 +345,7 @@ fn script_parameter(value: &Value) -> Checked {
     let number = |value: &Value| ensure(value.is_number());
     let safe = |value: &Value| ensure(safe_integer(value).is_some());
     let enumeration = |check: &dyn Fn(&Value) -> Checked, max: usize| -> Checked {
-        match object.get("enum") {
+        match defined(object.get("enum")) {
             None => Ok(()),
             Some(items) => {
                 let items = array(items)?;
@@ -350,8 +354,9 @@ fn script_parameter(value: &Value) -> Checked {
             }
         }
     };
-    let optional =
-        |key: &str, check: &dyn Fn(&Value) -> Checked| object.get(key).map_or(Ok(()), check);
+    let optional = |key: &str, check: &dyn Fn(&Value) -> Checked| {
+        defined(object.get(key)).map_or(Ok(()), check)
+    };
     match kind {
         "string" => {
             optional("minLength", &|value| integer_between(value, 0, 8192))?;
@@ -387,7 +392,7 @@ pub(super) fn script_execution_metadata(value: &mut Value) -> Checked {
     let parameters = array(&object["parameters"])?;
     ensure(parameters.len() <= 32)?;
     parameters.iter().try_for_each(script_parameter)?;
-    object.get("returnResultToAgent").map_or(Ok(()), boolean)
+    defined(object.get("returnResultToAgent")).map_or(Ok(()), boolean)
 }
 
 fn content(entry_type: &str, value: &mut Value) -> Checked {
@@ -395,7 +400,11 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
         "key" => {
             let object = strict_mut(value, &["value", "notes", "customFields"], &["url"])?;
             nfc_any(&object["value"])?;
-            let url = object.entry("url").or_insert(Value::Null);
+            // zod `.optional().default(null)`: absent or undefined becomes null.
+            if defined(object.get("url")).is_none() {
+                object.insert("url".into(), Value::Null);
+            }
+            let url = &object["url"];
             nullable(url, nfc_any)?;
             nullable(&object["notes"], nfc_any)?;
             custom_fields(&object["customFields"])
@@ -431,7 +440,10 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
             nfc_any(&object["source"])?;
             one_of(&object["interpreter"], &["bash", "sh", "node", "python"])?;
             array(&object["refs"])?.iter().try_for_each(script_ref)?;
-            if let Some(execution) = object.get_mut("execution") {
+            if let Some(execution) = object
+                .get_mut("execution")
+                .filter(|value| defined(Some(&**value)).is_some())
+            {
                 script_execution_metadata(execution)?;
             }
             nullable(&object["notes"], nfc_any)?;
@@ -457,7 +469,7 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
                     .as_str()
                     .is_some_and(|text| digits(text, 12, 19)),
             )?;
-            if let Some(cvv) = object.get("cvv") {
+            if let Some(cvv) = defined(object.get("cvv")) {
                 ensure(cvv.as_str().is_some_and(|text| digits(text, 3, 4)))?;
             }
             ensure(object["expiryMonth"].as_str().is_some_and(|text| {
@@ -610,7 +622,7 @@ fn assert_policy(secret: &Value) -> Checked {
         .iter()
         .map(|field| (*field).to_owned())
         .collect();
-    if entry_type == "creditCard" && content.get("cvv").is_some() {
+    if entry_type == "creditCard" && defined(content.get("cvv")).is_some() {
         required.push("creditCard.cvv".into());
     }
     if entry_type == "key" && content["url"].is_string() {
@@ -770,7 +782,10 @@ pub(super) fn validate_agent_discovery(value: &mut Value) -> Checked {
         nfc_any(&field["id"])?;
         nfc_any(&field["value"])
     })?;
-    match object.get_mut("execution") {
+    match object
+        .get_mut("execution")
+        .filter(|value| defined(Some(&**value)).is_some())
+    {
         Some(execution) => script_execution_metadata(execution),
         None => Ok(()),
     }

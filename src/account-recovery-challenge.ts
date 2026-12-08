@@ -1,6 +1,7 @@
 import { fromBase64Url } from './encoding'
 import { wipe } from './sodium'
-import { loadSodium } from './sodium-loader'
+import { coreReady } from './core/wasm'
+import { getCryptoProvider } from './provider/active-provider'
 import { concatBytes, decodeUuid } from './vault-v2-bytes'
 import { deriveHkdfSha256, sha256Digest } from './portable-sha256'
 import {
@@ -70,9 +71,10 @@ export async function openAccountRecoveryChallenge(
   try {
     const expectedUserId = decodeUuid(userId)
     if (recipientPrivateKey.length !== KEY_BYTES) throw new AccountRecoveryChallengeError('aead-failure')
-    const sodium = await loadSodium()
-    publicKey = sodium.crypto_scalarmult_base(recipientPrivateKey)
-    opened = sodium.crypto_box_seal_open(sealed, publicKey, recipientPrivateKey)
+    const provider = getCryptoProvider()
+    await provider.ready()
+    publicKey = provider.scalarMultBase(recipientPrivateKey)
+    opened = provider.boxSealOpen(sealed, publicKey, recipientPrivateKey)
     if (opened.length !== ACCOUNT_RECOVERY_CHALLENGE_PLAINTEXT_BYTES
       || !equalBytes(opened.subarray(0, USER_ID_OFFSET), MAGIC)
       || !equalBytes(opened.subarray(USER_ID_OFFSET, SECRET_OFFSET), expectedUserId)) {
@@ -107,7 +109,7 @@ export async function openAccountRecoveryChallengeV2(
   try {
     const user = decodeUuid(userId)
     if (memberPrivateKey.length !== XWING_SEED_BYTES) throw new AccountRecoveryChallengeError('aead-failure')
-    await loadSodium()
+    await coreReady()
     const kemCiphertext = sealed.subarray(0, XWING_CIPHERTEXT_BYTES)
     sharedSecret = xwingDecapsulate(kemCiphertext, memberPrivateKey)
     const info = concatBytes(RECOVERY_V2_MAGIC, user, sha256Digest(xwingPublicKey(memberPrivateKey)), sha256Digest(kemCiphertext))

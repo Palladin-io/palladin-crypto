@@ -21,10 +21,18 @@ MCP-agent clients can decrypt it.
   coordinate a migration before publishing.
 - **No secrets, ever.** Nothing here logs, throws, or returns key material,
   passwords, mnemonics, or generated codes. This repo is public.
-- **No remote code.** `libsodium-wrappers` and `hash-wasm` embed their WASM as
-  in-JS base64 and are kept as external runtime deps so the consumer bundles
-  them — required by the extension's MV3 CSP (no remote script). The `@noble/*`
-  dependencies are pure JavaScript and are bundled the same way.
+- **One Rust core.** Algorithms and Vault protocol code live in `rust/`
+  (`palladin-mldsa`, `palladin-crypto-primitives`, `palladin-crypto`). The npm
+  package is a TypeScript facade over `palladin-crypto-wasm`; do not add
+  JavaScript crypto implementations or call crypto libraries from `src/`.
+- **No remote code.** The core is embedded as base64 (`npm run build:wasm`) and
+  instantiated synchronously; nothing is fetched at run time, as the extension's
+  MV3 CSP requires. `libsodium-wrappers` remains only behind the deprecated
+  public `loadSodium()` export.
+- **Removal gate.** A TypeScript implementation is replaced only after
+  `npm run test:differential` (frozen reference in `differential/reference`,
+  10 000 generated cases per deterministic property, cross-implementation
+  matrix for randomized operations, positive and negative vectors) passes.
 - **Key wrapper suites come from the registry.** Product code uses
   `sealKey`/`openKey` with a `wrapperSuiteId`; algorithm code lives only in
   `src/key-wrapper/suites/`. A new suite needs a palladin-protocol registry
@@ -39,8 +47,9 @@ MCP-agent clients can decrypt it.
 
 The public API routes through a swappable `CryptoProvider`:
 
-- `LibsodiumProvider` — the only live implementation (XSalsa20-Poly1305 secretbox,
-  X25519 `crypto_box_seal`, Argon2id via `hash-wasm`).
+- `LibsodiumProvider` — the only live implementation (name kept for API
+  stability): XSalsa20-Poly1305 secretbox, X25519 `crypto_box_seal` and
+  Argon2id, all in the Rust core and byte-identical to libsodium/hash-wasm.
 - `WebCryptoProvider` — reserved, empty slot for the passkeys work (ECDSA P-256).
   Implements the contract but every method throws `NotImplementedError`. Do not
   wire it into `getCryptoProvider()`.
@@ -52,7 +61,11 @@ scheme, so they do not route through the provider.
 ## Layout
 
 ```
+rust/                      # Cargo workspace: the Rust core (see rust/Cargo.toml)
+vectors/                   # pinned protocol fixtures, ACVP and reference vectors (SHA256SUMS)
+differential/              # removal gate: frozen pre-Rust TypeScript + fast-check properties
 src/
+  core/                    # wasm loader, error mapping, JSON transport (generated/ is git-ignored)
   index.ts                 # public barrel
   provider/                # CryptoProvider contract + implementations
   sodium-loader.ts         # lazy libsodium WASM init
@@ -75,7 +88,12 @@ src/
 
 ## Build & test
 
+- `npm run build:wasm` - builds the Rust core for wasm32 and embeds it (needs the
+  pinned Rust toolchain, `wasm-bindgen-cli` matching `rust/Cargo.lock`, and LLVM
+  clang with the wasm32 backend for the vendored C; set `CC_wasm32_unknown_unknown`).
 - `npm run build` / `npm run prepare` - tsup, emits ESM + CJS + `.d.ts` to `dist/`.
+- `cd rust && cargo test --workspace` - Rust unit, ACVP/RFC and vector tests.
+- `npm run test:differential` - the removal gate.
 - Public npm releases come from signed GitHub release tags through npm trusted
   publishing with provenance. The browser extension consumes the reviewed
   registry release; remaining consumer cutovers are still coordinated. Consumers

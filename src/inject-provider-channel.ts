@@ -1,6 +1,6 @@
 import { deriveHkdfSha256, sha256Digest } from './portable-sha256'
 import { fromBase64Url, toBase64Url } from './encoding'
-import { loadSodium } from './sodium-loader'
+import { coreReady } from './core/wasm'
 import { generateXWingSeed, xwingDecapsulate, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
 import { SIGNATURE_SUITE, SIGNING_KEY_KIND } from './signature-suite/registry'
 import { signingKeyFingerprint, verifyWithSuite, type PinnedSigningKey, type SigningKeyPublication } from './signature-suite/signature-suite'
@@ -216,13 +216,13 @@ class SecureChannel implements InjectSecureChannel {
     if (!(plaintext instanceof Uint8Array) || plaintext.length < 1 || plaintext.length > MAX_PLAINTEXT_BYTES) {
       throw new TypeError('Secure-frame plaintext exceeds the permitted size')
     }
-    const sodium = await loadSodium()
+    const core = await coreReady()
     this.assertActive()
     const sequence = this.outboundSequence
     const nonce = frameNonce(this.outboundNonceBase, sequence)
     const aad = frameAad(this.sessionId, 'extension-to-host', sequence)
     try {
-      const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plaintext, aad, null, nonce, this.outboundKey)
+      const ciphertext = core.xchachaSeal(plaintext, aad, nonce, this.outboundKey)
       this.outboundSequence += 1n
       return {
         protocol: INJECT_PROVIDER_SESSION_PROTOCOL,
@@ -232,8 +232,8 @@ class SecureChannel implements InjectSecureChannel {
         ciphertext: toBase64Url(ciphertext),
       }
     } finally {
-      sodium.memzero(nonce)
-      sodium.memzero(aad)
+      wipeBytes(nonce)
+      wipeBytes(aad)
     }
   }
 
@@ -253,7 +253,7 @@ class SecureChannel implements InjectSecureChannel {
       fail('frame')
     }
     try {
-      const sodium = await loadSodium()
+      const core = await coreReady()
       this.assertActive()
       if (sequence !== this.inboundSequence) fail('frame')
       const nonce = frameNonce(this.inboundNonceBase, sequence)
@@ -261,15 +261,15 @@ class SecureChannel implements InjectSecureChannel {
       try {
         let plaintext: Uint8Array
         try {
-          plaintext = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ciphertext, aad, nonce, this.inboundKey)
+          plaintext = core.xchachaOpen(ciphertext, aad, nonce, this.inboundKey)
         } catch {
           return fail('authentication')
         }
         this.inboundSequence += 1n
         return plaintext
       } finally {
-        sodium.memzero(nonce)
-        sodium.memzero(aad)
+        wipeBytes(nonce)
+        wipeBytes(aad)
       }
     } finally {
       ciphertext.fill(0)
@@ -299,8 +299,8 @@ class SecureChannel implements InjectSecureChannel {
  * lives in RAM until acceptReady or dispose.
  */
 export async function createInjectClientSession(options: CreateInjectClientSessionOptions): Promise<InjectClientSession> {
-  const sodium = await loadSodium()
-  return createInjectClientSessionWithMaterial(options, await generateXWingSeed(), sodium.randombytes_buf(NONCE_BYTES))
+  const core = await coreReady()
+  return createInjectClientSessionWithMaterial(options, await generateXWingSeed(), core.randomBytes(NONCE_BYTES))
 }
 
 /** Fixed material exists only to reproduce the shared protocol vectors; production uses {@link createInjectClientSession}. */
@@ -315,7 +315,7 @@ export async function createInjectClientSessionWithMaterial(
   if (!EXTENSION_ORIGIN.test(options.extensionOrigin)) throw new TypeError('Invalid browser extension origin')
   const offer = parseInjectSessionOffer(options.offer)
   const hostSigningPublicKey = exactBytes(offer.hostSigningPublicKey, HOST_PUBLIC_KEY_BYTES)
-  const sodium = await loadSodium()
+  const core = await coreReady()
   const extensionKemPublicKey = xwingPublicKey(kemSeed)
   const openFrame: InjectSessionOpen = {
     protocol: INJECT_PROVIDER_SESSION_PROTOCOL,
@@ -342,8 +342,8 @@ export async function createInjectClientSessionWithMaterial(
   const dispose = (): void => {
     if (disposed) return
     disposed = true
-    sodium.memzero(kemSeed)
-    sodium.memzero(extensionNonce)
+    wipeBytes(kemSeed)
+    wipeBytes(extensionNonce)
   }
 
   return {
@@ -383,14 +383,14 @@ export async function createInjectClientSessionWithMaterial(
           }
           const sessionIdBytes = sha256Digest(concat(textEncoder.encode(SESSION_ID_PREFIX), signedTranscript, signature))
           const expectedSessionId = toBase64Url(sessionIdBytes)
-          sodium.memzero(sessionIdBytes)
+          wipeBytes(sessionIdBytes)
           if (ready.sessionId !== expectedSessionId) fail('session-id')
           if (disposed) fail('disposed')
           const shared = xwingDecapsulate(kemCiphertext, kemSeed)
           const salt = sha256Digest(signedTranscript)
           const material = deriveHkdfSha256(shared, salt, textEncoder.encode(SESSION_KEYS_INFO), 112)
-          sodium.memzero(shared)
-          sodium.memzero(salt)
+          wipeBytes(shared)
+          wipeBytes(salt)
           try {
             const channel = new SecureChannel(
               expectedSessionId,
@@ -402,13 +402,13 @@ export async function createInjectClientSessionWithMaterial(
             dispose()
             return channel
           } finally {
-            sodium.memzero(material)
+            wipeBytes(material)
           }
         } finally {
-          sodium.memzero(signedTranscript)
-          sodium.memzero(hostNonce)
-          sodium.memzero(kemCiphertext)
-          sodium.memzero(signature)
+          wipeBytes(signedTranscript)
+          wipeBytes(hostNonce)
+          wipeBytes(kemCiphertext)
+          wipeBytes(signature)
         }
       } catch (error) {
         dispose()
@@ -417,4 +417,8 @@ export async function createInjectClientSessionWithMaterial(
     },
     dispose,
   }
+}
+
+function wipeBytes(bytes: Uint8Array): void {
+  bytes.fill(0)
 }

@@ -4,7 +4,7 @@ import { MAX_ENCODED_SUITE_PAYLOAD_BYTES, VAULT_XCHACHA20_POLY1305_V1 } from './
 import { encodeCanonicalEnvelopeAad } from './canonical-aad'
 import { fromBase64, fromBase64Url, toBase64Url } from './encoding'
 import { deriveVaultSubkey } from './hkdf'
-import { loadSodium } from './sodium-loader'
+import { call } from './core/wasm'
 import { wipe } from './sodium'
 import { assertEnvelopeScope, openVaultEnvelope, toEnvelopeDescriptor, type VaultEnvelopeContract } from './vault-envelope'
 import { deriveRecipientPublicKey, openKey, type KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
@@ -101,15 +101,14 @@ export async function verifyEncryptedReasonSignature(
   new DataView(transcript.buffer).setUint16(transcriptOffset, wrapperSuite.length); transcriptOffset += 2
   transcript.set(wrapperSuite, transcriptOffset); transcriptOffset += wrapperSuite.length
   transcript.set(encodedWrapper, transcriptOffset)
-  const sodium = await loadSodium()
   try {
     const fingerprint = fingerprint32ByteKey(signingPublicKey, SIGNING_KEY_KIND.agentSigning)
     const fingerprintMatches = toBase64Url(fingerprint) === agentSigning.keyFingerprint
     wipe(fingerprint)
-    if (signingPublicKey.length !== sodium.crypto_sign_PUBLICKEYBYTES
-      || signature.length !== sodium.crypto_sign_BYTES
+    if (signingPublicKey.length !== 32
+      || signature.length !== 64
       || !fingerprintMatches
-      || !sodium.crypto_sign_verify_detached(signature, transcript, signingPublicKey)) {
+      || !call((core) => core.ed25519Verify(signingPublicKey, transcript, signature))) {
       throw new Error('Encrypted reason signature is invalid')
     }
   } finally {

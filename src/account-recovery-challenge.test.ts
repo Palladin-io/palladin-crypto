@@ -9,6 +9,7 @@ import {
   openAccountRecoveryChallenge,
 } from './account-recovery-challenge'
 import { fromBase64Url, toBase64Url } from './encoding'
+import { getCryptoProvider } from './provider/active-provider'
 import { loadSodium } from './sodium-loader'
 import * as publicApi from './index'
 
@@ -58,14 +59,15 @@ describe('openAccountRecoveryChallenge', () => {
   })
 
   it('wipes the opened plaintext on success and rejection', async () => {
-    const sodium = await loadSodium()
+    const provider = getCryptoProvider()
+    await provider.ready()
     const opened: Uint8Array[] = []
-    const original = sodium.crypto_box_seal_open.bind(sodium)
-    vi.spyOn(sodium, 'crypto_box_seal_open').mockImplementation(((...args: Parameters<typeof original>) => {
+    const original = provider.boxSealOpen.bind(provider)
+    vi.spyOn(provider, 'boxSealOpen').mockImplementation((...args: Parameters<typeof original>) => {
       const result = original(...args)
-      opened.push(result as unknown as Uint8Array)
+      opened.push(result)
       return result
-    }) as typeof sodium.crypto_box_seal_open)
+    })
 
     await openAccountRecoveryChallenge(vectors.valid.sealedChallenge, vectors.userId, privateKey())
     const other = vectors.negative.find((vector) => vector.name === 'other-user-id')!

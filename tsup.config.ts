@@ -1,10 +1,9 @@
 import { defineConfig } from 'tsup'
 
 /**
- * Library build. `libsodium-wrappers` and `hash-wasm` are kept external
- * (declared as runtime dependencies) so the consuming app bundles them —
- * both ship their WASM embedded as base64 in-JS, so nothing is fetched as
- * remote code (a hard requirement for the MV3 browser extension).
+ * Library build. The Rust core is bundled as embedded base64 WASM, so nothing
+ * is fetched as remote code (a hard requirement for the MV3 browser
+ * extension). Runtime dependencies stay external for the consumer to bundle.
  */
 export default defineConfig({
   entry: ['src/index.ts'],

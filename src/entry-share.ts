@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { fromBase64, toBase64 } from './encoding'
-import { loadSodium } from './sodium-loader'
+import { call } from './core/wasm'
 import { wipe } from './sodium'
 import { concatBytes, decodeUuid, encodeU32, encodeU64 } from './vault-v2-bytes'
 
@@ -96,17 +96,16 @@ export async function prepareEntryShare(
   scope: EntryShareScope,
   snapshot: EntryShareSnapshot,
 ): Promise<PreparedEntryShare> {
-  const s = await loadSodium()
   const aad = entryShareAad(scope)
   const plaintext = snapshotBytes(snapshot)
   let key: Uint8Array | undefined
   let accessToken: Uint8Array | undefined
   try {
     if (plaintext.byteLength + TAG_BYTES > MAXIMUM_CIPHERTEXT_BYTES) throw invalidSnapshot()
-    key = s.randombytes_buf(KEY_BYTES)
-    accessToken = s.randombytes_buf(KEY_BYTES)
-    const nonce = s.randombytes_buf(NONCE_BYTES)
-    const ciphertext = s.crypto_aead_xchacha20poly1305_ietf_encrypt(plaintext, aad, null, nonce, key)
+    key = call((core) => core.randomBytes(KEY_BYTES))
+    accessToken = call((core) => core.randomBytes(KEY_BYTES))
+    const nonce = call((core) => core.randomBytes(NONCE_BYTES))
+    const ciphertext = call((core) => core.xchachaSeal(plaintext, aad, nonce, key!))
     return { nonce: toBase64(nonce), ciphertext: toBase64(ciphertext), key, accessToken }
   } catch {
     if (key) wipe(key)
@@ -137,8 +136,7 @@ export async function openEntryShare(
     const nonce = decodeCiphertext(packet.nonce, NONCE_BYTES)
     const ciphertext = decodeCiphertext(packet.ciphertext, MAXIMUM_CIPHERTEXT_BYTES)
     if (nonce.length !== NONCE_BYTES || ciphertext.length < TAG_BYTES) throw invalidSnapshot()
-    const s = await loadSodium()
-    plaintext = s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, ciphertext, aad, nonce, key)
+    plaintext = call((core) => core.xchachaOpen(ciphertext, aad, nonce, key))
     return parseEntryShareSnapshot(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)))
   } catch {
     throw invalidSnapshot()

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import rawFixture from './fixtures/shared-unlock-v2/fixtures.json'
 import rawNegative from './fixtures/shared-unlock-v2/negative-fixtures.json'
+import { getCryptoProvider } from './provider/active-provider'
 import { loadSodium } from './sodium-loader'
 import { fromBase64Url, toBase64Url } from './encoding'
 import {
@@ -104,12 +105,12 @@ for (const vector of fixture.positive) {
       masterKey.fill(0)
     })
     it('seals the golden envelope byte for byte and wipes its shared secret without changing the caller MK', async () => {
-      const sodium = await loadSodium()
+      const provider = getCryptoProvider()
       const offer = await sourceOffer()
       expect(offer.kemCiphertext).toBe(vector.envelope.kemCiphertext)
       const source = offer.bind(expected, vector.transcriptHash)
       const masterKey = bytes(vector.synthetic.masterKey)
-      vi.spyOn(sodium, 'randombytes_buf').mockReturnValueOnce(bytes(vector.envelope.nonce) as never)
+      vi.spyOn(provider, 'randomBytes').mockReturnValueOnce(bytes(vector.envelope.nonce))
       expect(await source.seal(masterKey)).toEqual(vector.envelope)
       expect(masterKey).toEqual(bytes(vector.synthetic.masterKey))
       expect(kem.lastSharedSecret!.every(byte => byte === 0)).toBe(true)

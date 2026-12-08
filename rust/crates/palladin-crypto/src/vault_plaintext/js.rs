@@ -17,7 +17,7 @@ pub(crate) const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// Strict UTF-8 → JSON value, rejecting duplicate object keys at any depth.
 pub(crate) fn parse_json(bytes: &[u8]) -> Result<Value, PlaintextError> {
-    let text = std::str::from_utf8(bytes).map_err(|_| PlaintextError::InvalidJson)?;
+    let text = std::str::from_utf8(bytes).map_err(|_| PlaintextError::InvalidUtf8)?;
     reject_duplicate_keys(text)?;
     serde_json::from_str(text).map_err(|_| PlaintextError::InvalidJson)
 }
@@ -279,6 +279,13 @@ fn write_canonical(value: &Value, output: &mut String) -> Result<(), PlaintextEr
                 write_canonical(item, output)?;
             }
             output.push(']');
+        }
+        Value::Object(map) if map.keys().any(|key| key.starts_with("__palladin")) => {
+            return Err(if map.contains_key("__palladinNumber") {
+                PlaintextError::NonCanonicalNumber
+            } else {
+                PlaintextError::UnsupportedCanonical
+            });
         }
         Value::Object(map) => {
             let mut keys: Vec<&String> = map.keys().collect();

@@ -7,7 +7,7 @@ import { fromBase64Url, toBase64Url } from './encoding'
 import type { CanonicalEnvelopeAad, EncodedSuitePayload } from './envelope'
 import { getCryptoProvider } from './provider/active-provider'
 import { wipe } from './sodium'
-import { loadSodium } from './sodium-loader'
+import { call } from './core/wasm'
 import {
   SCRIPT_EXECUTION_CONTRACT_VERSION,
   SCRIPT_EXECUTION_PARAMETER_MAX_COUNT,
@@ -1186,11 +1186,11 @@ async function normalizeVaultSigningKey(
   if (!(value instanceof Uint8Array) || (value.length !== 32 && value.length !== 64)) {
     throw new RangeError('Vault signing private key must be a 32-byte seed or 64-byte Ed25519 key')
   }
-  const sodium = await loadSodium()
   const seed = new Uint8Array(value.subarray(0, 32))
   try {
-    const pair = sodium.crypto_sign_seed_keypair(seed)
-    if (value.length === 64 && !sodium.memcmp(pair.privateKey, value)) {
+    const derivedPublicKey = call((core) => core.ed25519PublicKey(seed))
+    const pair = { publicKey: derivedPublicKey, privateKey: new Uint8Array([...seed, ...derivedPublicKey]) }
+    if (value.length === 64 && !equalKeys(pair.privateKey, value)) {
       wipe(pair.publicKey)
       wipe(pair.privateKey)
       throw new Error('Vault signing private key is not canonical')
@@ -1203,6 +1203,12 @@ async function normalizeVaultSigningKey(
   } finally {
     wipe(seed)
   }
+}
+
+function equalKeys(left: Uint8Array, right: Uint8Array): boolean {
+  let difference = left.length ^ right.length
+  for (let index = 0; index < Math.min(left.length, right.length); index++) difference |= left[index] ^ right[index]
+  return difference === 0
 }
 
 function canonicalObject(value: unknown): CanonicalJson {
