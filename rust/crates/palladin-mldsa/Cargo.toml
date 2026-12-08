@@ -1,0 +1,31 @@
+[package]
+name = "palladin-mldsa"
+description = "ML-DSA-65 (FIPS 204) for Palladin over the vendored, formally verified mldsa-native."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0 AND (Apache-2.0 OR ISC OR MIT)"
+repository.workspace = true
+publish.workspace = true
+links = "palladin_mldsa65"
+include = ["src", "build.rs", "native", "third_party", "Cargo.toml"]
+
+[dependencies]
+getrandom.workspace = true
+zeroize.workspace = true
+
+[build-dependencies]
+cc.workspace = true
+sha2 = { workspace = true, features = ["std"] }
+
+[dev-dependencies]
+hex = { workspace = true, features = ["std"] }
+ml-dsa.workspace = true
+serde_json.workspace = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

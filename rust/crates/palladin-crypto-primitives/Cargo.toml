@@ -1,0 +1,39 @@
+[package]
+name = "palladin-crypto-primitives"
+description = "Palladin's audited building blocks: AEADs, sealed boxes, KDFs, hashes, X25519, Ed25519, X-Wing, Argon2id and BIP39."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
+argon2.workspace = true
+blake2.workspace = true
+bip39.workspace = true
+chacha20poly1305.workspace = true
+crypto_box.workspace = true
+crypto_secretbox.workspace = true
+ed25519-dalek.workspace = true
+getrandom.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+libcrux-ml-kem.workspace = true
+sha2.workspace = true
+sha3.workspace = true
+shake.workspace = true
+subtle.workspace = true
+x25519-dalek.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+hex = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

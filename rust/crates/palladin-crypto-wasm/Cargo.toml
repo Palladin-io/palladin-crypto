@@ -1,0 +1,24 @@
+[package]
+name = "palladin-crypto-wasm"
+description = "wasm-bindgen facade over palladin-crypto for the @palladin/crypto npm package."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+palladin-crypto-primitives.workspace = true
+palladin-mldsa.workspace = true
+wasm-bindgen.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+
+[lints]
+workspace = true
