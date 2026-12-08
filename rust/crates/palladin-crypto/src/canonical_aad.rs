@@ -122,7 +122,7 @@ fn to_bigint(value: Option<&Value>, label: &str) -> Result<i128, JsError> {
 }
 
 /// `BigInt(string)`: trimmed; empty is zero; decimal with an optional sign, or 0x/0o/0b.
-fn js_bigint_from_string(text: &str) -> Option<i128> {
+pub(crate) fn js_bigint_from_string(text: &str) -> Option<i128> {
     let trimmed = crate::vault_plaintext::js::js_trim(text);
     if trimmed.is_empty() {
         return Some(0);

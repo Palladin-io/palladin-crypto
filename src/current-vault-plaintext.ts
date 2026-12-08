@@ -149,7 +149,7 @@ export class PlaintextSchemaError extends Error {
   }
 }
 
-const plaintextError = (kind: string, detail: string): Error | undefined =>
+export const plaintextError = (kind: string, detail: string): Error | undefined =>
   kind === 'PlaintextSchemaError' ? new PlaintextSchemaError(detail) : undefined
 
 /** Caller values cross to the core with `undefined`, bigint and non-finite numbers preserved. */

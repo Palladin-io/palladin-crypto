@@ -1,44 +1,20 @@
-import { z } from 'zod'
-import { fromBase64, toBase64 } from './encoding'
+import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { wipe } from './sodium'
-import { concatBytes, decodeUuid, encodeU32, encodeU64 } from './vault-v2-bytes'
+import { toBase64 } from './encoding'
 
-const MAXIMUM_CIPHERTEXT_BYTES = 262_144
-const KEY_BYTES = 32
-const NONCE_BYTES = 24
-const TAG_BYTES = 16
-const DOMAIN = new TextEncoder().encode('PLDN-ENTRY-SHARE-v1')
-
-const fieldSchema = z.strictObject({
-  id: z.string().min(1).max(160),
-  label: z.string().max(256),
-  type: z.enum(['text', 'multiline', 'concealed', 'totp']),
-  value: z.string().max(MAXIMUM_CIPHERTEXT_BYTES),
-})
-
-const nativeFieldTypes: Readonly<Record<string, z.infer<typeof fieldSchema>['type']>> = {
-  'credential.username': 'text', 'credential.password': 'concealed', 'credential.url': 'text',
-  'credential.totp': 'totp', 'key.value': 'concealed', 'key.url': 'text',
-  'script.source': 'multiline', 'script.interpreter': 'text',
-  'creditCard.cardholderName': 'text', 'creditCard.cardNumber': 'concealed',
-  'creditCard.cvv': 'concealed',
-  'creditCard.expiryMonth': 'text', 'creditCard.expiryYear': 'text',
-  'creditCard.billingAddress': 'multiline', notes: 'multiline', description: 'multiline',
+export interface EntryShareField {
+  id: string
+  label: string
+  type: 'text' | 'multiline' | 'concealed' | 'totp'
+  value: string
 }
 
-const snapshotSchema = z.strictObject({
-  schema: z.literal('palladin.entry-share.v1'),
-  title: z.string().min(1).max(512),
-  entryType: z.enum(['key', 'credential', 'script', 'creditCard']),
-  fields: z.array(fieldSchema).min(1).max(256),
-}).refine((value) => new Set(value.fields.map((field) => field.id)).size === value.fields.length)
-  .refine((value) => value.fields.every((field) => field.id.startsWith('custom:') && field.id.length > 7
-    || Object.hasOwn(nativeFieldTypes, field.id) && nativeFieldTypes[field.id] === field.type
-      && (field.id === 'notes' || field.id === 'description' || field.id.startsWith(`${value.entryType}.`))))
-
-export type EntryShareField = z.infer<typeof fieldSchema>
-export type EntryShareSnapshot = z.infer<typeof snapshotSchema>
+export interface EntryShareSnapshot {
+  schema: 'palladin.entry-share.v1'
+  title: string
+  entryType: 'key' | 'credential' | 'script' | 'creditCard'
+  fields: EntryShareField[]
+}
 
 export interface EntryShareScope {
   shareId: string
@@ -59,68 +35,29 @@ export interface PreparedEntryShare extends EntryShareCiphertext {
   accessToken: Uint8Array
 }
 
-function invalidSnapshot(): Error {
-  return new Error('Invalid Entry sharing snapshot')
-}
-
 export function parseEntryShareSnapshot(value: unknown): EntryShareSnapshot {
-  const parsed = snapshotSchema.safeParse(value)
-  // Zod diagnostics must not escape this boundary: they may contain secret input.
-  if (!parsed.success) throw invalidSnapshot()
-  return parsed.data
-}
-
-function snapshotBytes(snapshot: EntryShareSnapshot): Uint8Array {
-  const encoded = new TextEncoder().encode(JSON.stringify(parseEntryShareSnapshot(snapshot)))
-  try { return Uint8Array.from(encoded) }
-  finally { wipe(encoded) }
-}
-
-function encodeExpiry(value: string): Uint8Array {
-  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/.exec(value)
-  if (!match) throw invalidSnapshot()
-  const milliseconds = Date.parse(`${match[1]}Z`)
-  if (!Number.isSafeInteger(milliseconds) || milliseconds < 0
-    || new Date(milliseconds).toISOString() !== `${match[1]}.000Z`) throw invalidSnapshot()
-  return concatBytes(encodeU64(BigInt(milliseconds / 1000)),
-    encodeU32(Number((match[2] ?? '').padEnd(9, '0'))))
+  return JSON.parse(call((core) => core.entryShareSnapshot(toCoreJson(value)))) as EntryShareSnapshot
 }
 
 export function entryShareAad(scope: EntryShareScope): Uint8Array {
-  return concatBytes(DOMAIN, decodeUuid(scope.shareId), decodeUuid(scope.organizationId),
-    decodeUuid(scope.vaultId), decodeUuid(scope.entryId), encodeU64(scope.sourceRevision),
-    encodeExpiry(scope.expiresAt))
+  return call((core) => core.entryShareAad(toCoreJson(scope)))
 }
 
 export async function prepareEntryShare(
   scope: EntryShareScope,
   snapshot: EntryShareSnapshot,
 ): Promise<PreparedEntryShare> {
-  const aad = entryShareAad(scope)
-  const plaintext = snapshotBytes(snapshot)
-  let key: Uint8Array | undefined
-  let accessToken: Uint8Array | undefined
+  const prepared = call((core) => core.entrySharePrepare(toCoreJson(scope), toCoreJson(snapshot)))
   try {
-    if (plaintext.byteLength + TAG_BYTES > MAXIMUM_CIPHERTEXT_BYTES) throw invalidSnapshot()
-    key = call((core) => core.randomBytes(KEY_BYTES))
-    accessToken = call((core) => core.randomBytes(KEY_BYTES))
-    const nonce = call((core) => core.randomBytes(NONCE_BYTES))
-    const ciphertext = call((core) => core.xchachaSeal(plaintext, aad, nonce, key!))
-    return { nonce: toBase64(nonce), ciphertext: toBase64(ciphertext), key, accessToken }
-  } catch {
-    if (key) wipe(key)
-    if (accessToken) wipe(accessToken)
-    throw invalidSnapshot()
+    return {
+      key: prepared.slice(0, 32),
+      accessToken: prepared.slice(32, 64),
+      nonce: toBase64(prepared.subarray(64, 88)),
+      ciphertext: toBase64(prepared.subarray(88)),
+    }
   } finally {
-    wipe(plaintext)
+    prepared.fill(0)
   }
-}
-
-function decodeCiphertext(value: string, maximumBytes: number): Uint8Array {
-  if (value.length > Math.ceil(maximumBytes / 3) * 4) throw invalidSnapshot()
-  const bytes = fromBase64(value)
-  if (bytes.length > maximumBytes || toBase64(bytes) !== value) throw invalidSnapshot()
-  return bytes
 }
 
 export async function openEntryShare(
@@ -129,18 +66,8 @@ export async function openEntryShare(
   requestedShareId: string,
   key: Uint8Array,
 ): Promise<EntryShareSnapshot> {
-  let plaintext: Uint8Array | undefined
-  try {
-    if (authority.shareId !== requestedShareId || key.byteLength !== KEY_BYTES) throw invalidSnapshot()
-    const aad = entryShareAad(authority)
-    const nonce = decodeCiphertext(packet.nonce, NONCE_BYTES)
-    const ciphertext = decodeCiphertext(packet.ciphertext, MAXIMUM_CIPHERTEXT_BYTES)
-    if (nonce.length !== NONCE_BYTES || ciphertext.length < TAG_BYTES) throw invalidSnapshot()
-    plaintext = call((core) => core.xchachaOpen(ciphertext, aad, nonce, key))
-    return parseEntryShareSnapshot(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)))
-  } catch {
-    throw invalidSnapshot()
-  } finally {
-    if (plaintext) wipe(plaintext)
-  }
+  if (!(key instanceof Uint8Array)) throw new Error('Invalid Entry sharing snapshot')
+  return JSON.parse(call((core) => core.entryShareOpen(
+    toCoreJson(packet), toCoreJson(authority), toCoreJson(requestedShareId), key,
+  ))) as EntryShareSnapshot
 }

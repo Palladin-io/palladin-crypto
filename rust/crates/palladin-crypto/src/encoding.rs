@@ -110,6 +110,22 @@ pub fn from_base64_url(
     Ok(decoded)
 }
 
+impl EncodingError {
+    /// The JavaScript error the TypeScript encoding facade throws for this failure.
+    #[must_use]
+    pub fn js_error(self) -> crate::canonical_aad::JsError {
+        let kind = match self {
+            Self::EncodedTooLong | Self::DecodedTooLong => "RangeError",
+            Self::InvalidBase64 => "DOMException",
+            _ => "TypeError",
+        };
+        crate::canonical_aad::JsError {
+            kind,
+            message: self.to_string(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

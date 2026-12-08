@@ -1,4 +1,6 @@
-import { fromBase64Url, toBase64Url } from './encoding'
+import { toCoreJson } from './core/json'
+import { call } from './core/wasm'
+import { toBase64Url } from './encoding'
 import { SIGNATURE_SUITE } from './signature-suite/registry'
 import { generateSigningKeyPair, signWithSuite } from './signature-suite/signature-suite'
 import { wipe } from './sodium'
@@ -7,7 +9,6 @@ import { wipe } from './sodium'
 export const SHARED_UNLOCK_IDENTITY_PROOF_PROTOCOL = 'palladin.shared-unlock.identity-proof.v2' as const
 const SIGNATURE_SUITE_ID = SIGNATURE_SUITE.ed25519MlDsa65
 const SIGNATURE_CONTEXT = 'PLDNV2SIG:SHARED-UNLOCK-PROOF:'
-const PUBLIC_KEY_BYTES = 1984
 export type SharedUnlockProofPurpose = 'consume' | 'commit'
 export interface SharedUnlockIdentityProofContext {
   operationId: string
@@ -18,20 +19,8 @@ export interface SharedUnlockIdentityProofContext {
 }
 const fields = ['operationId', 'challenge', 'transcriptHash', 'issuedAtMs', 'expiresAtMs'] as const
 function reject(): never { throw new Error('Shared unlock Identity proof rejected') }
-function binary(value: unknown, length = 32): string {
-  if (typeof value !== 'string') reject()
-  try { if (fromBase64Url(value, length).length !== length) reject() } catch { reject() }
-  return value
-}
 function snapshot(value: SharedUnlockIdentityProofContext): Readonly<SharedUnlockIdentityProofContext> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) ||
-    Object.keys(value).length !== fields.length || Object.keys(value).some(key => !fields.includes(key as typeof fields[number])) ||
-    typeof value.operationId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value.operationId) ||
-    value.operationId === '00000000-0000-0000-0000-000000000000' ||
-    !Number.isSafeInteger(value.issuedAtMs) || !Number.isSafeInteger(value.expiresAtMs) ||
-    value.issuedAtMs <= 0 || value.expiresAtMs <= value.issuedAtMs || value.expiresAtMs - value.issuedAtMs > 30_000) reject()
-  binary(value.challenge)
-  binary(value.transcriptHash)
+  if (!call((core) => core.sharedUnlockIdentityProofContext(toCoreJson(value)))) reject()
   return Object.freeze({ ...value })
 }
 export function encodeSharedUnlockIdentityProof(
@@ -39,24 +28,7 @@ export function encodeSharedUnlockIdentityProof(
   recipientProofPublicKey: string,
   purpose: SharedUnlockProofPurpose,
 ): Uint8Array {
-  const c = snapshot(expected)
-  binary(recipientProofPublicKey, PUBLIC_KEY_BYTES)
-  if (purpose !== 'consume' && purpose !== 'commit') reject()
-  const encoder = new TextEncoder()
-  const context = encoder.encode(SIGNATURE_CONTEXT)
-  const parts = [SHARED_UNLOCK_IDENTITY_PROOF_PROTOCOL, SIGNATURE_SUITE_ID, purpose, c.operationId,
-    c.challenge, c.transcriptHash, recipientProofPublicKey, c.issuedAtMs, c.expiresAtMs]
-    .map(value => encoder.encode(String(value)))
-  const output = new Uint8Array(context.length + parts.reduce((n, part) => n + part.length + 4, 0))
-  output.set(context)
-  const view = new DataView(output.buffer)
-  let offset = context.length
-  for (const part of parts) {
-    view.setUint32(offset, part.length, false)
-    output.set(part, offset + 4)
-    offset += part.length + 4
-  }
-  return output
+  return call((core) => core.sharedUnlockIdentityProof(toCoreJson(expected), toCoreJson(recipientProofPublicKey), toCoreJson(purpose))) ?? reject()
 }
 export interface SharedUnlockIdentityProofSigner {
   readonly publicKey: string

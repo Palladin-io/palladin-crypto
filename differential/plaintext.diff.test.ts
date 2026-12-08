@@ -165,9 +165,13 @@ describe('MemberSecret (deterministic)', () => {
   })
 
   it('public asset references agree', () => {
-    fc.assert(fc.property(uuid, fc.integer({ min: -1, max: 10 }), fc.oneof(fc.webUrl(), fc.string({ maxLength: 10 })), fc.string({ maxLength: 20 }), (assetId, revision, url, noise) => {
+    fc.assert(fc.property(uuid, fc.integer({ min: -1, max: 10 }), fc.oneof(fc.webUrl(), fc.string({ maxLength: 10 }), fc.string({ maxLength: 10 }).map((text) => ` ${text}\t`)), fc.string({ maxLength: 20 }), (assetId, revision, url, noise) => {
       const reference_ = reference.publicAssetIconReference({ assetId, revision, url })
-      for (const value of [reference_, noise, reference_.replace('|', '||'), `public-asset:${noise}`]) {
+      const [, revisionText, encodedUrl] = reference_.slice('public-asset:'.length).split('|')
+      const variants = [`|0${revisionText}|`, `| ${revisionText}|`, `|${revisionText}.0|`, `|${revisionText}e0|`, `|0x${revisionText}|`]
+        .map((part) => reference_.replace(`|${revisionText}|`, part))
+      for (const value of [reference_, noise, reference_.replace('|', '||'), `public-asset:${noise}`, ...variants,
+        reference_.replace(encodedUrl, `%20${encodedUrl}%20`), reference_.replace(encodedUrl, `${encodedUrl}%`)]) {
         same(outcome(() => current.parsePublicAssetIconReference(value)), outcome(() => reference.parsePublicAssetIconReference(value)))
       }
     }), settings())

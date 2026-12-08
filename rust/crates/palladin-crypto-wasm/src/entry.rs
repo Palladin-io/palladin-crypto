@@ -1,0 +1,732 @@
+//! Vault protocol 2 envelopes and the canonical Entry envelope set.
+
+use palladin_crypto::canonical_aad::JsError as CoreError;
+use palladin_crypto::{vault_entry, vault_plaintext};
+use wasm_bindgen::prelude::*;
+use zeroize::Zeroizing;
+
+use crate::error;
+use crate::protocol::json;
+
+fn core_error(error_value: CoreError) -> JsError {
+    error(error_value.kind, error_value.message)
+}
+
+fn optional(extension_json: Option<String>) -> Option<serde_json::Value> {
+    extension_json.map(|text| json(&text))
+}
+
+#[wasm_bindgen(js_name = deriveVaultSubkey)]
+pub fn derive_vault_subkey(root: &[u8], context_json: &str) -> Result<Vec<u8>, JsError> {
+    vault_entry::derive_vault_subkey(root, &json(context_json))
+        .map(|key| key.to_vec())
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = sealVaultEnvelope)]
+pub fn seal_vault_envelope(
+    contract_json: &str,
+    plaintext: &[u8],
+    key: &[u8],
+    extension_json: Option<String>,
+) -> Result<String, JsError> {
+    vault_entry::seal_vault_envelope(
+        &json(contract_json),
+        plaintext,
+        key,
+        optional(extension_json).as_ref(),
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openVaultEnvelope)]
+pub fn open_vault_envelope(
+    envelope_json: &str,
+    key: &[u8],
+    extension_json: Option<String>,
+) -> Result<Vec<u8>, JsError> {
+    vault_entry::open_vault_envelope(&json(envelope_json), key, optional(extension_json).as_ref())
+        .map(|plaintext| plaintext.to_vec())
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = sealCurrentCanonicalEntry)]
+pub fn seal_current_canonical_entry(
+    coordinates_json: &str,
+    secret_json: &str,
+    vault_key: &[u8],
+    vault_discovery_key: &[u8],
+    operation_json: &str,
+) -> Result<String, JsError> {
+    let secret_text = Zeroizing::new(secret_json.to_owned());
+    let secret =
+        vault_plaintext::checked_member_secret(&json(&secret_text)).map_err(|error_value| {
+            error(
+                if matches!(error_value, vault_plaintext::PlaintextError::Schema) {
+                    "PlaintextSchemaError"
+                } else {
+                    "Error"
+                },
+                error_value,
+            )
+        })?;
+    vault_entry::seal_current_canonical_entry(
+        &json(coordinates_json),
+        &secret,
+        vault_key,
+        vault_discovery_key,
+        &json(operation_json),
+    )
+    .map(|envelopes| envelopes.to_string())
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openCurrentMemberSecret)]
+pub fn open_current_member_secret(
+    entry_key_json: &str,
+    envelope_json: &str,
+    vault_key: &[u8],
+    expected_json: &str,
+) -> Result<String, JsError> {
+    vault_entry::open_current_member_secret(
+        &json(entry_key_json),
+        &json(envelope_json),
+        vault_key,
+        &json(expected_json),
+    )
+    .map(|secret| secret.as_value().to_string())
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = buildGrantEnvelope)]
+pub fn build_grant_envelope(
+    input_json: &str,
+    secret_json: &str,
+    version: u8,
+    now_ms: f64,
+) -> Result<String, JsError> {
+    let secret_text = Zeroizing::new(secret_json.to_owned());
+    let secret =
+        vault_plaintext::checked_member_secret(&json(&secret_text)).map_err(|error_value| {
+            error(
+                if matches!(error_value, vault_plaintext::PlaintextError::Schema) {
+                    "PlaintextSchemaError"
+                } else {
+                    "Error"
+                },
+                error_value,
+            )
+        })?;
+    palladin_crypto::grant_producer::build_grant_envelope(
+        &json(input_json),
+        &secret,
+        version,
+        now_ms,
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(core_error)
+}
+
+use palladin_crypto::device_pairing::{self, PairingSession};
+
+/// Session fields as `[accountId, transferId, challenge]`.
+fn pairing_session(fields: &[String]) -> PairingSession<'_> {
+    let field = |index: usize| fields.get(index).map_or("", String::as_str);
+    PairingSession {
+        account_id: field(0),
+        transfer_id: field(1),
+        challenge: field(2),
+    }
+}
+
+#[wasm_bindgen(js_name = pairingOffer)]
+pub fn pairing_offer(
+    session: Vec<String>,
+    recipient_public_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    device_pairing::encode_offer(&pairing_session(&session), recipient_public_key)
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = pairingSas)]
+#[must_use]
+pub fn pairing_sas(offer: &[u8]) -> String {
+    device_pairing::short_authentication_string(offer)
+}
+
+/// `[kemCiphertext, ciphertext]` (base64url).
+#[wasm_bindgen(js_name = pairingSeal)]
+pub fn pairing_seal(
+    session: Vec<String>,
+    recipient_public_key: &[u8],
+    account_secret: &[u8],
+) -> Result<Vec<String>, JsError> {
+    device_pairing::seal_account_secret(
+        &pairing_session(&session),
+        recipient_public_key,
+        account_secret,
+        None,
+    )
+    .map(|(kem, ciphertext)| vec![kem, ciphertext])
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = pairingOpen)]
+pub fn pairing_open(
+    session: Vec<String>,
+    seed: &[u8],
+    kem_ciphertext: &str,
+    ciphertext: &str,
+) -> Result<Vec<u8>, JsError> {
+    device_pairing::open_envelope(&pairing_session(&session), seed, kem_ciphertext, ciphertext)
+        .map(|secret| secret.to_vec())
+        .map_err(core_error)
+}
+
+use palladin_crypto::qr_sign_in::{self, QrSignInMaterial, QrSignInSession};
+
+/// `[accountId, signInId, challenge, recipientPublicKeyDigest]`.
+fn qr_session(fields: &[String]) -> QrSignInSession<'_> {
+    let field = |index: usize| fields.get(index).map_or("", String::as_str);
+    QrSignInSession {
+        account_id: field(0),
+        sign_in_id: field(1),
+        challenge: field(2),
+        recipient_public_key_digest: field(3),
+    }
+}
+
+#[wasm_bindgen(js_name = qrSignInOffer)]
+pub fn qr_sign_in_offer(session: Vec<String>) -> Result<Vec<u8>, JsError> {
+    qr_sign_in::encode_offer(&qr_session(&session)).map_err(core_error)
+}
+
+/// `[kemCiphertext, ciphertext]`.
+#[wasm_bindgen(js_name = qrSignInSeal)]
+#[allow(clippy::too_many_arguments)]
+pub fn qr_sign_in_seal(
+    session: Vec<String>,
+    served_challenge: &str,
+    recipient_public_key: Option<Vec<u8>>,
+    member_private_key: Option<Vec<u8>>,
+    member_key_version: f64,
+    member_key_suite_id: Option<String>,
+    account_secret: Option<Vec<u8>>,
+) -> Result<Vec<String>, JsError> {
+    let member_private_key = member_private_key.map(Zeroizing::new);
+    let account_secret = account_secret.map(Zeroizing::new);
+    let material = QrSignInMaterial {
+        member_private_key: member_private_key.as_deref().map(Vec::as_slice),
+        member_key_version,
+        member_key_suite_id: member_key_suite_id.as_deref(),
+        account_secret: account_secret.as_deref().map(Vec::as_slice),
+    };
+    qr_sign_in::seal(
+        &qr_session(&session),
+        served_challenge,
+        recipient_public_key.as_deref(),
+        &material,
+    )
+    .map(|(kem, ciphertext)| vec![kem, ciphertext])
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = qrSignInOpen)]
+pub fn qr_sign_in_open(
+    session: Vec<String>,
+    seed: &[u8],
+    kem_ciphertext: &str,
+    ciphertext: &str,
+) -> Result<Vec<u8>, JsError> {
+    qr_sign_in::open(&qr_session(&session), seed, kem_ciphertext, ciphertext)
+        .map(|plaintext| plaintext.to_vec())
+        .map_err(core_error)
+}
+
+use palladin_crypto::inject_session::{self, ReadyInput};
+
+/// The 112-byte session material after the host signature and session id verify.
+#[wasm_bindgen(js_name = injectAcceptReady)]
+#[allow(clippy::too_many_arguments)]
+pub fn inject_accept_ready(
+    extension_origin: &str,
+    extension_nonce: &[u8],
+    extension_kem_seed: &[u8],
+    host_nonce: &[u8],
+    kem_ciphertext: &[u8],
+    host_signing_public_key: &[u8],
+    signature: &[u8],
+    session_id: &str,
+) -> Result<Vec<u8>, JsError> {
+    let input = ReadyInput {
+        extension_origin,
+        extension_nonce,
+        extension_kem_seed,
+        host_nonce,
+        kem_ciphertext,
+        host_signing_public_key,
+        signature,
+        session_id,
+    };
+    inject_session::accept_ready(&input)
+        .map(|(_, material)| material.to_vec())
+        .map_err(core_error)
+}
+
+fn sequence(value: &str) -> Result<u64, JsError> {
+    value
+        .parse()
+        .map_err(|_| error("InjectChannelError", "frame"))
+}
+
+#[wasm_bindgen(js_name = injectSealFrame)]
+pub fn inject_seal_frame(
+    key: &[u8],
+    nonce_base: &[u8],
+    session_id: &str,
+    direction: &str,
+    sequence_text: &str,
+    plaintext: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    inject_session::seal_frame(
+        key,
+        nonce_base,
+        session_id,
+        direction,
+        sequence(sequence_text)?,
+        plaintext,
+    )
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = injectOpenFrame)]
+pub fn inject_open_frame(
+    key: &[u8],
+    nonce_base: &[u8],
+    session_id: &str,
+    direction: &str,
+    sequence_text: &str,
+    ciphertext: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    inject_session::open_frame(
+        key,
+        nonce_base,
+        session_id,
+        direction,
+        sequence(sequence_text)?,
+        ciphertext,
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(core_error)
+}
+
+use palladin_crypto::key_wrapper_api::RecipientPublication;
+
+fn member_publication(
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    private_key: Option<Vec<u8>>,
+) -> Option<RecipientPublication> {
+    let meta = json(recipient_json);
+    meta.is_object().then(|| RecipientPublication {
+        key_suite_id: meta["keySuiteId"].clone(),
+        key_kind: meta["keyKind"].clone(),
+        key_version: meta["keyVersion"].clone(),
+        public_key,
+        private_key: private_key.map(Zeroizing::new),
+    })
+}
+
+#[wasm_bindgen(js_name = sealMemberVaultMetadata)]
+pub fn seal_member_vault_metadata(
+    outer_json: &str,
+    current_json: &str,
+    metadata_json: &str,
+    vault_key: &[u8],
+) -> Result<String, JsError> {
+    vault_entry::seal_member_vault_metadata(
+        &json(outer_json),
+        &json(current_json),
+        &json(metadata_json),
+        vault_key,
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openMemberVaultKey)]
+pub fn open_member_vault_key(
+    envelope_json: &str,
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    private_key: Option<Vec<u8>>,
+) -> Result<Vec<u8>, JsError> {
+    let recipient = member_publication(recipient_json, public_key, private_key);
+    vault_entry::open_member_vault_key(&json(envelope_json), recipient.as_ref())
+        .map(|key| key.to_vec())
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openVaultDerivedEnvelope)]
+pub fn open_vault_derived_envelope(
+    envelope_json: &str,
+    vault_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    vault_entry::open_vault_derived_envelope(&json(envelope_json), vault_key)
+        .map(|plaintext| plaintext.to_vec())
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openMemberVaultMetadata)]
+pub fn open_member_vault_metadata(vault_json: &str, vault_key: &[u8]) -> Result<String, JsError> {
+    vault_entry::open_member_vault_metadata(&json(vault_json), vault_key)
+        .map(|metadata| metadata.to_string())
+        .map_err(core_error)
+}
+
+/// `vaultKey(32) || UTF-8 JSON metadata`.
+#[wasm_bindgen(js_name = openVaultProjection)]
+pub fn open_vault_projection(
+    vault_json: &str,
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    private_key: Option<Vec<u8>>,
+    member_id_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    let recipient = member_publication(recipient_json, public_key, private_key);
+    let (metadata, vault_key) = vault_entry::open_vault_projection(
+        &json(vault_json),
+        recipient.as_ref(),
+        &json(member_id_json),
+    )
+    .map_err(core_error)?;
+    Ok([vault_key.as_slice(), metadata.to_string().as_bytes()].concat())
+}
+
+#[wasm_bindgen(js_name = openMemberIndex)]
+pub fn open_member_index(
+    entry_key_json: &str,
+    envelope_json: &str,
+    vault_key: &[u8],
+    expected_json: &str,
+) -> Result<String, JsError> {
+    vault_entry::open_member_index(
+        &json(entry_key_json),
+        &json(envelope_json),
+        vault_key,
+        &json(expected_json),
+    )
+    .map(|index| index.to_string())
+    .map_err(core_error)
+}
+
+use palladin_crypto::reason_open;
+
+#[wasm_bindgen(js_name = encryptedReasonTranscript)]
+pub fn encrypted_reason_transcript(
+    descriptor_bytes: &[u8],
+    encoded_payload: &[u8],
+    wrapper_suite_id: &str,
+    encoded_wrapper: &[u8],
+    signing_suite_id: Option<String>,
+    signing_key_version: Option<u32>,
+) -> Vec<u8> {
+    let signing = signing_suite_id.as_deref().zip(signing_key_version);
+    reason_open::transcript(
+        descriptor_bytes,
+        encoded_payload,
+        wrapper_suite_id,
+        encoded_wrapper,
+        signing,
+    )
+}
+
+#[wasm_bindgen(js_name = verifyEncryptedReasonSignature)]
+pub fn verify_encrypted_reason_signature(
+    descriptor_bytes: &[u8],
+    encoded_suite_payload: &str,
+    wrapper_suite_id: &str,
+    encoded_sealed_key_package: &str,
+    signature_json: &str,
+    agent_signing_json: &str,
+    signing_key_json: Option<String>,
+) -> Result<(), JsError> {
+    let signing_key = signing_key_json.map(|text| json(&text));
+    reason_open::verify_signature(
+        descriptor_bytes,
+        encoded_suite_payload,
+        wrapper_suite_id,
+        encoded_sealed_key_package,
+        &json(signature_json),
+        &json(agent_signing_json),
+        signing_key.as_ref(),
+    )
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openEncryptedReason)]
+pub fn open_encrypted_reason(
+    envelope_json: &str,
+    private_keys_json: &str,
+    vault_key: &[u8],
+    agent_signing_json: &str,
+    expected_json: &str,
+) -> Result<String, JsError> {
+    let keys = json(private_keys_json);
+    let keys = keys.as_array().map(Vec::as_slice).unwrap_or_default();
+    reason_open::open(
+        &json(envelope_json),
+        keys,
+        vault_key,
+        &json(agent_signing_json),
+        &json(expected_json),
+    )
+    .map(|reason| reason.to_string())
+    .map_err(core_error)
+}
+
+use palladin_crypto::shared_unlock;
+
+fn shared_unlock_error(code: shared_unlock::Code) -> JsError {
+    crate::error("SharedUnlockError", code)
+}
+
+#[wasm_bindgen(js_name = sharedUnlockContext)]
+pub fn shared_unlock_context(
+    context_json: &str,
+    allow_http_origins_json: &str,
+) -> Result<(), JsError> {
+    let origins: Vec<String> = serde_json::from_str(allow_http_origins_json).unwrap_or_default();
+    shared_unlock::validate_context(&json(context_json), &origins).map_err(shared_unlock_error)
+}
+
+/// Validates the context, then encodes the transcript; with `authorized_hash_json` it must match.
+#[wasm_bindgen(js_name = sharedUnlockTranscript)]
+pub fn shared_unlock_transcript(
+    context_json: &str,
+    allow_http_origins_json: &str,
+    recipient_public_key_json: &str,
+    kem_ciphertext_json: &str,
+    authorized_hash_json: Option<String>,
+) -> Result<Vec<u8>, JsError> {
+    shared_unlock_context(context_json, allow_http_origins_json)?;
+    let (context, public_key, kem) = (
+        json(context_json),
+        json(recipient_public_key_json),
+        json(kem_ciphertext_json),
+    );
+    match authorized_hash_json {
+        Some(hash) => {
+            shared_unlock::authorized_transcript(&context, &public_key, &kem, &json(&hash))
+        }
+        None => shared_unlock::transcript(&context, &public_key, &kem),
+    }
+    .map_err(shared_unlock_error)
+}
+
+#[wasm_bindgen(js_name = sharedUnlockSeal)]
+pub fn shared_unlock_seal(
+    shared_secret: &[u8],
+    transcript: &[u8],
+    direction: &str,
+    master_key: &[u8],
+    nonce: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    shared_unlock::seal(shared_secret, transcript, direction, master_key, nonce)
+        .map_err(shared_unlock_error)
+}
+
+#[wasm_bindgen(js_name = sharedUnlockOpen)]
+pub fn shared_unlock_open(
+    seed: &[u8],
+    kem_ciphertext: &[u8],
+    transcript: &[u8],
+    direction: &str,
+    nonce: &[u8],
+    ciphertext: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    shared_unlock::open(
+        seed,
+        kem_ciphertext,
+        transcript,
+        direction,
+        nonce,
+        ciphertext,
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(shared_unlock_error)
+}
+
+use palladin_crypto::entry_share;
+
+#[wasm_bindgen(js_name = entryShareSnapshot)]
+pub fn entry_share_snapshot(snapshot_json: &str) -> Result<String, JsError> {
+    entry_share::snapshot_json(&json(snapshot_json))
+        .map(|text| text.to_string())
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = entryShareAad)]
+pub fn entry_share_aad(scope_json: &str) -> Result<Vec<u8>, JsError> {
+    entry_share::aad(&json(scope_json)).map_err(core_error)
+}
+
+/// `key(32) || accessToken(32) || nonce(24) || ciphertext`.
+#[wasm_bindgen(js_name = entrySharePrepare)]
+pub fn entry_share_prepare(scope_json: &str, snapshot_json: &str) -> Result<Vec<u8>, JsError> {
+    let prepared =
+        entry_share::prepare(&json(scope_json), &json(snapshot_json)).map_err(core_error)?;
+    Ok([
+        prepared.key.as_slice(),
+        prepared.access_token.as_slice(),
+        &prepared.nonce,
+        &prepared.ciphertext,
+    ]
+    .concat())
+}
+
+#[wasm_bindgen(js_name = entryShareOpen)]
+pub fn entry_share_open(
+    packet_json: &str,
+    authority_json: &str,
+    requested_share_id_json: &str,
+    key: &[u8],
+) -> Result<String, JsError> {
+    entry_share::open(
+        &json(packet_json),
+        &json(authority_json),
+        &json(requested_share_id_json),
+        key,
+    )
+    .map(|text| text.to_string())
+    .map_err(core_error)
+}
+
+use palladin_crypto::account_recovery;
+
+#[wasm_bindgen(js_name = openAccountRecoveryChallenge)]
+pub fn open_account_recovery_challenge(
+    version: u8,
+    challenge: &str,
+    user_id: &str,
+    private_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let opened = if version == 1 {
+        account_recovery::open_v1(challenge, user_id, private_key)
+    } else {
+        account_recovery::open_v2(challenge, user_id, private_key)
+    };
+    opened
+        .map(|proof| proof.to_vec())
+        .map_err(|error| crate::error("AccountRecoveryChallengeError", error.code()))
+}
+
+use palladin_crypto::vault_object;
+
+#[wasm_bindgen(js_name = canonicalVaultJson)]
+pub fn canonical_vault_json(value_json: &str) -> Result<String, JsError> {
+    vault_object::canonical_json(&json(value_json)).map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = vaultSignatureInput)]
+pub fn vault_signature_input(
+    domain_prefix_json: &str,
+    unsigned_object_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    vault_object::signature_input(&json(domain_prefix_json), &json(unsigned_object_json))
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = vaultSigningKeyContinuityTranscript)]
+pub fn vault_signing_key_continuity_transcript(
+    scope_json: &str,
+    previous_json: &str,
+    next_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    vault_object::continuity_transcript(&json(scope_json), &json(previous_json), &json(next_json))
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = deriveApproverHybridSigningKey)]
+pub fn derive_approver_hybrid_signing_key(
+    root: &[u8],
+    organization_id_json: &str,
+    key_version_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    vault_object::derive_approver_hybrid_signing_key(
+        root,
+        &json(organization_id_json),
+        &json(key_version_json),
+    )
+    .map(|key| key.to_vec())
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = sharedUnlockIdentityProofContext)]
+pub fn shared_unlock_identity_proof_context(context_json: &str) -> bool {
+    shared_unlock::validate_identity_proof_context(&json(context_json)).is_ok()
+}
+
+#[wasm_bindgen(js_name = sharedUnlockIdentityProof)]
+pub fn shared_unlock_identity_proof(
+    context_json: &str,
+    recipient_public_key_json: &str,
+    purpose_json: &str,
+) -> Option<Vec<u8>> {
+    shared_unlock::identity_proof(
+        &json(context_json),
+        &json(recipient_public_key_json),
+        &json(purpose_json),
+    )
+    .ok()
+}
+
+use palladin_crypto::browser_session;
+
+fn allowed_urls(allow_json: &str) -> Vec<String> {
+    serde_json::from_str(allow_json).unwrap_or_default()
+}
+
+#[wasm_bindgen(js_name = browserSessionValidateEnvelope)]
+pub fn browser_session_validate_envelope(
+    envelope_json: &str,
+    allow_json: &str,
+) -> Result<(), JsError> {
+    browser_session::validate_envelope(&json(envelope_json), &allowed_urls(allow_json))
+        .map(drop)
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = browserSessionSeal)]
+pub fn browser_session_seal(
+    plaintext: &[u8],
+    master_key: &[u8],
+    context_json: &str,
+    allow_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    browser_session::seal(
+        plaintext,
+        master_key,
+        &json(context_json),
+        &allowed_urls(allow_json),
+    )
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = browserSessionOpen)]
+pub fn browser_session_open(
+    envelope_json: &str,
+    master_key: &[u8],
+    allow_json: &str,
+    now_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    browser_session::open(
+        &json(envelope_json),
+        master_key,
+        &allowed_urls(allow_json),
+        &json(now_json),
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(core_error)
+}

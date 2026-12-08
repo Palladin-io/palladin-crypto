@@ -1,0 +1,435 @@
+//! Entry sharing v1: a strict snapshot of an Entry, encrypted with XChaCha20-Poly1305 under a
+//! random link key and bound to the share, organization, Vault, Entry, source revision and
+//! expiry the server holds for the share.
+
+use serde_json::Value;
+use zeroize::Zeroizing;
+
+use crate::canonical_aad::JsError;
+use crate::encoding::{from_base64, to_base64};
+use crate::js_value::{defined, number, strict_equal, to_js_string};
+use crate::vault_plaintext::js::{js_length, write_string};
+use palladin_crypto_primitives::{aead, rng};
+
+pub const MAXIMUM_CIPHERTEXT_BYTES: usize = 262_144;
+const KEY_BYTES: usize = 32;
+const NONCE_BYTES: usize = 24;
+const TAG_BYTES: usize = 16;
+const DOMAIN: &[u8] = b"PLDN-ENTRY-SHARE-v1";
+const INVALID: &str = "Invalid Entry sharing snapshot";
+
+const NATIVE_FIELD_TYPES: [(&str, &str); 16] = [
+    ("credential.username", "text"),
+    ("credential.password", "concealed"),
+    ("credential.url", "text"),
+    ("credential.totp", "totp"),
+    ("key.value", "concealed"),
+    ("key.url", "text"),
+    ("script.source", "multiline"),
+    ("script.interpreter", "text"),
+    ("creditCard.cardholderName", "text"),
+    ("creditCard.cardNumber", "concealed"),
+    ("creditCard.cvv", "concealed"),
+    ("creditCard.expiryMonth", "text"),
+    ("creditCard.expiryYear", "text"),
+    ("creditCard.billingAddress", "multiline"),
+    ("notes", "multiline"),
+    ("description", "multiline"),
+];
+
+fn invalid() -> JsError {
+    JsError {
+        kind: "Error",
+        message: INVALID.into(),
+    }
+}
+
+fn plain_error(message: &str) -> JsError {
+    JsError {
+        kind: "Error",
+        message: message.into(),
+    }
+}
+
+fn exact_keys<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a serde_json::Map<String, Value>> {
+    let object = value.as_object()?;
+    (object.len() == keys.len() && object.keys().all(|key| keys.contains(&key.as_str())))
+        .then_some(object)
+}
+
+fn text_between(value: Option<&Value>, min: usize, max: usize) -> Option<&str> {
+    value
+        .and_then(Value::as_str)
+        .filter(|text| (min..=max).contains(&js_length(text)))
+}
+
+/// `parseEntryShareSnapshot` serialized as `JSON.stringify` of the parsed snapshot.
+pub fn snapshot_json(value: &Value) -> Result<Zeroizing<String>, JsError> {
+    let snapshot =
+        exact_keys(value, &["schema", "title", "entryType", "fields"]).ok_or_else(invalid)?;
+    if snapshot.get("schema").and_then(Value::as_str) != Some("palladin.entry-share.v1") {
+        return Err(invalid());
+    }
+    let title = text_between(snapshot.get("title"), 1, 512).ok_or_else(invalid)?;
+    let entry_type = snapshot
+        .get("entryType")
+        .and_then(Value::as_str)
+        .filter(|kind| matches!(*kind, "key" | "credential" | "script" | "creditCard"))
+        .ok_or_else(invalid)?;
+    let fields = snapshot
+        .get("fields")
+        .and_then(Value::as_array)
+        .filter(|fields| (1..=256).contains(&fields.len()))
+        .ok_or_else(invalid)?;
+    let mut parsed = Vec::with_capacity(fields.len());
+    for field in fields {
+        let field = exact_keys(field, &["id", "label", "type", "value"]).ok_or_else(invalid)?;
+        let id = text_between(field.get("id"), 1, 160).ok_or_else(invalid)?;
+        let label = text_between(field.get("label"), 0, 256).ok_or_else(invalid)?;
+        let kind = field
+            .get("type")
+            .and_then(Value::as_str)
+            .filter(|kind| matches!(*kind, "text" | "multiline" | "concealed" | "totp"))
+            .ok_or_else(invalid)?;
+        let value =
+            text_between(field.get("value"), 0, MAXIMUM_CIPHERTEXT_BYTES).ok_or_else(invalid)?;
+        parsed.push((id, label, kind, value));
+    }
+    let unique: std::collections::HashSet<&str> = parsed.iter().map(|field| field.0).collect();
+    if unique.len() != parsed.len() {
+        return Err(invalid());
+    }
+    let allowed = parsed.iter().all(|(id, _, kind, _)| {
+        let custom = id.starts_with("custom:") && js_length(id) > 7;
+        let native = NATIVE_FIELD_TYPES
+            .iter()
+            .any(|(name, native)| name == id && native == kind)
+            && (*id == "notes"
+                || *id == "description"
+                || id
+                    .strip_prefix(entry_type)
+                    .is_some_and(|rest| rest.starts_with('.')));
+        custom || native
+    });
+    if !allowed {
+        return Err(invalid());
+    }
+    let mut output = Zeroizing::new(String::from(
+        "{\"schema\":\"palladin.entry-share.v1\",\"title\":",
+    ));
+    write_string(title, &mut output);
+    output.push_str(",\"entryType\":");
+    write_string(entry_type, &mut output);
+    output.push_str(",\"fields\":[");
+    for (index, (id, label, kind, value)) in parsed.iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        output.push_str("{\"id\":");
+        write_string(id, &mut output);
+        output.push_str(",\"label\":");
+        write_string(label, &mut output);
+        output.push_str(",\"type\":");
+        write_string(kind, &mut output);
+        output.push_str(",\"value\":");
+        write_string(value, &mut output);
+        output.push('}');
+    }
+    output.push_str("]}");
+    Ok(output)
+}
+
+/// `decodeUuid`: canonical lowercase RFC 4122 text after `String(value)`.
+fn uuid(value: Option<&Value>) -> Result<[u8; 16], JsError> {
+    let text = to_js_string(value);
+    let canonical = text.len() == 36
+        && text.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            14 => (b'1'..=b'8').contains(&byte),
+            19 => matches!(byte, b'8' | b'9' | b'a' | b'b'),
+            _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte),
+        });
+    if !canonical {
+        return Err(plain_error(
+            "UUID must be canonical lowercase RFC 4122 text",
+        ));
+    }
+    if !value.is_some_and(Value::is_string) {
+        return Err(JsError {
+            kind: "TypeError",
+            message: "value.replaceAll is not a function".into(),
+        });
+    }
+    let mut output = [0_u8; 16];
+    hex::decode_to_slice(text.replace('-', ""), &mut output)
+        .map_err(|_| plain_error("invalid lowercase hex"))?;
+    Ok(output)
+}
+
+/// `BigInt(value)`; `Ok(None)` is a value beyond i128 (always out of the u64 range).
+fn js_bigint(value: Option<&Value>) -> Result<Option<i128>, JsError> {
+    let Some(value) = defined(value) else {
+        return Err(JsError {
+            kind: "TypeError",
+            message: "Cannot convert undefined to a BigInt".into(),
+        });
+    };
+    if let Some(tagged) = value.get("__palladinBigInt").and_then(Value::as_str) {
+        return Ok(tagged.parse().ok());
+    }
+    if let Some(number) = number(value) {
+        if !number.is_finite() || number.fract() != 0.0 {
+            return Err(JsError {
+                kind: "RangeError",
+                message: "The number cannot be converted to a BigInt because it is not an integer"
+                    .into(),
+            });
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        return Ok((number.abs() < 1.7e38).then_some(number as i128));
+    }
+    let text = match value {
+        Value::Null => {
+            return Err(JsError {
+                kind: "TypeError",
+                message: "Cannot convert null to a BigInt".into(),
+            });
+        }
+        Value::Bool(flag) => return Ok(Some(i128::from(*flag))),
+        Value::String(text) => text.clone(),
+        Value::Array(_) => to_js_string(Some(value)),
+        _ => String::from("[object Object]"),
+    };
+    if let Some(parsed) = crate::canonical_aad::js_bigint_from_string(&text) {
+        return Ok(Some(parsed));
+    }
+    let trimmed = crate::vault_plaintext::js::js_trim(&text);
+    let digits = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
+    if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Ok(None);
+    }
+    Err(JsError {
+        kind: "SyntaxError",
+        message: "Cannot convert value to a BigInt".into(),
+    })
+}
+
+/// `encodeU64(value)` of `vault-v2-bytes`.
+fn u64_field(value: Option<&Value>) -> Result<[u8; 8], JsError> {
+    let parsed = js_bigint(value)?;
+    let Some(parsed) = parsed.and_then(|parsed| u64::try_from(parsed).ok()) else {
+        return Err(plain_error("u64 out of range"));
+    };
+    if let Some(Value::String(text)) = value
+        && *text != parsed.to_string()
+    {
+        return Err(plain_error("u64 must be canonical decimal"));
+    }
+    Ok(parsed.to_be_bytes())
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// `encodeExpiry`: whole seconds (u64) and nanoseconds (u32) of a canonical UTC instant.
+fn expiry(value: Option<&Value>) -> Result<[u8; 12], JsError> {
+    let text = to_js_string(value);
+    let bytes = text.as_bytes();
+    let shaped = bytes.len() >= 20
+        && bytes.last() == Some(&b'Z')
+        && bytes[..19]
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| match index {
+                4 | 7 => *byte == b'-',
+                10 => *byte == b'T',
+                13 | 16 => *byte == b':',
+                _ => byte.is_ascii_digit(),
+            });
+    if !shaped {
+        return Err(invalid());
+    }
+    let fraction = &text[19..text.len() - 1];
+    let nanos = match fraction.strip_prefix('.') {
+        None if fraction.is_empty() => 0,
+        Some(digits)
+            if (1..=9).contains(&digits.len())
+                && digits.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            format!("{digits:0<9}")
+                .parse::<u32>()
+                .map_err(|_| invalid())?
+        }
+        _ => return Err(invalid()),
+    };
+    let part = |range: std::ops::Range<usize>| text[range].parse::<i64>().unwrap_or(-1);
+    let (year, month, day, hour, minute, second) = (
+        part(0..4),
+        part(5..7),
+        part(8..10),
+        part(11..13),
+        part(14..16),
+        part(17..19),
+    );
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => 0,
+    };
+    if !(1..=days_in_month).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+        return Err(invalid());
+    }
+    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second;
+    let seconds = u64::try_from(seconds).map_err(|_| invalid())?;
+    let mut output = [0_u8; 12];
+    output[..8].copy_from_slice(&seconds.to_be_bytes());
+    output[8..].copy_from_slice(&nanos.to_be_bytes());
+    Ok(output)
+}
+
+/// `entryShareAad(scope)`.
+pub fn aad(scope: &Value) -> Result<Vec<u8>, JsError> {
+    if defined(Some(scope)).is_none_or(Value::is_null) {
+        return Err(JsError {
+            kind: "TypeError",
+            message: "Cannot read properties of the Entry sharing scope".into(),
+        });
+    }
+    let field = |name: &str| scope.as_object().and_then(|object| object.get(name));
+    let mut output = DOMAIN.to_vec();
+    for name in ["shareId", "organizationId", "vaultId", "entryId"] {
+        output.extend_from_slice(&uuid(field(name))?);
+    }
+    output.extend_from_slice(&u64_field(field("sourceRevision"))?);
+    output.extend_from_slice(&expiry(field("expiresAt"))?);
+    Ok(output)
+}
+
+/// A prepared share: the random link key, access token and nonce, and the ciphertext.
+pub struct PreparedShare {
+    pub key: Zeroizing<[u8; KEY_BYTES]>,
+    pub access_token: Zeroizing<[u8; KEY_BYTES]>,
+    pub nonce: [u8; NONCE_BYTES],
+    pub ciphertext: Vec<u8>,
+}
+
+/// `prepareEntryShare`: validation errors of the scope surface as they are; everything else
+/// is the generic snapshot error.
+pub fn prepare(scope: &Value, snapshot: &Value) -> Result<PreparedShare, JsError> {
+    let aad = aad(scope)?;
+    let plaintext = snapshot_json(snapshot)?;
+    if plaintext.len() + TAG_BYTES > MAXIMUM_CIPHERTEXT_BYTES {
+        return Err(invalid());
+    }
+    let key = rng::array::<KEY_BYTES>().map_err(|_| invalid())?;
+    let access_token = rng::array::<KEY_BYTES>().map_err(|_| invalid())?;
+    let nonce = *rng::array::<NONCE_BYTES>().map_err(|_| invalid())?;
+    let ciphertext =
+        aead::xchacha20poly1305_seal(key.as_slice(), &nonce, plaintext.as_bytes(), &aad)
+            .map_err(|_| invalid())?;
+    Ok(PreparedShare {
+        key,
+        access_token,
+        nonce,
+        ciphertext,
+    })
+}
+
+/// `decodeCiphertext`: canonical padded base64 of at most `maximum` bytes.
+fn ciphertext_bytes(value: Option<&Value>, maximum: usize) -> Option<Vec<u8>> {
+    let text = value?.as_str()?;
+    if js_length(text) > maximum.div_ceil(3) * 4 {
+        return None;
+    }
+    let bytes = from_base64(text).ok()?;
+    (bytes.len() <= maximum && to_base64(&bytes) == text).then_some(bytes)
+}
+
+/// `openEntryShare`: the snapshot, or the generic snapshot error for any failure.
+pub fn open(
+    packet: &Value,
+    authority: &Value,
+    requested_share_id: &Value,
+    key: &[u8],
+) -> Result<Zeroizing<String>, JsError> {
+    let share_id = authority
+        .as_object()
+        .and_then(|object| object.get("shareId"));
+    if !strict_equal(share_id, Some(requested_share_id)) || key.len() != KEY_BYTES {
+        return Err(invalid());
+    }
+    let aad = aad(authority).map_err(|_| invalid())?;
+    let field = |name: &str| packet.as_object().and_then(|object| object.get(name));
+    let nonce = ciphertext_bytes(field("nonce"), NONCE_BYTES)
+        .filter(|nonce| nonce.len() == NONCE_BYTES)
+        .ok_or_else(invalid)?;
+    let ciphertext = ciphertext_bytes(field("ciphertext"), MAXIMUM_CIPHERTEXT_BYTES)
+        .filter(|ciphertext| ciphertext.len() >= TAG_BYTES)
+        .ok_or_else(invalid)?;
+    let plaintext = Zeroizing::new(
+        aead::xchacha20poly1305_open(key, &nonce, &ciphertext, &aad).map_err(|_| invalid())?,
+    );
+    let text = std::str::from_utf8(&plaintext).map_err(|_| invalid())?;
+    let mut parsed: Value = serde_json::from_str(text).map_err(|_| invalid())?;
+    let result = snapshot_json(&parsed);
+    crate::vault_plaintext::js::zeroize_json(&mut parsed);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn scope() -> Value {
+        json!({
+            "shareId": "11111111-1111-4111-8111-111111111111", "organizationId": "22222222-2222-4222-8222-222222222222",
+            "vaultId": "33333333-3333-4333-8333-333333333333", "entryId": "44444444-4444-4444-8444-444444444444",
+            "sourceRevision": "7", "expiresAt": "2030-01-02T03:04:05.5Z",
+        })
+    }
+
+    fn snapshot() -> Value {
+        json!({ "schema": "palladin.entry-share.v1", "title": "T", "entryType": "key",
+            "fields": [{ "id": "key.value", "label": "", "type": "concealed", "value": "v" }] })
+    }
+
+    #[test]
+    fn expiry_encodes_seconds_and_nanoseconds() {
+        let encoded = expiry(Some(&json!("1970-01-01T00:01:00.000000001Z"))).unwrap();
+        assert_eq!(encoded, [0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0, 1]);
+        assert!(expiry(Some(&json!("2023-02-29T00:00:00Z"))).is_err());
+        assert!(expiry(Some(&json!("1969-12-31T23:59:59Z"))).is_err());
+    }
+
+    #[test]
+    fn round_trips_only_under_the_same_scope() {
+        let prepared = prepare(&scope(), &snapshot()).unwrap();
+        let packet = json!({ "nonce": to_base64(&prepared.nonce), "ciphertext": to_base64(&prepared.ciphertext) });
+        let id = json!("11111111-1111-4111-8111-111111111111");
+        let opened = open(&packet, &scope(), &id, prepared.key.as_slice()).unwrap();
+        assert_eq!(
+            opened.as_str(),
+            snapshot_json(&snapshot()).unwrap().as_str()
+        );
+        let mut moved = scope();
+        moved["sourceRevision"] = json!("8");
+        assert!(open(&packet, &moved, &id, prepared.key.as_slice()).is_err());
+    }
+
+    #[test]
+    fn rejects_foreign_native_fields() {
+        let mut foreign = snapshot();
+        foreign["fields"][0]["id"] = json!("credential.password");
+        assert!(snapshot_json(&foreign).is_err());
+    }
+}

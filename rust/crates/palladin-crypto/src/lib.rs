@@ -1,26 +1,37 @@
 #![forbid(unsafe_code)]
 
 pub mod account_kdf;
+pub mod account_recovery;
+pub mod browser_session;
 pub mod canonical_aad;
+pub mod device_pairing;
 pub mod encoding;
+pub mod entry_share;
 mod envelope;
 pub mod generators;
 mod grant;
+pub mod grant_producer;
 mod hybrid_signing;
 mod identity;
+pub mod inject_session;
 pub mod js_value;
 mod key_wrapper;
 pub mod key_wrapper_api;
 mod manifest;
 mod pairing;
+pub mod qr_sign_in;
 mod reason;
+pub mod reason_open;
 mod runtime_totp;
 mod script_execution;
+pub mod shared_unlock;
 pub mod signature_suite;
 pub mod signature_suite_api;
 mod submission;
 mod suite;
 pub mod totp;
+pub mod vault_entry;
+pub mod vault_object;
 pub mod vault_plaintext;
 mod vault_signing;
 mod vault_v2;

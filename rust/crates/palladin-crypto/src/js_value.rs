@@ -66,6 +66,24 @@ pub fn safe_integer(value: &Value) -> Option<i64> {
     }
 }
 
+/// JavaScript `===` for JSON-carried values (numbers by value; absent equals `undefined`).
+#[must_use]
+pub fn strict_equal(left: Option<&Value>, right: Option<&Value>) -> bool {
+    match (defined(left), defined(right)) {
+        (None, None) => true,
+        (Some(left), Some(right)) => match (number(left), number(right)) {
+            #[allow(clippy::float_cmp)]
+            (Some(left), Some(right)) => left == right,
+            (None, None) => {
+                left == right && !matches!(left, Value::Object(_) | Value::Array(_))
+                    || bigint(left).is_some() && bigint(left) == bigint(right)
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// JavaScript truthiness.
 #[must_use]
 pub fn truthy(value: Option<&Value>) -> bool {
