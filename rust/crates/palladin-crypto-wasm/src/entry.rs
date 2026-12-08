@@ -183,3 +183,63 @@ pub fn pairing_open(
         .map(|secret| secret.to_vec())
         .map_err(core_error)
 }
+
+use palladin_crypto::qr_sign_in::{self, QrSignInMaterial, QrSignInSession};
+
+/// `[accountId, signInId, challenge, recipientPublicKeyDigest]`.
+fn qr_session(fields: &[String]) -> QrSignInSession<'_> {
+    let field = |index: usize| fields.get(index).map_or("", String::as_str);
+    QrSignInSession {
+        account_id: field(0),
+        sign_in_id: field(1),
+        challenge: field(2),
+        recipient_public_key_digest: field(3),
+    }
+}
+
+#[wasm_bindgen(js_name = qrSignInOffer)]
+pub fn qr_sign_in_offer(session: Vec<String>) -> Result<Vec<u8>, JsError> {
+    qr_sign_in::encode_offer(&qr_session(&session)).map_err(core_error)
+}
+
+/// `[kemCiphertext, ciphertext]`.
+#[wasm_bindgen(js_name = qrSignInSeal)]
+#[allow(clippy::too_many_arguments)]
+pub fn qr_sign_in_seal(
+    session: Vec<String>,
+    served_challenge: &str,
+    recipient_public_key: Option<Vec<u8>>,
+    member_private_key: Option<Vec<u8>>,
+    member_key_version: f64,
+    member_key_suite_id: Option<String>,
+    account_secret: Option<Vec<u8>>,
+) -> Result<Vec<String>, JsError> {
+    let member_private_key = member_private_key.map(Zeroizing::new);
+    let account_secret = account_secret.map(Zeroizing::new);
+    let material = QrSignInMaterial {
+        member_private_key: member_private_key.as_deref().map(Vec::as_slice),
+        member_key_version,
+        member_key_suite_id: member_key_suite_id.as_deref(),
+        account_secret: account_secret.as_deref().map(Vec::as_slice),
+    };
+    qr_sign_in::seal(
+        &qr_session(&session),
+        served_challenge,
+        recipient_public_key.as_deref(),
+        &material,
+    )
+    .map(|(kem, ciphertext)| vec![kem, ciphertext])
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = qrSignInOpen)]
+pub fn qr_sign_in_open(
+    session: Vec<String>,
+    seed: &[u8],
+    kem_ciphertext: &str,
+    ciphertext: &str,
+) -> Result<Vec<u8>, JsError> {
+    qr_sign_in::open(&qr_session(&session), seed, kem_ciphertext, ciphertext)
+        .map(|plaintext| plaintext.to_vec())
+        .map_err(core_error)
+}

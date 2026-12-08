@@ -15,6 +15,7 @@ mod key_wrapper;
 pub mod key_wrapper_api;
 mod manifest;
 mod pairing;
+pub mod qr_sign_in;
 mod reason;
 mod runtime_totp;
 mod script_execution;
