@@ -26,6 +26,9 @@ import { encodeMemberSecret, parseGrantPayload, type MemberSecretV1 } from './va
 import { loadSodium } from './sodium-loader'
 import * as currentPlaintext from './current-vault-plaintext'
 import { wipe } from './sodium'
+import { fromBase64Url, toBase64Url } from './encoding'
+import { SIGNATURE_SUITE } from './signature-suite/registry'
+import { generateSigningKeyPair, signingKeyFingerprint } from './signature-suite/signature-suite'
 
 const organizationId = '11111111-1111-4111-8111-111111111111'
 const agentId = '22222222-2222-4222-8222-222222222222'
@@ -235,6 +238,56 @@ describe('Script execution package', () => {
       wipe(recipient.privateKey); wipe(signer.privateKey)
       for (const entry of entries) wipe(entry.encodedMemberSecret)
       for (const entry of opened?.entries ?? []) wipe(entry.encodedGrantPayload)
+    }
+  })
+  it('a hybrid Vault signing key seals the successor format and the pinned publication selects the suite', async () => {
+    const recipient = await generateRecipientKeyPair()
+    const signer = await generateSigningKeyPair(SIGNATURE_SUITE.ed25519MlDsa65)
+    const publication = { signatureSuiteId: signer.signatureSuiteId, keyKind: 3, keyVersion: 6, publicKey: toBase64Url(signer.publicKey) }
+    const entries = packageEntries()
+    let opened: Awaited<ReturnType<typeof openScriptExecutionPackage>> | undefined
+    try {
+      const sealed = await sealCanonicalScriptExecutionPackage({ manifest: manifest(), grantId: directAuthorization.grantId,
+        packageRevision: '1', recipientAgentKeyVersion: 2, recipientAgentKey: recipient,
+        vaultSigningKeyVersion: 6, vaultSigningPrivateKey: signer.privateKey, vaultSigningPublication: publication, entries })
+      expect(sealed.signatureSuiteId).toBe(SIGNATURE_SUITE.ed25519MlDsa65)
+      expect(sealed.vaultSigningKeyFingerprint).toBe(toBase64Url(signingKeyFingerprint(publication)))
+      expect(fromBase64Url(sealed.producerSignature, 4096)).toHaveLength(3373)
+      const context = { ...expectedContext(new Uint8Array(), sealed), vaultSigningPublicKey: undefined, vaultSigningPublication: publication }
+      opened = await openScriptExecutionPackage(sealed, recipient, context)
+      expect(opened.manifest.scriptEntryId).toBe(scriptEntryId)
+      const { signatureSuiteId: _suite, ...downgraded } = sealed
+      await expect(openScriptExecutionPackage(downgraded, recipient, context)).rejects.toThrow('legacy-format-rejected')
+      // The suite is part of the transport AAD: a package re-labelled for another key cannot be opened.
+      await expect(openScriptExecutionPackage(sealed, recipient, { ...context, vaultSigningPublication: { ...publication, keyVersion: 7 } }))
+        .rejects.toThrow()
+      await expect(sealCanonicalScriptExecutionPackage({ manifest: manifest(), grantId: directAuthorization.grantId,
+        packageRevision: '1', recipientAgentKeyVersion: 2, recipientAgentKey: recipient,
+        vaultSigningKeyVersion: 7, vaultSigningPrivateKey: signer.privateKey, vaultSigningPublication: publication, entries: packageEntries() }))
+        .rejects.toThrow('does not match the signing key version')
+    } finally {
+      wipe(recipient.privateKey); wipe(signer.privateKey)
+      for (const entry of opened?.entries ?? []) wipe(entry.encodedGrantPayload)
+    }
+  })
+  it('an Ed25519 package is rejected once the pinned Vault key is hybrid and a hybrid package needs a hybrid pin', async () => {
+    const sodium = await loadSodium()
+    const recipient = await generateRecipientKeyPair()
+    const signer = sodium.crypto_sign_keypair()
+    try {
+      const sealed = await sealCanonicalScriptExecutionPackage({ manifest: manifest(), grantId: directAuthorization.grantId,
+        packageRevision: '1', recipientAgentKeyVersion: 2, recipientAgentKey: recipient,
+        vaultSigningKeyVersion: 5, vaultSigningPrivateKey: signer.privateKey, entries: packageEntries() })
+      expect(sealed).not.toHaveProperty('signatureSuiteId')
+      const hybrid = await generateSigningKeyPair(SIGNATURE_SUITE.ed25519MlDsa65)
+      const publication = { signatureSuiteId: hybrid.signatureSuiteId, keyKind: 3, keyVersion: 5, publicKey: toBase64Url(hybrid.publicKey) }
+      wipe(hybrid.privateKey)
+      await expect(openScriptExecutionPackage(sealed, recipient, { ...expectedContext(signer.publicKey, sealed), vaultSigningPublication: publication }))
+        .rejects.toThrow('legacy-format-rejected')
+      await expect(openScriptExecutionPackage({ ...sealed, signatureSuiteId: SIGNATURE_SUITE.ed25519MlDsa65 }, recipient,
+        expectedContext(signer.publicKey, sealed))).rejects.toThrow('does not match the Vault key')
+    } finally {
+      wipe(recipient.privateKey); wipe(signer.privateKey)
     }
   })
   it('builds one canonical manifest and exposes only discovery metadata to the Agent', () => {

@@ -45,6 +45,9 @@ import {
   RECIPIENT_KEY_KIND,
 } from './key-wrapper/registry'
 import { fingerprint32ByteKey, SIGNING_KEY_KIND } from './signing-key-fingerprint'
+import { pinSigningKey, signVaultObjectWithSuite, verifyVaultObjectWithSuite } from './client-signing-keys'
+import { SIGNATURE_SUITE, isSignatureSuiteId } from './signature-suite/registry'
+import { signingKeyFingerprint, type SigningKeyPublication } from './signature-suite/signature-suite'
 
 export const SCRIPT_EXECUTION_RESULT_MAX_UTF8_BYTES = 65_536
 export const SCRIPT_EXECUTION_REFERENCE_MAX_COUNT = 64
@@ -151,6 +154,8 @@ const packageTransportBindingSchema = z.object({
   wrapperSuiteId: z.string().refine(isKeyWrapperSuiteId).optional(),
   vaultSigningKeyVersion: z.number().int().positive(),
   vaultSigningKeyFingerprint: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  // client-signing-keys v1: present exactly on packages signed by a non-Ed25519 Vault signing key.
+  signatureSuiteId: z.string().refine((value) => isSignatureSuiteId(value) && value !== SIGNATURE_SUITE.ed25519).optional(),
   manifestDigest: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   scopes: z.array(transportScopeSchema).min(1).max(SCRIPT_EXECUTION_REFERENCE_MAX_COUNT + 1),
 }).strict()
@@ -198,7 +203,10 @@ export type ScriptExecutionPackageBindingV1 = z.infer<typeof packageBindingSchem
 export type ScriptExecutionPackageTransportScopeV1 = z.infer<typeof transportScopeSchema>
 export type ScriptExecutionPackageTransportBindingV1 = z.infer<typeof packageTransportBindingSchema>
 export interface ScriptExecutionPackageExpectedContextV1 extends z.infer<typeof expectedPackageContextSchema> {
-  vaultSigningPublicKey: Uint8Array
+  /** Raw Ed25519 key of a Vault whose pinned signing key is palladin-ed25519-v1. */
+  vaultSigningPublicKey?: Uint8Array
+  /** The pinned Vault signing key publication (key kind 3); selects the suite. Required for a hybrid Vault key. */
+  vaultSigningPublication?: SigningKeyPublication
 }
 export type ScriptExecutionParameterValues = Readonly<Record<string, string | number | boolean>>
 
@@ -233,6 +241,8 @@ export interface SealScriptExecutionPackageInput {
   recipientAgentKey: ScriptExecutionAgentPublicKey
   vaultSigningKeyVersion: number
   vaultSigningPrivateKey: Uint8Array
+  /** The Vault's authoritative signing key publication; required for a hybrid key, which signs the successor format. */
+  vaultSigningPublication?: SigningKeyPublication
   entries: readonly ScriptExecutionPackageReferenceInput[]
 }
 
@@ -488,9 +498,18 @@ async function sealPackage(
       RECIPIENT_KEY_KIND.agentEncryption,
       input.recipientAgentKey.publicKey,
     )
-    ;({ publicKey: vaultSigningPublicKey, privateKey: vaultSigningPrivateKey }
-      = await normalizeVaultSigningKey(input.vaultSigningPrivateKey))
-    vaultSigningFingerprint = fingerprint32ByteKey(vaultSigningPublicKey, SIGNING_KEY_KIND.vaultSigning)
+    const hybridPublication = hybridVaultSigningPublication(input.vaultSigningPublication, input.vaultSigningKeyVersion)
+    if (hybridPublication) {
+      vaultSigningFingerprint = signingKeyFingerprint(hybridPublication)
+    } else {
+      ;({ publicKey: vaultSigningPublicKey, privateKey: vaultSigningPrivateKey }
+        = await normalizeVaultSigningKey(input.vaultSigningPrivateKey))
+      if (input.vaultSigningPublication
+        && toBase64Url(vaultSigningPublicKey) !== input.vaultSigningPublication.publicKey) {
+        throw new Error('Vault signing key does not match its publication')
+      }
+      vaultSigningFingerprint = fingerprint32ByteKey(vaultSigningPublicKey, SIGNING_KEY_KIND.vaultSigning)
+    }
     projectedEntries = await projectReferenceEntries(manifest, entries, projectReference)
     const transportBinding = normalizeTransportBinding({
       contractVersion: SCRIPT_EXECUTION_CONTRACT_VERSION,
@@ -507,6 +526,7 @@ async function sealPackage(
       wrapperSuiteId,
       vaultSigningKeyVersion: input.vaultSigningKeyVersion,
       vaultSigningKeyFingerprint: toBase64Url(vaultSigningFingerprint),
+      ...(hybridPublication ? { signatureSuiteId: hybridPublication.signatureSuiteId } : {}),
       manifestDigest: binding.manifestDigest,
       scopes: structuralScopes(binding),
     })
@@ -557,11 +577,10 @@ async function sealPackage(
         ...transportBinding,
         encodedPackageCiphertext: toBase64Url(containerBytes),
       }
-      const producerSignature = await signVaultObject(
-        SCRIPT_EXECUTION_PACKAGE_SIGNATURE_DOMAIN,
-        canonicalObject(unsignedPackage),
-        vaultSigningPrivateKey,
-      )
+      const producerSignature = hybridPublication
+        ? await signVaultObjectWithSuite(hybridPublication, input.vaultSigningPrivateKey,
+          SCRIPT_EXECUTION_PACKAGE_SIGNATURE_DOMAIN, canonicalObject(unsignedPackage))
+        : await signVaultObject(SCRIPT_EXECUTION_PACKAGE_SIGNATURE_DOMAIN, canonicalObject(unsignedPackage), vaultSigningPrivateKey!)
       return { ...unsignedPackage, producerSignature }
     } finally {
       wipe(containerBytes)
@@ -592,18 +611,16 @@ export async function openScriptExecutionPackage(
   const transportBinding = normalizeTransportBinding(outer)
   assertExpectedContextMatchesTransport(expectedContext, transportBinding)
   const maximumEncodedCiphertextLength = Math.ceil(SCRIPT_EXECUTION_PACKAGE_MAX_BYTES * 4 / 3)
-  if (!(expectedContext.vaultSigningPublicKey instanceof Uint8Array)
-    || expectedContext.vaultSigningPublicKey.length !== 32
-    || typeof encodedPackageCiphertext !== 'string'
+  if (typeof encodedPackageCiphertext !== 'string'
     || encodedPackageCiphertext.length === 0
     || encodedPackageCiphertext.length > maximumEncodedCiphertextLength
     || encodedPackageCiphertext.length % 4 === 1
     || !/^[A-Za-z0-9_-]+$/.test(encodedPackageCiphertext)
-    || !/^[A-Za-z0-9_-]{86}$/.test(producerSignature)) {
+    || typeof producerSignature !== 'string') {
     throw new Error('Script execution package producer authentication is invalid')
   }
+  await verifyPackageProducer(transportBinding, encodedPackageCiphertext, producerSignature, expectedContext)
   const recipientPublicKey = await deriveRecipientPublicKey(recipientAgentKey.keySuiteId, recipientAgentKey.privateKey)
-  let vaultSigningFingerprint: Uint8Array | undefined
   let containerBytes: Uint8Array | undefined
   let aad: CanonicalEnvelopeAad | undefined
   let parentDescriptorHash: Uint8Array | undefined
@@ -613,17 +630,6 @@ export async function openScriptExecutionPackage(
   let openedEntries: OpenedScriptExecutionReferenceV1[] | undefined
   let completed = false
   try {
-    vaultSigningFingerprint = fingerprint32ByteKey(expectedContext.vaultSigningPublicKey, SIGNING_KEY_KIND.vaultSigning)
-    if (toBase64Url(vaultSigningFingerprint) !== expectedContext.vaultSigningKeyFingerprint
-      || !await verifyVaultSignature(
-        SCRIPT_EXECUTION_PACKAGE_SIGNATURE_DOMAIN,
-        canonicalObject({ ...transportBinding, encodedPackageCiphertext }),
-        producerSignature,
-        expectedContext.vaultSigningPublicKey,
-      )) {
-      throw new Error('Script execution package producer signature is invalid')
-    }
-
     containerBytes = fromBase64Url(encodedPackageCiphertext, SCRIPT_EXECUTION_PACKAGE_MAX_BYTES)
     const container = parseCanonicalJson(containerBytes, encryptedPackageContainerSchema)
     if (container.contractVersion !== transportBinding.contractVersion
@@ -671,7 +677,6 @@ export async function openScriptExecutionPackage(
     return { binding: parsed.binding, manifest, entries: openedEntries }
   } finally {
     wipe(recipientPublicKey)
-    if (vaultSigningFingerprint) wipe(vaultSigningFingerprint)
     if (containerBytes) wipe(containerBytes)
     if (aad) wipe(aad)
     if (parentDescriptorHash) wipe(parentDescriptorHash)
@@ -691,9 +696,10 @@ export async function refreshScriptExecutionPackage(
   recipientAgentKey: ScriptExecutionAgentPublicKey,
   vaultSigningPrivateKey: Uint8Array,
   vaultSigningKeyVersion = previous.vaultSigningKeyVersion,
+  vaultSigningPublication?: SigningKeyPublication,
 ): Promise<ScriptExecutionEncryptedPackageV1> {
   return refreshPackage(previous, nextManifest, entries, recipientAgentKey,
-    vaultSigningPrivateKey, vaultSigningKeyVersion, sealScriptExecutionPackage)
+    vaultSigningPrivateKey, vaultSigningKeyVersion, vaultSigningPublication, sealScriptExecutionPackage)
 }
 
 export async function refreshCanonicalScriptExecutionPackage(
@@ -703,9 +709,10 @@ export async function refreshCanonicalScriptExecutionPackage(
   recipientAgentKey: ScriptExecutionAgentPublicKey,
   vaultSigningPrivateKey: Uint8Array,
   vaultSigningKeyVersion = previous.vaultSigningKeyVersion,
+  vaultSigningPublication?: SigningKeyPublication,
 ): Promise<ScriptExecutionEncryptedPackageV1> {
   return refreshPackage(previous, nextManifest, entries, recipientAgentKey,
-    vaultSigningPrivateKey, vaultSigningKeyVersion, sealCanonicalScriptExecutionPackage)
+    vaultSigningPrivateKey, vaultSigningKeyVersion, vaultSigningPublication, sealCanonicalScriptExecutionPackage)
 }
 
 async function refreshPackage(
@@ -715,6 +722,7 @@ async function refreshPackage(
   recipientAgentKey: ScriptExecutionAgentPublicKey,
   vaultSigningPrivateKey: Uint8Array,
   vaultSigningKeyVersion: number,
+  vaultSigningPublication: SigningKeyPublication | undefined,
   seal: typeof sealScriptExecutionPackage,
 ): Promise<ScriptExecutionEncryptedPackageV1> {
   const current = normalizeTransportBinding(previous)
@@ -736,6 +744,7 @@ async function refreshPackage(
     recipientAgentKey,
     vaultSigningKeyVersion,
     vaultSigningPrivateKey,
+    ...(vaultSigningPublication ? { vaultSigningPublication } : {}),
     entries,
   })
 }
@@ -934,7 +943,7 @@ function assertExpectedContextMatchesTransport(
   value: ScriptExecutionPackageExpectedContextV1,
   transport: ScriptExecutionPackageTransportBindingV1,
 ): void {
-  const { vaultSigningPublicKey: _vaultSigningPublicKey, ...coordinates } = value
+  const { vaultSigningPublicKey: _vaultSigningPublicKey, vaultSigningPublication: _vaultSigningPublication, ...coordinates } = value
   const expected = expectedPackageContextSchema.parse(coordinates)
   assertUInt64(expected.scriptRevision, 'Expected Script revision')
   assertUInt64(expected.packageRevision, 'Expected package revision')
@@ -1117,6 +1126,58 @@ function compareUtf8(left: string, right: string): number {
     if (leftBytes[index] !== rightBytes[index]) return leftBytes[index] - rightBytes[index]
   }
   return leftBytes.length - rightBytes.length
+}
+
+/** A hybrid publication selects the successor format; an Ed25519 publication keeps the frozen one. */
+function hybridVaultSigningPublication(
+  publication: SigningKeyPublication | undefined,
+  keyVersion: number,
+): SigningKeyPublication | undefined {
+  if (!publication) return undefined
+  if (publication.keyKind !== SIGNING_KEY_KIND.vaultSigning || publication.keyVersion !== keyVersion) {
+    throw new Error('Vault signing publication does not match the signing key version')
+  }
+  if (publication.signatureSuiteId === SIGNATURE_SUITE.ed25519) return undefined
+  signingKeyFingerprint(publication)
+  return publication
+}
+
+/** client-signing-keys v1: the suite comes from the pinned publication; the frozen format only verifies while it is Ed25519. */
+async function verifyPackageProducer(
+  transportBinding: ScriptExecutionPackageTransportBindingV1,
+  encodedPackageCiphertext: string,
+  producerSignature: string,
+  expectedContext: ScriptExecutionPackageExpectedContextV1,
+): Promise<void> {
+  const unsignedObject = canonicalObject({ ...transportBinding, encodedPackageCiphertext })
+  const publication = expectedContext.vaultSigningPublication
+  if (publication && publication.signatureSuiteId !== SIGNATURE_SUITE.ed25519) {
+    if (transportBinding.signatureSuiteId === undefined) throw new Error('legacy-format-rejected')
+    if (publication.keyKind !== SIGNING_KEY_KIND.vaultSigning
+      || publication.keyVersion !== expectedContext.vaultSigningKeyVersion
+      || toBase64Url(signingKeyFingerprint(publication)) !== expectedContext.vaultSigningKeyFingerprint) {
+      throw new Error('Script execution package producer signature is invalid')
+    }
+    await verifyVaultObjectWithSuite({
+      pinned: pinSigningKey(publication), publication, signatureSuiteId: transportBinding.signatureSuiteId,
+      domainPrefix: SCRIPT_EXECUTION_PACKAGE_SIGNATURE_DOMAIN, unsignedObject, signature: producerSignature,
+    })
+    return
+  }
+  if (transportBinding.signatureSuiteId !== undefined) throw new Error('Script execution package producer suite does not match the Vault key')
+  const publicKey = publication ? fromBase64Url(publication.publicKey, 32) : expectedContext.vaultSigningPublicKey
+  if (!(publicKey instanceof Uint8Array) || publicKey.length !== 32 || !/^[A-Za-z0-9_-]{86}$/.test(producerSignature)) {
+    throw new Error('Script execution package producer authentication is invalid')
+  }
+  const fingerprint = fingerprint32ByteKey(publicKey, SIGNING_KEY_KIND.vaultSigning)
+  try {
+    if (toBase64Url(fingerprint) !== expectedContext.vaultSigningKeyFingerprint
+      || !await verifyVaultSignature(SCRIPT_EXECUTION_PACKAGE_SIGNATURE_DOMAIN, unsignedObject, producerSignature, publicKey)) {
+      throw new Error('Script execution package producer signature is invalid')
+    }
+  } finally {
+    wipe(fingerprint)
+  }
 }
 
 async function normalizeVaultSigningKey(

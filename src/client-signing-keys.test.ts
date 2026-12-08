@@ -10,8 +10,8 @@ import {
 } from './client-signing-keys'
 import { deriveSigningPublicKey, verifyWithSuite, type SigningKeyPublication } from './signature-suite/signature-suite'
 import { SignatureSuiteError } from './signature-suite/registry'
-import { encodeBase64Url } from './vault-v2-bytes'
-import { vaultSignatureInput, type CanonicalJson } from './vault-v2-signatures'
+import { encodeBase64Url, encodeUtf8 } from './vault-v2-bytes'
+import { canonicalizeVaultJson, vaultSignatureInput, type CanonicalJson } from './vault-v2-signatures'
 
 // palladin-protocol contracts/client-signing-keys/v1, vendored byte-for-byte.
 const hex = (value: string) => Uint8Array.from(value.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16))
@@ -25,6 +25,16 @@ const approverKeys = fixture.approverKeys as unknown as Record<string, SigningKe
 const chain = fixture.vaultChain as unknown as (SigningKeyPublication & { continuitySignature?: string })[]
 const publicationOf = ({ continuitySignature: _unused, ...publication }: SigningKeyPublication & { continuitySignature?: string }) => publication
 const without = (object: Json, ...fields: string[]) => Object.fromEntries(Object.entries(object).filter(([key]) => !fields.includes(key)))
+
+const legacy = contract.producerSignatures.agentWrappedVaultKey.frozenCanonicalization
+/** Frozen AgentWrappedVaultKey transcripts write absent wrapper fields as null (client-signing-keys v1 frozenCanonicalization). */
+const withLegacyNulls = (object: Json): Json => {
+  const wrapped = object.wrappedVaultKey as { descriptor: Json & { scope: Json } } & Json
+  return { ...object, wrappedVaultKey: { ...wrapped, descriptor: {
+    ...Object.fromEntries(legacy.descriptorFields.map((field) => [field, null])), ...wrapped.descriptor,
+    scope: { ...Object.fromEntries(legacy.scopeFields.map((field) => [field, null])), ...wrapped.descriptor.scope },
+  } } } as unknown as Json
+}
 
 const verifyVaultObject = (vaultKey: SigningKeyPublication, signatureSuiteId: string, domainPrefix: string, object: Json, signatureField: string) =>
   verifyVaultObjectWithSuite({
@@ -75,6 +85,16 @@ describe('VaultManifest and ProducerSignature (client-signing-keys v1)', () => {
     }
   })
 
+  it('reproduces the frozen AgentWrappedVaultKey transcript with legacy nulls and the hybrid package transport AAD', () => {
+    const frozen = vectors.find(({ name }) => name === 'agentWrappedVaultKey-frozen-before-migration')!
+    const withNulls = withLegacyNulls(without(frozen.object as Json, 'producerSignature'))
+    expect(toHex(vaultSignatureInput(contract.producerSignatures.agentWrappedVaultKey.context, withNulls))).toBe(frozen.transcriptHex)
+    const hybrid = vectors.find(({ name }) => name === 'scriptExecutionPackage-hybrid')!
+    const transport = without(hybrid.object as Json, 'encodedPackageCiphertext', 'producerSignature')
+    expect(toHex(encodeUtf8(canonicalizeVaultJson(transport)))).toBe(hybrid.transportAadHex)
+    expect(transport.signatureSuiteId).toBe('palladin-ed25519-mldsa65-v1')
+  })
+
   it.each(vectors.filter(({ kind }) => kind === 'manifest'))('verifies $name with the pinned Vault key', async (vector) => {
     const manifest = vector.manifest as Json
     await verifyVaultObject(vaultKeys[String(vector.vaultKeyVersion)], manifest.signatureSuiteId as string,
@@ -83,7 +103,8 @@ describe('VaultManifest and ProducerSignature (client-signing-keys v1)', () => {
 
   it.each(vectors.filter(({ kind }) => kind === 'agentWrappedVaultKey' || kind === 'scriptExecutionPackage'))(
     'verifies $name with the pinned Vault key', async (vector) => {
-      const object = vector.object as Json
+      const raw = vector.object as Json
+      const object = vector.kind === 'agentWrappedVaultKey' && raw.signatureSuiteId === undefined ? withLegacyNulls(raw) : raw
       const vaultKey = vaultKeys[String(vector.vaultKeyVersion)]
       await verifyVaultObject(vaultKey, (object.signatureSuiteId as string | undefined) ?? vaultKey.signatureSuiteId,
         contract.producerSignatures[vector.kind as 'agentWrappedVaultKey'].context, object, 'producerSignature')
