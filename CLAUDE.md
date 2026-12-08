@@ -64,6 +64,7 @@ scheme, so they do not route through the provider.
 rust/                      # Cargo workspace: the Rust core (see rust/Cargo.toml)
 vectors/                   # pinned protocol fixtures, ACVP and reference vectors (SHA256SUMS)
 differential/              # removal gate: frozen pre-Rust TypeScript + fast-check properties
+dart/palladin_crypto/      # Flutter FFI plugin over rust/crates/palladin-crypto-frb (flutter_rust_bridge v2, cargokit)
 src/
   core/                    # wasm loader, error mapping, JSON transport (generated/ is git-ignored)
   index.ts                 # public barrel
@@ -93,6 +94,10 @@ src/
   clang with the wasm32 backend for the vendored C; set `CC_wasm32_unknown_unknown`).
 - `npm run build` / `npm run prepare` - tsup, emits ESM + CJS + `.d.ts` to `dist/`.
 - `cd rust && cargo test --workspace` - Rust unit, ACVP/RFC and vector tests.
+- `cd dart/palladin_crypto && flutter_rust_bridge_codegen generate` regenerates the
+  Dart bindings (codegen 2.13.0); `flutter test` loads the host build from
+  `cargo build -p palladin-crypto-frb` (or `PALLADIN_CRYPTO_LIBRARY`). The Flutter
+  facade stays byte-oriented like the wasm one; no Dart crypto implementations.
 - `npm run test:differential` - the removal gate.
 - Public npm releases come from signed GitHub release tags through npm trusted
   publishing with provenance. The browser extension consumes the reviewed

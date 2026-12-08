@@ -1,0 +1,100 @@
+name: flutter
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Fork-safe: read-only, no secrets used.
+permissions:
+  contents: read
+
+concurrency:
+  group: crypto-flutter-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: dart/palladin_crypto
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  FLUTTER_VERSION: 3.47.9
+  FRB_CODEGEN_VERSION: 2.13.0
+
+jobs:
+  test:
+    name: Bindings, analyze and flutter test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Install flutter_rust_bridge_codegen
+        working-directory: rust
+        run: cargo install flutter_rust_bridge_codegen --version "$FRB_CODEGEN_VERSION" --locked
+      - run: flutter pub get
+      - name: Generated bindings are current
+        run: |
+          set -euo pipefail
+          flutter_rust_bridge_codegen generate
+          git diff --exit-code -- lib/src/rust ../../rust/crates/palladin-crypto-frb/src/frb_generated.rs
+      - run: flutter analyze
+      - name: Build the host core
+        working-directory: rust
+        run: cargo build -p palladin-crypto-frb --locked --release
+      - run: flutter test
+
+  ios:
+    name: Build iOS ${{ matrix.destination }}
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - destination: device
+            flags: --no-codesign
+          - destination: simulator
+            flags: --simulator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Build the example app with the core
+        working-directory: dart/palladin_crypto/example
+        run: flutter build ios --debug ${{ matrix.flags }}
+
+  android:
+    name: Build Android arm64 and x86_64
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - name: Build the example app with the core
+        working-directory: dart/palladin_crypto/example
+        run: |
+          set -euo pipefail
+          flutter build apk --debug --target-platform android-arm64,android-x64
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          for abi in arm64-v8a x86_64; do
+            unzip -l "$apk" | grep -q "lib/$abi/libpalladin_crypto_frb.so"
+          done

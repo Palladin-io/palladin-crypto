@@ -1,0 +1,23 @@
+name: palladin_crypto_example
+description: Build and on-device smoke host for the palladin_crypto plugin.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  palladin_crypto:
+    path: ../
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  integration_test:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: false
