@@ -72,4 +72,24 @@ void main() {
     expect(first.masterKey, second.masterKey);
     expect(first.authCredential, isNot(first.masterKey));
   });
+
+  test('identity KDF v2 accepts lowercase UUIDv7 account IDs only', () {
+    final root = List<int>.filled(32, 3);
+    final salt = List<int>.filled(16, 4);
+    const v7 = '01a25728-71a6-7ade-8f3b-2c4d5e6f7a8b';
+    final outputs = identityV2OutputsFromRoot(
+      root: root,
+      accountId: v7,
+      salt: salt,
+    );
+    expect(outputs.masterKey, hasLength(32));
+    expect(
+      () => identityV2OutputsFromRoot(
+        root: root,
+        accountId: v7.toUpperCase(),
+        salt: salt,
+      ),
+      throwsA(isA<PalladinCryptoException>()),
+    );
+  });
 }
