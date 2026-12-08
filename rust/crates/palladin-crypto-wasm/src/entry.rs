@@ -98,3 +98,32 @@ pub fn open_current_member_secret(
     .map(|secret| secret.as_value().to_string())
     .map_err(core_error)
 }
+
+#[wasm_bindgen(js_name = buildGrantEnvelope)]
+pub fn build_grant_envelope(
+    input_json: &str,
+    secret_json: &str,
+    version: u8,
+    now_ms: f64,
+) -> Result<String, JsError> {
+    let secret_text = Zeroizing::new(secret_json.to_owned());
+    let secret =
+        vault_plaintext::checked_member_secret(&json(&secret_text)).map_err(|error_value| {
+            error(
+                if matches!(error_value, vault_plaintext::PlaintextError::Schema) {
+                    "PlaintextSchemaError"
+                } else {
+                    "Error"
+                },
+                error_value,
+            )
+        })?;
+    palladin_crypto::grant_producer::build_grant_envelope(
+        &json(input_json),
+        &secret,
+        version,
+        now_ms,
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(core_error)
+}

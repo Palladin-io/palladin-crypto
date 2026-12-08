@@ -6,6 +6,7 @@ pub mod encoding;
 mod envelope;
 pub mod generators;
 mod grant;
+pub mod grant_producer;
 mod hybrid_signing;
 mod identity;
 pub mod js_value;

@@ -45,6 +45,17 @@ fn plaintext_error(error_value: vault_plaintext::PlaintextError) -> JsError {
 }
 
 /// `toEnvelopeDescriptor`: the descriptor model of a wire contract (protocol 2, XChaCha only).
+pub fn descriptor_model(contract: &Value) -> Result<Value, JsError> {
+    to_descriptor(contract)
+}
+
+/// XChaCha20-Poly1305 Vault suite payload under an already encoded canonical AAD.
+pub fn seal_with_aad(plaintext: &[u8], key: &[u8], aad: &[u8]) -> Result<Vec<u8>, JsError> {
+    XChaChaVaultSuite::seal(&secret_key(key)?, plaintext, aad)
+        .map(|payload| payload.as_bytes().to_vec())
+        .map_err(|_| range_error("Encoded suite payload must be between 40 and 1048576 bytes"))
+}
+
 fn to_descriptor(contract: &Value) -> Result<Value, JsError> {
     #[allow(clippy::float_cmp)]
     let protocol_ok =
