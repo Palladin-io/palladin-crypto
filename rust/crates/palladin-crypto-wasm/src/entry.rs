@@ -681,3 +681,52 @@ pub fn shared_unlock_identity_proof(
     )
     .ok()
 }
+
+use palladin_crypto::browser_session;
+
+fn allowed_urls(allow_json: &str) -> Vec<String> {
+    serde_json::from_str(allow_json).unwrap_or_default()
+}
+
+#[wasm_bindgen(js_name = browserSessionValidateEnvelope)]
+pub fn browser_session_validate_envelope(
+    envelope_json: &str,
+    allow_json: &str,
+) -> Result<(), JsError> {
+    browser_session::validate_envelope(&json(envelope_json), &allowed_urls(allow_json))
+        .map(drop)
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = browserSessionSeal)]
+pub fn browser_session_seal(
+    plaintext: &[u8],
+    master_key: &[u8],
+    context_json: &str,
+    allow_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    browser_session::seal(
+        plaintext,
+        master_key,
+        &json(context_json),
+        &allowed_urls(allow_json),
+    )
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = browserSessionOpen)]
+pub fn browser_session_open(
+    envelope_json: &str,
+    master_key: &[u8],
+    allow_json: &str,
+    now_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    browser_session::open(
+        &json(envelope_json),
+        master_key,
+        &allowed_urls(allow_json),
+        &json(now_json),
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(core_error)
+}

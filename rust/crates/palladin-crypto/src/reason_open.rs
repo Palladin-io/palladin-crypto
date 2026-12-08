@@ -27,16 +27,7 @@ fn error(message: impl Into<String>) -> JsError {
 }
 
 fn encoding_error(error_value: crate::encoding::EncodingError) -> JsError {
-    use crate::encoding::EncodingError;
-    let kind = match error_value {
-        EncodingError::EncodedTooLong | EncodingError::DecodedTooLong => "RangeError",
-        EncodingError::InvalidBase64 => "DOMException",
-        _ => "TypeError",
-    };
-    JsError {
-        kind,
-        message: error_value.to_string(),
-    }
+    error_value.js_error()
 }
 
 /// The signed transcript; `signing_key` is `(suite id, key version)` of a hybrid signature.
