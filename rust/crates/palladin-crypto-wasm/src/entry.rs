@@ -602,3 +602,22 @@ pub fn entry_share_open(
     .map(|text| text.to_string())
     .map_err(core_error)
 }
+
+use palladin_crypto::account_recovery;
+
+#[wasm_bindgen(js_name = openAccountRecoveryChallenge)]
+pub fn open_account_recovery_challenge(
+    version: u8,
+    challenge: &str,
+    user_id: &str,
+    private_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let opened = if version == 1 {
+        account_recovery::open_v1(challenge, user_id, private_key)
+    } else {
+        account_recovery::open_v2(challenge, user_id, private_key)
+    };
+    opened
+        .map(|proof| proof.to_vec())
+        .map_err(|error| crate::error("AccountRecoveryChallengeError", error.code()))
+}

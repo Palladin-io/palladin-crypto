@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account_kdf;
+pub mod account_recovery;
 pub mod canonical_aad;
 pub mod device_pairing;
 pub mod encoding;

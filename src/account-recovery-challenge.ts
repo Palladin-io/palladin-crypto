@@ -1,21 +1,15 @@
+import { call } from './core/wasm'
 import { fromBase64Url } from './encoding'
-import { wipe } from './sodium'
-import { coreReady } from './core/wasm'
 import { getCryptoProvider } from './provider/active-provider'
-import { concatBytes, decodeUuid } from './vault-v2-bytes'
-import { deriveHkdfSha256, sha256Digest } from './portable-sha256'
-import {
-  openWithSingleUseKey,
-  XWING_CIPHERTEXT_BYTES,
-  XWING_SEED_BYTES,
-  xwingDecapsulate,
-  xwingPublicKey,
-} from './key-wrapper/suites/xwing-kem'
+import { wipe } from './sodium'
+import { decodeUuid } from './vault-v2-bytes'
+import { XWING_CIPHERTEXT_BYTES } from './key-wrapper/suites/xwing-kem'
 
 export const ACCOUNT_RECOVERY_CHALLENGE_MAGIC = 'PLDNRCV1'
 export const ACCOUNT_RECOVERY_PROOF_BYTES = 32
 export const ACCOUNT_RECOVERY_CHALLENGE_PLAINTEXT_BYTES = 8 + 16 + ACCOUNT_RECOVERY_PROOF_BYTES
 export const ACCOUNT_RECOVERY_CHALLENGE_SEALED_BYTES = ACCOUNT_RECOVERY_CHALLENGE_PLAINTEXT_BYTES + 48
+
 
 const MAGIC = new TextEncoder().encode(ACCOUNT_RECOVERY_CHALLENGE_MAGIC)
 const USER_ID_OFFSET = MAGIC.length
@@ -35,6 +29,14 @@ export class AccountRecoveryChallengeError extends Error {
   }
 }
 
+function openInCore(version: 2, challenge: string, userId: string, privateKey: Uint8Array): Uint8Array {
+  if (typeof challenge !== 'string') throw new AccountRecoveryChallengeError('malformed-envelope')
+  if (typeof userId !== 'string' || !(privateKey instanceof Uint8Array)) throw new AccountRecoveryChallengeError('aead-failure')
+  return call((core) => core.openAccountRecoveryChallenge(version, challenge, userId, privateKey),
+    (kind, detail) => kind === 'AccountRecoveryChallengeError' ? new AccountRecoveryChallengeError(detail as AccountRecoveryChallengeErrorCode) : undefined)
+}
+
+// v1 stays on the CryptoProvider so the provider wipes the opened plaintext it allocated.
 function decodePackage(value: string, bytes: number): Uint8Array {
   try {
     const decoded = fromBase64Url(value, bytes)
@@ -89,36 +91,13 @@ export async function openAccountRecoveryChallenge(
   }
 }
 
-const RECOVERY_V2_MAGIC = new TextEncoder().encode('PLDNRCV2')
+
 export const ACCOUNT_RECOVERY_CHALLENGE_V2_BYTES = XWING_CIPHERTEXT_BYTES + ACCOUNT_RECOVERY_PROOF_BYTES + 16
 
-/**
- * Opens a recovery challenge v2 (`identity-kdf/v3` `recoveryChallenge`) with
- * the account's 32-byte member key seed and returns the 32-byte
- * `recoveryProof`. `userId` must come from the authenticated session. The
- * PLDNRCV2 domain keeps the challenge from opening any key-wrapper package.
- */
 export async function openAccountRecoveryChallengeV2(
   challenge: string,
   userId: string,
   memberPrivateKey: Uint8Array,
 ): Promise<Uint8Array> {
-  const sealed = decodePackage(challenge, ACCOUNT_RECOVERY_CHALLENGE_V2_BYTES)
-  let sharedSecret: Uint8Array | undefined
-  let key: Uint8Array | undefined
-  try {
-    const user = decodeUuid(userId)
-    if (memberPrivateKey.length !== XWING_SEED_BYTES) throw new AccountRecoveryChallengeError('aead-failure')
-    await coreReady()
-    const kemCiphertext = sealed.subarray(0, XWING_CIPHERTEXT_BYTES)
-    sharedSecret = xwingDecapsulate(kemCiphertext, memberPrivateKey)
-    const info = concatBytes(RECOVERY_V2_MAGIC, user, sha256Digest(xwingPublicKey(memberPrivateKey)), sha256Digest(kemCiphertext))
-    key = deriveHkdfSha256(sharedSecret, new Uint8Array(0), info)
-    return openWithSingleUseKey(key, concatBytes(RECOVERY_V2_MAGIC, user), sealed.subarray(XWING_CIPHERTEXT_BYTES))
-  } catch {
-    throw new AccountRecoveryChallengeError('aead-failure')
-  } finally {
-    if (sharedSecret) wipe(sharedSecret)
-    if (key) wipe(key)
-  }
+  return openInCore(2, challenge, userId, memberPrivateKey)
 }
