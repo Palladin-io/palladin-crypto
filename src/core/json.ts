@@ -11,13 +11,18 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-export function toCoreJson(value: unknown): string {
+export function toCoreJson(value: unknown, options: { exact?: boolean } = {}): string {
+  let root = true
   const encoded = JSON.stringify(value, function replacer(this: Record<string, unknown>, key: string, item: unknown) {
-    const raw = key === '' ? value : this[key]
+    // `this[key]` is the value before toJSON; the first call is the root holder `{ '': value }`.
+    const raw = this[key]
+    const isRoot = root
+    root = false
     if (typeof raw === 'bigint') return { __palladinBigInt: raw.toString() }
     if (raw instanceof Uint8Array) return { __palladinBytes: base64(raw) }
-    if (raw === undefined && key !== '') return { __palladinUndefined: true }
+    if (raw === undefined && (!isRoot || options.exact)) return { __palladinUndefined: true }
     if (typeof raw === 'number' && !Number.isFinite(raw)) return { __palladinNumber: String(raw) }
+    if (options.exact && Object.is(raw, -0)) return { __palladinNumber: '-0' }
     return item
   })
   return encoded ?? 'null'

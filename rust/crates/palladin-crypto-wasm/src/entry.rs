@@ -621,3 +621,44 @@ pub fn open_account_recovery_challenge(
         .map(|proof| proof.to_vec())
         .map_err(|error| crate::error("AccountRecoveryChallengeError", error.code()))
 }
+
+use palladin_crypto::vault_object;
+
+#[wasm_bindgen(js_name = canonicalVaultJson)]
+pub fn canonical_vault_json(value_json: &str) -> Result<String, JsError> {
+    vault_object::canonical_json(&json(value_json)).map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = vaultSignatureInput)]
+pub fn vault_signature_input(
+    domain_prefix_json: &str,
+    unsigned_object_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    vault_object::signature_input(&json(domain_prefix_json), &json(unsigned_object_json))
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = vaultSigningKeyContinuityTranscript)]
+pub fn vault_signing_key_continuity_transcript(
+    scope_json: &str,
+    previous_json: &str,
+    next_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    vault_object::continuity_transcript(&json(scope_json), &json(previous_json), &json(next_json))
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = deriveApproverHybridSigningKey)]
+pub fn derive_approver_hybrid_signing_key(
+    root: &[u8],
+    organization_id_json: &str,
+    key_version_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    vault_object::derive_approver_hybrid_signing_key(
+        root,
+        &json(organization_id_json),
+        &json(key_version_json),
+    )
+    .map(|key| key.to_vec())
+    .map_err(core_error)
+}
