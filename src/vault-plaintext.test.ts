@@ -40,6 +40,21 @@ describe('Vault plaintext v1', () => {
     expect(parseMemberSecret(encoded)).toEqual(secret)
   })
 
+  it('reads legacy mobile custom fields as canonical fields but never writes them', () => {
+    const legacy = {
+      ...secret,
+      content: {
+        ...secret.content,
+        customFields: [{ id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', label: 'Tenant', kind: 'text', value: 'Acme', includeInMemberIndex: true }],
+      },
+    }
+    const bytes = new TextEncoder().encode(JSON.stringify(legacy))
+    expect(parseMemberSecret(bytes)).toEqual(secret)
+    expect(() => encodeMemberSecret(legacy as unknown as MemberSecretV1)).toThrow()
+    const ambiguous = { ...legacy, content: { ...legacy.content, customFields: [{ ...legacy.content.customFields[0], type: 'text' }] } }
+    expect(() => parseMemberSecret(new TextEncoder().encode(JSON.stringify(ambiguous)))).toThrow()
+  })
+
   it('rejects duplicate properties, unknown top-level fields, and unsafe policy maps', () => {
     expect(() => parseMemberSecret(new TextEncoder().encode('{"schema":"x","schema":"y"}'))).toThrow(/Duplicate/)
     expect(() => encodeMemberSecret({ ...secret, unexpected: true } as MemberSecretV1)).toThrow()
