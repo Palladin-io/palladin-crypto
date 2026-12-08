@@ -420,3 +420,68 @@ pub fn open_member_index(
     .map(|index| index.to_string())
     .map_err(core_error)
 }
+
+use palladin_crypto::reason_open;
+
+#[wasm_bindgen(js_name = encryptedReasonTranscript)]
+pub fn encrypted_reason_transcript(
+    descriptor_bytes: &[u8],
+    encoded_payload: &[u8],
+    wrapper_suite_id: &str,
+    encoded_wrapper: &[u8],
+    signing_suite_id: Option<String>,
+    signing_key_version: Option<u32>,
+) -> Vec<u8> {
+    let signing = signing_suite_id.as_deref().zip(signing_key_version);
+    reason_open::transcript(
+        descriptor_bytes,
+        encoded_payload,
+        wrapper_suite_id,
+        encoded_wrapper,
+        signing,
+    )
+}
+
+#[wasm_bindgen(js_name = verifyEncryptedReasonSignature)]
+pub fn verify_encrypted_reason_signature(
+    descriptor_bytes: &[u8],
+    encoded_suite_payload: &str,
+    wrapper_suite_id: &str,
+    encoded_sealed_key_package: &str,
+    signature_json: &str,
+    agent_signing_json: &str,
+    signing_key_json: Option<String>,
+) -> Result<(), JsError> {
+    let signing_key = signing_key_json.map(|text| json(&text));
+    reason_open::verify_signature(
+        descriptor_bytes,
+        encoded_suite_payload,
+        wrapper_suite_id,
+        encoded_sealed_key_package,
+        &json(signature_json),
+        &json(agent_signing_json),
+        signing_key.as_ref(),
+    )
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openEncryptedReason)]
+pub fn open_encrypted_reason(
+    envelope_json: &str,
+    private_keys_json: &str,
+    vault_key: &[u8],
+    agent_signing_json: &str,
+    expected_json: &str,
+) -> Result<String, JsError> {
+    let keys = json(private_keys_json);
+    let keys = keys.as_array().map(Vec::as_slice).unwrap_or_default();
+    reason_open::open(
+        &json(envelope_json),
+        keys,
+        vault_key,
+        &json(agent_signing_json),
+        &json(expected_json),
+    )
+    .map(|reason| reason.to_string())
+    .map_err(core_error)
+}

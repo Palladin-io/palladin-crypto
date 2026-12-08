@@ -18,6 +18,7 @@ mod manifest;
 mod pairing;
 pub mod qr_sign_in;
 mod reason;
+pub mod reason_open;
 mod runtime_totp;
 mod script_execution;
 pub mod signature_suite;
