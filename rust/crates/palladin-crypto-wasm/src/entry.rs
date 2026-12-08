@@ -662,3 +662,22 @@ pub fn derive_approver_hybrid_signing_key(
     .map(|key| key.to_vec())
     .map_err(core_error)
 }
+
+#[wasm_bindgen(js_name = sharedUnlockIdentityProofContext)]
+pub fn shared_unlock_identity_proof_context(context_json: &str) -> bool {
+    shared_unlock::validate_identity_proof_context(&json(context_json)).is_ok()
+}
+
+#[wasm_bindgen(js_name = sharedUnlockIdentityProof)]
+pub fn shared_unlock_identity_proof(
+    context_json: &str,
+    recipient_public_key_json: &str,
+    purpose_json: &str,
+) -> Option<Vec<u8>> {
+    shared_unlock::identity_proof(
+        &json(context_json),
+        &json(recipient_public_key_json),
+        &json(purpose_json),
+    )
+    .ok()
+}

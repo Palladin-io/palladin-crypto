@@ -347,3 +347,84 @@ mod tests {
         );
     }
 }
+
+pub const IDENTITY_PROOF_PROTOCOL: &str = "palladin.shared-unlock.identity-proof.v2";
+const IDENTITY_PROOF_SUITE: &str = "palladin-ed25519-mldsa65-v1";
+pub const IDENTITY_PROOF_CONTEXT: &str = "PLDNV2SIG:SHARED-UNLOCK-PROOF:";
+const IDENTITY_PROOF_FIELDS: [&str; 5] = [
+    "operationId",
+    "challenge",
+    "transcriptHash",
+    "issuedAtMs",
+    "expiresAtMs",
+];
+
+/// The single rejection of a shared-unlock Identity proof.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdentityProofRejected;
+
+/// Validates a shared-unlock Identity proof context; every failure is the one rejection.
+pub fn validate_identity_proof_context(value: &Value) -> Result<(), IdentityProofRejected> {
+    let context = exact_object(value, &IDENTITY_PROOF_FIELDS).map_err(|_| IdentityProofRejected)?;
+    let operation = context
+        .get("operationId")
+        .and_then(Value::as_str)
+        .ok_or(IdentityProofRejected)?;
+    let lowercase_uuid = operation.len() == 36
+        && operation
+            .bytes()
+            .enumerate()
+            .all(|(index, byte)| match index {
+                8 | 13 | 18 | 23 => byte == b'-',
+                _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte),
+            });
+    if !lowercase_uuid || operation == "00000000-0000-0000-0000-000000000000" {
+        return Err(IdentityProofRejected);
+    }
+    let issued = context
+        .get("issuedAtMs")
+        .and_then(safe_integer)
+        .ok_or(IdentityProofRejected)?;
+    let expires = context
+        .get("expiresAtMs")
+        .and_then(safe_integer)
+        .ok_or(IdentityProofRejected)?;
+    if issued <= 0 || expires <= issued || expires - issued > 30_000 {
+        return Err(IdentityProofRejected);
+    }
+    fixed_bytes(context.get("challenge"), 32, "shape").map_err(|_| IdentityProofRejected)?;
+    fixed_bytes(context.get("transcriptHash"), 32, "shape").map_err(|_| IdentityProofRejected)?;
+    Ok(())
+}
+
+/// `encodeSharedUnlockIdentityProof`: the context prefix and length-prefixed proof fields.
+pub fn identity_proof(
+    context: &Value,
+    recipient_proof_public_key: &Value,
+    purpose: &Value,
+) -> Result<Vec<u8>, IdentityProofRejected> {
+    validate_identity_proof_context(context)?;
+    fixed_bytes(Some(recipient_proof_public_key), 1984, "shape")
+        .map_err(|_| IdentityProofRejected)?;
+    let purpose = purpose
+        .as_str()
+        .filter(|purpose| matches!(*purpose, "consume" | "commit"))
+        .ok_or(IdentityProofRejected)?;
+    let parts = [
+        IDENTITY_PROOF_PROTOCOL.to_owned(),
+        IDENTITY_PROOF_SUITE.to_owned(),
+        purpose.to_owned(),
+        field_text(&context["operationId"]),
+        field_text(&context["challenge"]),
+        field_text(&context["transcriptHash"]),
+        field_text(recipient_proof_public_key),
+        field_text(&context["issuedAtMs"]),
+        field_text(&context["expiresAtMs"]),
+    ];
+    let mut output = IDENTITY_PROOF_CONTEXT.as_bytes().to_vec();
+    for part in parts {
+        output.extend_from_slice(&u32::try_from(part.len()).unwrap_or(u32::MAX).to_be_bytes());
+        output.extend_from_slice(part.as_bytes());
+    }
+    Ok(output)
+}
