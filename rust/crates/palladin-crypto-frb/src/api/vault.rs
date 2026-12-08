@@ -1,0 +1,125 @@
+//! Vault protocol 2 canonical encodings and the XChaCha Vault suite. Descriptor models arrive
+//! as JSON in the facade transport (`{"__palladinBigInt": "<decimal>"}` for 64-bit values,
+//! byte strings as arrays of numbers).
+
+use flutter_rust_bridge::frb;
+use palladin_crypto::canonical_aad::{self, JsError};
+use palladin_crypto::vault_entry;
+use palladin_crypto::{EncodedSuitePayload, XChaChaVaultSuite};
+use secrecy::{ExposeSecret, SecretBox};
+use serde_json::Value;
+use zeroize::Zeroizing;
+
+use super::error::{CryptoResult, PalladinCryptoException};
+
+fn json(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or(Value::Null)
+}
+
+fn core_error(error_value: JsError) -> PalladinCryptoException {
+    PalladinCryptoException::new(error_value.kind, error_value.message)
+}
+
+fn suite_key(key: Vec<u8>) -> CryptoResult<SecretBox<[u8; 32]>> {
+    let key = Zeroizing::new(key);
+    let fixed: [u8; 32] = key.as_slice().try_into().map_err(|_| {
+        PalladinCryptoException::new("RangeError", "XChaCha20-Poly1305 key must be 32 bytes")
+    })?;
+    Ok(SecretBox::new(Box::new(fixed)))
+}
+
+fn payload_error() -> PalladinCryptoException {
+    PalladinCryptoException::new(
+        "RangeError",
+        "Encoded suite payload must be between 40 and 1048576 bytes",
+    )
+}
+
+/// Canonical `PLDNENV2` AAD of a descriptor model and its purpose extension.
+#[frb(sync)]
+pub fn encode_envelope_aad(
+    descriptor_json: String,
+    extension_json: Option<String>,
+) -> CryptoResult<Vec<u8>> {
+    let extension = extension_json.map(|text| json(&text));
+    canonical_aad::encode_envelope_aad(&json(&descriptor_json), extension.as_ref())
+        .map_err(core_error)
+}
+
+/// Grant AAD that also binds the delivery policy (the deployed canonical API).
+#[frb(sync)]
+pub fn encode_delivery_bound_grant_aad(
+    descriptor_json: String,
+    extension_json: String,
+) -> CryptoResult<Vec<u8>> {
+    canonical_aad::encode_delivery_bound_grant_aad(
+        &json(&descriptor_json),
+        &json(&extension_json),
+    )
+    .map_err(core_error)
+}
+
+/// Canonical `PLDNKDF2` HKDF info of a KDF context model.
+#[frb(sync)]
+pub fn encode_kdf_context(context_json: String) -> CryptoResult<Vec<u8>> {
+    canonical_aad::encode_kdf_context(&json(&context_json)).map_err(core_error)
+}
+
+#[frb(sync)]
+pub fn compute_field_set_commitment(field_ids: Vec<String>) -> CryptoResult<Vec<u8>> {
+    let ids: Vec<Value> = field_ids.into_iter().map(Value::String).collect();
+    canonical_aad::compute_field_set_commitment(&ids)
+        .map(|digest| digest.to_vec())
+        .map_err(core_error)
+}
+
+/// HKDF-SHA-256 subkey of `root` under the canonical KDF context.
+#[frb(sync)]
+pub fn derive_vault_subkey(root: Vec<u8>, context_json: String) -> CryptoResult<Vec<u8>> {
+    let root = Zeroizing::new(root);
+    vault_entry::derive_vault_subkey(&root, &json(&context_json))
+        .map(|key| key.to_vec())
+        .map_err(core_error)
+}
+
+/// `palladin-vault-xchacha-v1` payload `nonce(24) || ciphertext || tag(16)`; `nonce` only
+/// reproduces vectors, otherwise it is fresh.
+#[frb(sync)]
+pub fn vault_xchacha_seal(
+    plaintext: Vec<u8>,
+    key: Vec<u8>,
+    aad: Vec<u8>,
+    nonce: Option<Vec<u8>>,
+) -> CryptoResult<Vec<u8>> {
+    let plaintext = Zeroizing::new(plaintext);
+    let key = suite_key(key)?;
+    match nonce {
+        None => XChaChaVaultSuite::seal(&key, &plaintext, &aad)
+            .map(|payload| payload.as_bytes().to_vec())
+            .map_err(|_| payload_error()),
+        Some(nonce) => {
+            let sealed = palladin_crypto_primitives::aead::xchacha20poly1305_seal(
+                key.expose_secret(),
+                &nonce,
+                &plaintext,
+                &aad,
+            )
+            .map_err(|error_value| PalladinCryptoException::new("RangeError", error_value))?;
+            let payload = [nonce.as_slice(), sealed.as_slice()].concat();
+            EncodedSuitePayload::from_bytes(payload)
+                .map(|payload| payload.as_bytes().to_vec())
+                .map_err(|_| payload_error())
+        }
+    }
+}
+
+#[frb(sync)]
+pub fn vault_xchacha_open(payload: Vec<u8>, key: Vec<u8>, aad: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    let key = suite_key(key)?;
+    let payload = EncodedSuitePayload::from_bytes(payload).map_err(|_| payload_error())?;
+    XChaChaVaultSuite::open(&key, &payload, &aad)
+        .map(|plaintext| plaintext.expose_secret().to_vec())
+        .map_err(|_| {
+            PalladinCryptoException::new("Error", "ciphertext cannot be decrypted using that key")
+        })
+}

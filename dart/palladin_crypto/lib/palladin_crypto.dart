@@ -14,6 +14,7 @@ export 'src/rust/api/identity.dart';
 export 'src/rust/api/primitives.dart';
 export 'src/rust/api/protocol.dart';
 export 'src/rust/api/transfer.dart';
+export 'src/rust/api/vault.dart';
 
 /// Loads the native core. Idempotent; concurrent callers share one load.
 abstract final class PalladinCrypto {
