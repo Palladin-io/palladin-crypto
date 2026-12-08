@@ -631,12 +631,7 @@ pub fn parse_public_asset_icon_reference(reference: &str) -> Option<Value> {
     let mut icon =
         json!({ "kind": "publicAsset", "assetId": asset_id, "revision": revision, "url": url });
     validate_public_asset_icon(&mut icon).ok()?;
-    let rendered = public_asset_icon_reference(
-        icon["assetId"].as_str()?,
-        js::safe_integer(&icon["revision"])?,
-        icon["url"].as_str()?,
-    );
-    (rendered == reference).then_some(icon)
+    Some(icon)
 }
 
 #[must_use]
@@ -654,12 +649,45 @@ pub fn presentation_icon_reference(icon: &Value) -> Option<String> {
 }
 
 /// `Number(text)` restricted to what a valid revision can be: a decimal safe integer.
+/// `Number(text)` when it is a safe integer (the zod `int()` check that follows).
 fn js_number(text: &str) -> Option<Value> {
     let trimmed = js::js_trim(text);
-    if trimmed.is_empty() || !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    trimmed.parse::<i64>().ok().map(Value::from)
+    let radix = [
+        ("0x", 16),
+        ("0X", 16),
+        ("0o", 8),
+        ("0O", 8),
+        ("0b", 2),
+        ("0B", 2),
+    ]
+    .into_iter()
+    .find_map(|(prefix, radix)| trimmed.strip_prefix(prefix).map(|digits| (digits, radix)));
+    let number = if let Some((digits, radix)) = radix {
+        if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+            return None;
+        }
+        u64::from_str_radix(digits, radix)
+            .ok()
+            .and_then(|value| i64::try_from(value).ok())
+            .map(|value| value as f64)?
+    } else {
+        let unsigned = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
+        let (mantissa, exponent) = unsigned.split_once(['e', 'E']).unwrap_or((unsigned, ""));
+        let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+        let exponent_digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+        let literal = !(whole.is_empty() && fraction.is_empty())
+            && digits(whole)
+            && digits(fraction)
+            && (unsigned.len() == mantissa.len()
+                || (!exponent_digits.is_empty() && digits(exponent_digits)));
+        if !literal {
+            return None;
+        }
+        trimmed.parse::<f64>().ok()?
+    };
+    let value = Value::from(number);
+    js::safe_integer(&value).map(Value::from)
 }
 
 /// `encodeURIComponent`: everything except `A-Z a-z 0-9 - _ . ! ~ * ' ( )` is UTF-8 percent-encoded.
@@ -802,6 +830,10 @@ mod tests {
         );
         let icon = parse_public_asset_icon_reference(&reference).unwrap();
         assert_eq!(icon["url"], "https://assets.example/icon.png?x=1|2");
-        assert!(parse_public_asset_icon_reference(&reference.replace("|3|", "|03|")).is_none());
+        // `Number(revisionText)` of the TypeScript contract: a non-canonical decimal is the same revision.
+        assert_eq!(
+            parse_public_asset_icon_reference(&reference.replace("|3|", "|03|")).unwrap()["revision"],
+            3
+        );
     }
 }
