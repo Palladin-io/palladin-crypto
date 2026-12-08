@@ -166,3 +166,18 @@ pub enum CryptoError {
     #[error("key-migration-pending")]
     KeyMigrationPending,
 }
+
+/// Strict Ed25519 verification shared by every protocol: canonical encodings, no small-order
+/// points. An undecodable or non-canonical public key is `InvalidEncoding`.
+pub(crate) fn ed25519_verify_strict(
+    public_key: &[u8; 32],
+    message: &[u8],
+    signature: &[u8; 64],
+) -> Result<(), CryptoError> {
+    palladin_crypto_primitives::ed25519::verify_strict(public_key, message, signature).map_err(
+        |error| match error {
+            palladin_crypto_primitives::PrimitiveError::InvalidKey => CryptoError::InvalidEncoding,
+            _ => CryptoError::AuthenticationFailed,
+        },
+    )
+}

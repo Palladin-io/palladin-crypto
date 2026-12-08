@@ -3,7 +3,7 @@
 //! authoritative publication, never from the signed object.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use ed25519_dalek::{Signer as _, SigningKey as Ed25519SigningKey, VerifyingKey};
+use ed25519_dalek::{Signer as _, SigningKey as Ed25519SigningKey};
 use secrecy::{ExposeSecret, SecretSlice};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha512};
@@ -295,10 +295,7 @@ fn ed25519_verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
     ) else {
         return false;
     };
-    VerifyingKey::from_bytes(&public_key).is_ok_and(|key| {
-        key.verify_strict(message, &ed25519_dalek::Signature::from_bytes(&signature))
-            .is_ok()
-    })
+    crate::ed25519_verify_strict(&public_key, message, &signature).is_ok()
 }
 
 fn mldsa_signing_key(

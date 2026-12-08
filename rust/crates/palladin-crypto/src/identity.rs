@@ -1,4 +1,4 @@
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey};
 use secrecy::{ExposeSecret, SecretSlice};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::{Zeroize, Zeroizing};
@@ -165,13 +165,11 @@ pub fn verify_encryption_key_rotation(
     next: &RecipientPublicKey,
     signature: &[u8; 64],
 ) -> Result<(), CryptoError> {
-    VerifyingKey::from_bytes(signing_public_key)
-        .map_err(|_| CryptoError::InvalidEncoding)?
-        .verify(
-            &encryption_key_rotation_statement(agent_id, previous, next),
-            &Signature::from_bytes(signature),
-        )
-        .map_err(|_| CryptoError::AuthenticationFailed)
+    crate::ed25519_verify_strict(
+        signing_public_key,
+        &encryption_key_rotation_statement(agent_id, previous, next),
+        signature,
+    )
 }
 
 pub fn verify_profile_binding(
@@ -179,14 +177,10 @@ pub fn verify_profile_binding(
     canonical_binding: &[u8],
     signature: &[u8; 64],
 ) -> Result<(), CryptoError> {
-    let verifying_key =
-        VerifyingKey::from_bytes(public_key).map_err(|_| CryptoError::InvalidEncoding)?;
     let mut message = Vec::with_capacity(PROFILE_BINDING_DOMAIN.len() + canonical_binding.len());
     message.extend_from_slice(PROFILE_BINDING_DOMAIN);
     message.extend_from_slice(canonical_binding);
-    verifying_key
-        .verify(&message, &Signature::from_bytes(signature))
-        .map_err(|_| CryptoError::AuthenticationFailed)
+    crate::ed25519_verify_strict(public_key, &message, signature)
 }
 
 fn signing_key_from_slice(seed: &[u8]) -> SigningKey {

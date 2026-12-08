@@ -4,7 +4,7 @@
 //! Ed25519 key then signs nothing new and only verifies objects accepted before the rotation.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use ed25519_dalek::{Signature, VerifyingKey};
+
 use secrecy::{ExposeSecret, SecretSlice};
 use zeroize::Zeroize;
 
@@ -291,10 +291,7 @@ pub(crate) fn verify_agent_structure(
         let signature: &[u8; 64] = signature
             .try_into()
             .map_err(|_| CryptoError::InvalidLength)?;
-        return VerifyingKey::from_bytes(authority.ed25519)
-            .map_err(|_| CryptoError::InvalidEncoding)?
-            .verify_strict(transcript, &Signature::from_bytes(signature))
-            .map_err(|_| CryptoError::AuthenticationFailed);
+        return crate::ed25519_verify_strict(authority.ed25519, transcript, signature);
     };
     let publication = authority.hybrid.ok_or(CryptoError::UnsupportedSuite)?;
     if suite == SIGNATURE_SUITE_ED25519_V1
