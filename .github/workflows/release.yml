@@ -81,6 +81,19 @@ jobs:
           tar -xzf "$RUNNER_TEMP/wasm-bindgen.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/${name}" >> "$GITHUB_PATH"
 
+      - name: Install the checksum-verified binaryen wasm-opt
+        env:
+          BINARYEN_VERSION: "133"
+          BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+        run: |
+          set -euo pipefail
+          name="binaryen-version_${BINARYEN_VERSION}"
+          curl --fail --location --proto '=https' --tlsv1.2 --output "$RUNNER_TEMP/binaryen.tar.gz" \
+            "https://github.com/WebAssembly/binaryen/releases/download/version_${BINARYEN_VERSION}/${name}-x86_64-linux.tar.gz"
+          echo "${BINARYEN_SHA256}  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/${name}/bin" >> "$GITHUB_PATH"
+
       - name: Use LLVM clang (wasm32 backend) for the vendored C
         run: |
           set -euo pipefail

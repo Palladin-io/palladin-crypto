@@ -1,0 +1,177 @@
+//! Opaque key handles for the language bindings (decisions 19, 27 and 34).
+//!
+//! A [`SecretKey`] owns one key in zeroizing memory and records what it is. The wasm and frb
+//! layers hand clients only the handle; the bytes stay in Rust and are passed to core
+//! operations through [`SecretKey::require`]. The single permanent byte export is the Master
+//! Key's [`SecretKey::export_for_device_envelope`], reserved for the native biometric envelope.
+
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyKind {
+    MasterKey,
+    /// The account Recovery Key, the second wrapping key of the account private key.
+    RecoveryKey,
+    VaultKey,
+    VaultDiscoveryKey,
+    EntryKey,
+    /// The account's X25519 box private key (wrapped under the MK or RK).
+    AccountPrivateKey,
+    /// A Member key-wrapper recipient private key (X25519 key or X-Wing seed).
+    MemberPrivateKey,
+    /// A signature-suite private key (Ed25519 seed, or Ed25519 and ML-DSA-65 seeds).
+    SigningPrivateKey,
+}
+
+impl KeyKind {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::MasterKey => "master-key",
+            Self::RecoveryKey => "recovery-key",
+            Self::VaultKey => "vault-key",
+            Self::VaultDiscoveryKey => "vault-discovery-key",
+            Self::EntryKey => "entry-key",
+            Self::AccountPrivateKey => "account-private-key",
+            Self::MemberPrivateKey => "member-private-key",
+            Self::SigningPrivateKey => "signing-private-key",
+        }
+    }
+
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            Self::MasterKey,
+            Self::RecoveryKey,
+            Self::VaultKey,
+            Self::VaultDiscoveryKey,
+            Self::EntryKey,
+            Self::AccountPrivateKey,
+            Self::MemberPrivateKey,
+            Self::SigningPrivateKey,
+        ]
+        .into_iter()
+        .find(|kind| kind.name() == name)
+    }
+
+    fn accepts_length(self, length: usize) -> bool {
+        match self {
+            Self::SigningPrivateKey => matches!(length, 32 | 64),
+            _ => length == 32,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum KeyHandleError {
+    #[error("key-length")]
+    InvalidLength,
+    #[error("key-kind")]
+    WrongKind,
+}
+
+/// One key of a known kind. Not `Clone`; its `Debug` shows only the kind; dropping it zeroes
+/// the bytes.
+pub struct SecretKey {
+    kind: KeyKind,
+    bytes: Zeroizing<Vec<u8>>,
+}
+
+impl std::fmt::Debug for SecretKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SecretKey")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SecretKey {
+    /// Takes ownership of key bytes produced inside Rust (a KDF output or an opened wrapper).
+    pub fn new(kind: KeyKind, bytes: Zeroizing<Vec<u8>>) -> Result<Self, KeyHandleError> {
+        if kind.accepts_length(bytes.len()) {
+            Ok(Self { kind, bytes })
+        } else {
+            Err(KeyHandleError::InvalidLength)
+        }
+    }
+
+    /// Transitional (decision 34): bytes a client still holds. No length check, so the
+    /// operation reports a malformed key exactly as its byte API did. Removed with the byte
+    /// APIs after the second consumer round.
+    #[must_use]
+    pub fn from_caller_bytes(kind: KeyKind, bytes: Zeroizing<Vec<u8>>) -> Self {
+        Self { kind, bytes }
+    }
+
+    #[must_use]
+    pub fn kind(&self) -> KeyKind {
+        self.kind
+    }
+
+    /// The bytes for a core operation that accepts one of `kinds`. Binding code passes them
+    /// straight to the operation and never returns them across the language boundary.
+    pub fn require(&self, kinds: &[KeyKind]) -> Result<&[u8], KeyHandleError> {
+        if kinds.contains(&self.kind) {
+            Ok(&self.bytes)
+        } else {
+            Err(KeyHandleError::WrongKind)
+        }
+    }
+
+    /// The Master Key for the native biometric device envelope only (decision 27); no other
+    /// key kind and no other caller may export bytes.
+    pub fn export_for_device_envelope(&self) -> Result<Zeroizing<Vec<u8>>, KeyHandleError> {
+        Ok(Zeroizing::new(
+            self.require(&[KeyKind::MasterKey])?.to_vec(),
+        ))
+    }
+
+    /// The Master Key opened natively from the device envelope; `bytes` is zeroed.
+    pub fn import_from_device_envelope(bytes: &mut [u8]) -> Result<Self, KeyHandleError> {
+        let key = Zeroizing::new(bytes.to_vec());
+        zeroize::Zeroize::zeroize(bytes);
+        Self::new(KeyKind::MasterKey, key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_kind_and_length() {
+        let key = SecretKey::new(KeyKind::VaultKey, Zeroizing::new(vec![7; 32])).unwrap();
+        assert_eq!(
+            key.require(&[KeyKind::VaultKey, KeyKind::EntryKey])
+                .unwrap(),
+            &[7; 32]
+        );
+        assert_eq!(
+            key.require(&[KeyKind::MasterKey]),
+            Err(KeyHandleError::WrongKind)
+        );
+        assert_eq!(
+            SecretKey::new(KeyKind::VaultKey, Zeroizing::new(vec![7; 31])).err(),
+            Some(KeyHandleError::InvalidLength)
+        );
+        assert!(SecretKey::new(KeyKind::SigningPrivateKey, Zeroizing::new(vec![1; 64])).is_ok());
+        assert_eq!(format!("{key:?}"), "SecretKey { kind: VaultKey, .. }");
+    }
+
+    #[test]
+    fn only_the_master_key_leaves_for_the_device_envelope() {
+        let mut opened = [5_u8; 32];
+        let master = SecretKey::import_from_device_envelope(&mut opened).unwrap();
+        assert_eq!(opened, [0; 32]);
+        assert_eq!(*master.export_for_device_envelope().unwrap(), vec![5; 32]);
+        let vault = SecretKey::new(KeyKind::VaultKey, Zeroizing::new(vec![5; 32])).unwrap();
+        assert_eq!(
+            vault.export_for_device_envelope().err(),
+            Some(KeyHandleError::WrongKind)
+        );
+        let mut short = [5_u8; 16];
+        assert!(SecretKey::import_from_device_envelope(&mut short).is_err());
+        assert_eq!(short, [0; 16]);
+    }
+}

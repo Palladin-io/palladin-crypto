@@ -6,7 +6,9 @@ use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
 
 use crate::error;
+use crate::handle::{SecretKeyHandle, recipient_key};
 use crate::protocol::json;
+use palladin_crypto::key_handle::KeyKind;
 
 pub(crate) fn core_error(error_value: CoreError) -> JsError {
     error(error_value.kind, error_value.message)
@@ -55,10 +57,12 @@ pub fn open_vault_envelope(
 pub fn seal_current_canonical_entry(
     coordinates_json: &str,
     secret_json: &str,
-    vault_key: &[u8],
-    vault_discovery_key: &[u8],
+    vault_key: &SecretKeyHandle,
+    vault_discovery_key: &SecretKeyHandle,
     operation_json: &str,
 ) -> Result<String, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
+    let vault_discovery_key = vault_discovery_key.bytes(&[KeyKind::VaultDiscoveryKey])?;
     let secret_text = Zeroizing::new(secret_json.to_owned());
     let secret =
         vault_plaintext::checked_member_secret(&json(&secret_text)).map_err(|error_value| {
@@ -86,9 +90,10 @@ pub fn seal_current_canonical_entry(
 pub fn open_current_member_secret(
     entry_key_json: &str,
     envelope_json: &str,
-    vault_key: &[u8],
+    vault_key: &SecretKeyHandle,
     expected_json: &str,
 ) -> Result<String, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
     vault_entry::open_current_member_secret(
         &json(entry_key_json),
         &json(envelope_json),
@@ -342,8 +347,9 @@ pub fn seal_member_vault_metadata(
     outer_json: &str,
     current_json: &str,
     metadata_json: &str,
-    vault_key: &[u8],
+    vault_key: &SecretKeyHandle,
 ) -> Result<String, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
     vault_entry::seal_member_vault_metadata(
         &json(outer_json),
         &json(current_json),
@@ -359,57 +365,99 @@ pub fn open_member_vault_key(
     envelope_json: &str,
     recipient_json: &str,
     public_key: Option<Vec<u8>>,
-    private_key: Option<Vec<u8>>,
-) -> Result<Vec<u8>, JsError> {
-    let recipient = member_publication(recipient_json, public_key, private_key);
-    vault_entry::open_member_vault_key(&json(envelope_json), recipient.as_ref())
-        .map(|key| key.to_vec())
-        .map_err(core_error)
+    private_key: &SecretKeyHandle,
+) -> Result<SecretKeyHandle, JsError> {
+    let recipient = member_publication(
+        recipient_json,
+        public_key,
+        Some(recipient_key(private_key)?),
+    );
+    let key = vault_entry::open_member_vault_key(&json(envelope_json), recipient.as_ref())
+        .map_err(core_error)?;
+    SecretKeyHandle::wrap(KeyKind::VaultKey, Zeroizing::new(key.to_vec()))
 }
 
 #[wasm_bindgen(js_name = openVaultDerivedEnvelope)]
 pub fn open_vault_derived_envelope(
     envelope_json: &str,
-    vault_key: &[u8],
+    vault_key: &SecretKeyHandle,
 ) -> Result<Vec<u8>, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
     vault_entry::open_vault_derived_envelope(&json(envelope_json), vault_key)
         .map(|plaintext| plaintext.to_vec())
         .map_err(core_error)
 }
 
 #[wasm_bindgen(js_name = openMemberVaultMetadata)]
-pub fn open_member_vault_metadata(vault_json: &str, vault_key: &[u8]) -> Result<String, JsError> {
+pub fn open_member_vault_metadata(
+    vault_json: &str,
+    vault_key: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
     vault_entry::open_member_vault_metadata(&json(vault_json), vault_key)
         .map(|metadata| metadata.to_string())
         .map_err(core_error)
 }
 
-/// `vaultKey(32) || UTF-8 JSON metadata`.
+/// An opened Vault projection: its metadata JSON and the Vault key handle, taken once.
+#[wasm_bindgen]
+pub struct OpenedVaultProjection {
+    metadata: String,
+    vault_key: Option<SecretKeyHandle>,
+}
+
+#[wasm_bindgen]
+impl OpenedVaultProjection {
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn metadata(&self) -> String {
+        self.metadata.clone()
+    }
+
+    #[wasm_bindgen(js_name = takeVaultKey)]
+    pub fn take_vault_key(&mut self) -> Result<SecretKeyHandle, JsError> {
+        self.vault_key.take().ok_or_else(|| {
+            crate::handle::handle_error(palladin_crypto::key_handle::KeyHandleError::WrongKind)
+        })
+    }
+}
+
 #[wasm_bindgen(js_name = openVaultProjection)]
 pub fn open_vault_projection(
     vault_json: &str,
     recipient_json: &str,
     public_key: Option<Vec<u8>>,
-    private_key: Option<Vec<u8>>,
+    private_key: &SecretKeyHandle,
     member_id_json: &str,
-) -> Result<Vec<u8>, JsError> {
-    let recipient = member_publication(recipient_json, public_key, private_key);
+) -> Result<OpenedVaultProjection, JsError> {
+    let recipient = member_publication(
+        recipient_json,
+        public_key,
+        Some(recipient_key(private_key)?),
+    );
     let (metadata, vault_key) = vault_entry::open_vault_projection(
         &json(vault_json),
         recipient.as_ref(),
         &json(member_id_json),
     )
     .map_err(core_error)?;
-    Ok([vault_key.as_slice(), metadata.to_string().as_bytes()].concat())
+    Ok(OpenedVaultProjection {
+        metadata: metadata.to_string(),
+        vault_key: Some(SecretKeyHandle::wrap(
+            KeyKind::VaultKey,
+            Zeroizing::new(vault_key.to_vec()),
+        )?),
+    })
 }
 
 #[wasm_bindgen(js_name = openMemberIndex)]
 pub fn open_member_index(
     entry_key_json: &str,
     envelope_json: &str,
-    vault_key: &[u8],
+    vault_key: &SecretKeyHandle,
     expected_json: &str,
 ) -> Result<String, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
     vault_entry::open_member_index(
         &json(entry_key_json),
         &json(envelope_json),

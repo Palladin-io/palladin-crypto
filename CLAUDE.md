@@ -91,8 +91,9 @@ src/
 ## Build & test
 
 - `npm run build:wasm` - builds the Rust core for wasm32 and embeds it (needs the
-  pinned Rust toolchain, `wasm-bindgen-cli` matching `rust/Cargo.lock`, and LLVM
-  clang with the wasm32 backend for the vendored C; set `CC_wasm32_unknown_unknown`).
+  pinned Rust toolchain, `wasm-bindgen-cli` matching `rust/Cargo.lock`, binaryen
+  `wasm-opt` version 133 on `PATH` or in `WASM_OPT`, and LLVM clang with the wasm32
+  backend for the vendored C; set `CC_wasm32_unknown_unknown`).
 - `npm run build` / `npm run prepare` - tsup, emits ESM + CJS + `.d.ts` to `dist/`.
 - `cd rust && cargo test --workspace` - Rust unit, ACVP/RFC and vector tests.
 - `cd dart/palladin_crypto && flutter_rust_bridge_codegen generate` regenerates the

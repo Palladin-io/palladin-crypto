@@ -9,6 +9,8 @@ use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
 
 use crate::error;
+use crate::handle::{SecretKeyHandle, handle_error, recipient_key};
+use palladin_crypto::key_handle::{KeyHandleError, KeyKind};
 
 pub(crate) fn json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or(Value::Null)
@@ -41,34 +43,55 @@ pub(crate) fn publication(
     })
 }
 
+/// Keys a key-wrapper package may carry as a handle.
+const WRAPPED_KINDS: [KeyKind; 4] = [
+    KeyKind::MasterKey,
+    KeyKind::VaultKey,
+    KeyKind::VaultDiscoveryKey,
+    KeyKind::EntryKey,
+];
+
 #[wasm_bindgen(js_name = keyWrapperSeal)]
 pub fn key_wrapper_seal(
     descriptor_json: &str,
-    wrapped_key: &[u8],
+    wrapped_key: &SecretKeyHandle,
     recipient_json: &str,
     public_key: Option<Vec<u8>>,
 ) -> Result<String, JsError> {
     let recipient = publication(recipient_json, public_key, None);
-    key_wrapper_api::seal_key(&json(descriptor_json), wrapped_key, recipient.as_ref())
-        .map_err(wrapper_error)
+    key_wrapper_api::seal_key(
+        &json(descriptor_json),
+        wrapped_key.bytes(&WRAPPED_KINDS)?,
+        recipient.as_ref(),
+    )
+    .map_err(wrapper_error)
 }
 
+/// Opens the package into a handle of `kind` (one of the wrapped kinds).
 #[wasm_bindgen(js_name = keyWrapperOpen)]
 pub fn key_wrapper_open(
     descriptor_json: &str,
     package_json: &str,
     recipient_json: &str,
     public_key: Option<Vec<u8>>,
-    private_key: Option<Vec<u8>>,
-) -> Result<Vec<u8>, JsError> {
-    let recipient = publication(recipient_json, public_key, private_key);
-    key_wrapper_api::open_key(
+    private_key: &SecretKeyHandle,
+    kind: &str,
+) -> Result<SecretKeyHandle, JsError> {
+    let kind = KeyKind::from_name(kind)
+        .filter(|kind| WRAPPED_KINDS.contains(kind))
+        .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;
+    let recipient = publication(
+        recipient_json,
+        public_key,
+        Some(recipient_key(private_key)?),
+    );
+    let key = key_wrapper_api::open_key(
         &json(descriptor_json),
         &json(package_json),
         recipient.as_ref(),
     )
-    .map(|key| key.to_vec())
-    .map_err(wrapper_error)
+    .map_err(wrapper_error)?;
+    SecretKeyHandle::wrap(kind, Zeroizing::new(key.to_vec()))
 }
 
 #[wasm_bindgen(js_name = keyWrapperEncodeContext)]
@@ -278,7 +301,11 @@ pub fn assert_vault_envelope_bindings(profile: &str, context_json: &str) -> Resu
 }
 
 #[wasm_bindgen(js_name = deriveVaultProjectionKey)]
-pub fn derive_vault_projection_key(base_key: &[u8], params_json: &str) -> Result<Vec<u8>, JsError> {
+pub fn derive_vault_projection_key(
+    base_key: &SecretKeyHandle,
+    params_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    let base_key = base_key.bytes(&[KeyKind::VaultKey, KeyKind::EntryKey])?;
     palladin_crypto::vault_v2_protocol::derive_vault_projection_key(base_key, &json(params_json))
         .map(|key| key.expose_for_crypto_operation().to_vec())
         .map_err(vault_protocol_error)

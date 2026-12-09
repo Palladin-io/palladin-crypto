@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import vectors from '../vectors/local/account-private-key-v1/vectors.json'
+import { fromBase64Url } from './encoding'
+import { deriveIdentityV2, deriveIdentityV2Keys } from './identity-account-secret'
+import { deriveIdentityV1, deriveIdentityV1Keys } from './identity-kdf'
+import { openAccountPrivateKey, openAccountPrivateKeyHandle, sealAccountPrivateKey } from './account-private-key'
+import { decryptPresentationAsset, encryptPresentationAsset } from './presentation-asset'
+import assetVectors from '../vectors/local/presentation-asset-v1/vectors.json'
+import { exportMasterKeyForDeviceEnvelope, importMasterKeyFromDeviceEnvelope, KeyHandleError, SecretKeyHandle } from './key-handle'
+
+const accountId = '0190a3c4-1111-7aaa-8bbb-000000000001'
+const salt = new Uint8Array(16).fill(3)
+
+describe('secret key handles', () => {
+  it('derive the same Master Key as the byte KDFs without exposing it', async () => {
+    const v1 = await deriveIdentityV1Keys('correct horse', accountId, salt)
+    const legacyV1 = await deriveIdentityV1('correct horse', accountId, salt)
+    expect(v1.authCredential).toEqual(legacyV1.authCredential)
+    expect(v1.masterKey.kind).toBe('master-key')
+    expect(exportMasterKeyForDeviceEnvelope(v1.masterKey)).toEqual(legacyV1.masterKey)
+
+    const secret = new Uint8Array(32).fill(9)
+    const v2 = await deriveIdentityV2Keys('correct horse', secret, accountId, salt)
+    const legacyV2 = await deriveIdentityV2('correct horse', secret, accountId, salt)
+    expect(v2.authCredential).toEqual(legacyV2.authCredential)
+    expect(exportMasterKeyForDeviceEnvelope(v2.masterKey)).toEqual(legacyV2.masterKey)
+    v1.masterKey.free()
+    v2.masterKey.free()
+  })
+
+  it('open the account private key into a handle and reseal it under a Master Key handle', () => {
+    const vector = vectors.positive[0]
+    const opened = fromBase64Url(vector.wrappingKey)
+    const master = importMasterKeyFromDeviceEnvelope(opened)
+    expect(opened.every((byte) => byte === 0)).toBe(true)
+    const privateKey = openAccountPrivateKeyHandle(fromBase64Url(vector.sealed), master)
+    expect(privateKey.kind).toBe('account-private-key')
+    expect(openAccountPrivateKey(sealAccountPrivateKey(privateKey, master), master)).toEqual(fromBase64Url(vector.privateKey))
+    expect(() => exportMasterKeyForDeviceEnvelope(privateKey)).toThrow(KeyHandleError)
+    expect(() => sealAccountPrivateKey(master, master)).toThrow(expect.objectContaining({ code: 'key-kind' }))
+    privateKey.free()
+    master.free()
+  })
+
+  it('reject a key of another kind and a freed handle', () => {
+    const vector = assetVectors.positive[0]
+    const scope = { ...vector.scope, target: 1 as const }
+    const vaultKey = SecretKeyHandle.importBytes('vault-key', fromBase64Url(assetVectors.baseKey))
+    expect(decryptPresentationAsset(fromBase64Url(vector.container), scope, vaultKey).bytes).toEqual(fromBase64Url(vector.plaintext))
+    const masterKey = SecretKeyHandle.importBytes('master-key', fromBase64Url(assetVectors.baseKey))
+    expect(() => encryptPresentationAsset(fromBase64Url(vector.plaintext), 'image/png', scope, masterKey))
+      .toThrow(expect.objectContaining({ code: 'key-kind' }))
+    vaultKey.free()
+    expect(() => decryptPresentationAsset(fromBase64Url(vector.container), scope, vaultKey)).toThrow()
+    masterKey.free()
+  })
+})

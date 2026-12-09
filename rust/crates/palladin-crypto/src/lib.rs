@@ -17,6 +17,7 @@ mod hybrid_signing;
 mod identity;
 pub mod inject_session;
 pub mod js_value;
+pub mod key_handle;
 mod key_wrapper;
 pub mod key_wrapper_api;
 mod manifest;
