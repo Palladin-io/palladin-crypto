@@ -6,6 +6,7 @@ pub mod account_recovery;
 pub mod agent_request;
 pub mod browser_session;
 pub mod canonical_aad;
+pub mod create_vault;
 pub mod device_pairing;
 pub mod encoding;
 pub mod entry_share;

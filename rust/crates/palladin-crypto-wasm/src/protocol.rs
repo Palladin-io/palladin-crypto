@@ -655,3 +655,35 @@ pub fn resign_agent_discovery_material(
     .map(|material| material.to_string())
     .map_err(vault_protocol_error)
 }
+
+/// A new Vault's payload; every key is generated and sealed in the core.
+#[wasm_bindgen(js_name = createVaultProtocolPayload)]
+pub fn create_vault_protocol_payload(
+    input_json: &str,
+    member_key_suite_id: &str,
+    member_private_key: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    palladin_crypto::create_vault::create_vault_protocol_payload(
+        &json(input_json),
+        member_key_suite_id,
+        &Zeroizing::new(recipient_key(member_private_key)?),
+    )
+    .map(|payload| payload.to_string())
+    .map_err(vault_protocol_error)
+}
+
+/// Seals under the Vault-key subkey of the descriptor (`sealVaultDerivedEnvelope`).
+#[wasm_bindgen(js_name = sealVaultDerivedEnvelope)]
+pub fn seal_vault_derived_envelope(
+    root: &SecretKeyHandle,
+    descriptor_json: &str,
+    plaintext: &[u8],
+) -> Result<String, JsError> {
+    palladin_crypto::vault_entry::seal_vault_derived_envelope(
+        root.bytes(&[KeyKind::VaultKey])?,
+        &json(descriptor_json),
+        plaintext,
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(vault_protocol_error)
+}

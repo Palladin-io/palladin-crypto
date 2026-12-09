@@ -28,7 +28,7 @@ fn error(message: impl Into<String>) -> JsError {
     }
 }
 
-fn plaintext_error(error_value: vault_plaintext::PlaintextError) -> JsError {
+pub(crate) fn plaintext_error(error_value: vault_plaintext::PlaintextError) -> JsError {
     JsError {
         kind: error_value.js_kind(),
         message: error_value.to_string(),
@@ -569,6 +569,25 @@ pub fn open_member_vault_key(
         kind: "KeyWrapperError",
         message: code.to_string(),
     })
+}
+
+/// `sealVaultDerivedEnvelope`: seals under the Vault-key (or other root) subkey of the
+/// descriptor, with the VK-version binding when the descriptor carries one.
+pub fn seal_vault_derived_envelope(
+    root: &[u8],
+    contract: &Value,
+    plaintext: &[u8],
+) -> Result<Value, JsError> {
+    let mut context = to_descriptor(contract)?;
+    if let Some(object) = context.as_object_mut() {
+        object.remove("resourceRevision");
+    }
+    let key = derive_vault_subkey(root, &context)?;
+    let wrapping = contract
+        .get("binding")
+        .and_then(|binding| binding.get("wrappingVaultKeyVersion"))
+        .map(|version| json!({ "wrappingVkVersion": version }));
+    seal_vault_envelope(contract, plaintext, key.as_slice(), wrapping.as_ref())
 }
 
 /// `openVaultDerivedEnvelope`: an envelope keyed by a Vault-key subkey with a VK-version binding.
