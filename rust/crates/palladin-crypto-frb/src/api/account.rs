@@ -37,3 +37,14 @@ pub fn open_account_private_key(
     .map_err(account_error)?;
     SecretKeyHandle::wrap(KeyKind::AccountPrivateKey, key)
 }
+
+/// A fresh account key pair: the 32-byte public key and the private key as a handle.
+#[frb(sync)]
+pub fn generate_account_key_pair() -> CryptoResult<super::protocol::KeyPairHandle> {
+    let (public_key, private_key) = account_private_key::generate_account_key_pair()
+        .map_err(|_| PalladinCryptoException::new("Error", "randomness unavailable"))?;
+    Ok(super::protocol::KeyPairHandle::new(
+        public_key.to_vec(),
+        SecretKeyHandle::from_key(private_key),
+    ))
+}

@@ -99,4 +99,48 @@ void main() {
       throwsA(isA<PalladinCryptoException>()),
     );
   });
+
+  test('generated key pairs hand out the private key once as a handle', () {
+    final member = generateMemberKeyPair(suiteId: 'palladin-xwing-v1');
+    expect(member.publicKey, hasLength(1216));
+    final memberKey = member.takePrivateKey();
+    expect(memberKey.kind, 'member-private-key');
+    expect(
+      keyWrapperPublicKey(suiteId: 'palladin-xwing-v1', privateKey: memberKey),
+      member.publicKey,
+    );
+    expect(member.takePrivateKey, throwsA(isA<PalladinCryptoException>()));
+    final account = generateAccountKeyPair();
+    expect(account.publicKey, hasLength(32));
+    expect(account.takePrivateKey().kind, 'account-private-key');
+  });
+
+  test('an Agent message key opens nothing but a ReasonDEK', () {
+    final messageKey = SecretKeyHandle.importBytes(
+      kindName: 'vault-agent-message-private-key',
+      bytes: Uint8List(32)..fillRange(0, 32, 6),
+    );
+    for (final (purpose, kind) in [
+      (1, 'vault-key'),
+      (3, 'vault-key'),
+      (2, 'reason-key'),
+    ]) {
+      expect(
+        () => keyWrapperOpen(
+          descriptorJson: '{"purpose":$purpose}',
+          encodedPackage: '',
+          recipientJson: 'null',
+          privateKey: messageKey,
+          kind: kind,
+        ),
+        throwsA(
+          isA<PalladinCryptoException>().having(
+            (error) => error.message,
+            'message',
+            'key-kind',
+          ),
+        ),
+      );
+    }
+  });
 }

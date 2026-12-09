@@ -64,8 +64,12 @@ const WRAPPED_KINDS: [KeyKind; 3] = [
     KeyKind::EntryKey,
 ];
 
-/// Opens a base64url package into a handle of `kind` (one of the wrapped kinds); descriptor
-/// and recipient come from authenticated state.
+/// Key-wrapper purpose of a ReasonDEK, the only key the Vault Agent Message key may open.
+const REASON_DEK_PURPOSE: u64 = 3;
+
+/// Opens a base64url package into a handle of `kind`; descriptor and recipient come from
+/// authenticated state. A Member or account private key opens the wrapped kinds; the Vault
+/// Agent Message private key opens only a ReasonDEK (`reason-key`).
 #[frb(sync)]
 pub fn key_wrapper_open(
     descriptor_json: String,
@@ -75,16 +79,30 @@ pub fn key_wrapper_open(
     private_key: &SecretKeyHandle,
     kind: String,
 ) -> CryptoResult<SecretKeyHandle> {
+    let descriptor = json(&descriptor_json);
+    let message_key = private_key.kind() == KeyKind::VaultAgentMessagePrivateKey.name();
     let kind = KeyKind::from_name(&kind)
-        .filter(|kind| WRAPPED_KINDS.contains(kind))
+        .filter(|kind| {
+            if message_key {
+                *kind == KeyKind::ReasonKey
+                    && descriptor.get("purpose").and_then(Value::as_u64) == Some(REASON_DEK_PURPOSE)
+            } else {
+                WRAPPED_KINDS.contains(kind)
+            }
+        })
         .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;
-    let recipient = publication(
-        &recipient_json,
-        public_key,
-        Some(private_key.recipient_bytes()?),
-    );
+    let private_bytes = if message_key {
+        Zeroizing::new(
+            private_key
+                .bytes(&[KeyKind::VaultAgentMessagePrivateKey])?
+                .to_vec(),
+        )
+    } else {
+        private_key.recipient_bytes()?
+    };
+    let recipient = publication(&recipient_json, public_key, Some(private_bytes));
     let key = key_wrapper_api::open_key(
-        &json(&descriptor_json),
+        &descriptor,
         &Value::String(encoded_package),
         recipient.as_ref(),
     )
@@ -214,4 +232,44 @@ pub fn composite_verify(
     signature: Vec<u8>,
 ) -> bool {
     signature_suite_api::composite_verify(&public_key, &message, &context, &signature)
+}
+
+/// A generated key pair: the public key and the private key as a handle, taken once.
+#[frb(opaque)]
+pub struct KeyPairHandle {
+    public_key: Vec<u8>,
+    private_key: Option<SecretKeyHandle>,
+}
+
+impl KeyPairHandle {
+    pub(crate) fn new(public_key: Vec<u8>, private_key: SecretKeyHandle) -> Self {
+        Self {
+            public_key,
+            private_key: Some(private_key),
+        }
+    }
+
+    #[frb(sync, getter)]
+    pub fn public_key(&self) -> Vec<u8> {
+        self.public_key.clone()
+    }
+
+    /// The private key; a second call fails.
+    #[frb(sync)]
+    pub fn take_private_key(&mut self) -> CryptoResult<SecretKeyHandle> {
+        self.private_key
+            .take()
+            .ok_or_else(|| handle_error(KeyHandleError::WrongKind))
+    }
+}
+
+/// A fresh Member key pair under the wrapper suite `suite_id`.
+#[frb(sync)]
+pub fn generate_member_key_pair(suite_id: String) -> CryptoResult<KeyPairHandle> {
+    let (public_key, private_key) =
+        key_wrapper_api::generate_recipient_key_pair(&suite_id).map_err(wrapper_error)?;
+    Ok(KeyPairHandle::new(
+        public_key,
+        SecretKeyHandle::from_key(private_key),
+    ))
 }

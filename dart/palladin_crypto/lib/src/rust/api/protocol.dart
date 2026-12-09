@@ -8,7 +8,7 @@ import 'error.dart';
 import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `composite_error`, `json`, `publication`, `suite_error`, `wrapper_error`
+// These functions are ignored because they are not marked as `pub`: `composite_error`, `json`, `new`, `publication`, `suite_error`, `wrapper_error`
 
 /// Seals a 32-byte key with fresh randomness; returns the canonical base64url package.
 String keyWrapperSeal({
@@ -23,8 +23,9 @@ String keyWrapperSeal({
   publicKey: publicKey,
 );
 
-/// Opens a base64url package into a handle of `kind` (one of the wrapped kinds); descriptor
-/// and recipient come from authenticated state.
+/// Opens a base64url package into a handle of `kind`; descriptor and recipient come from
+/// authenticated state. A Member or account private key opens the wrapped kinds; the Vault
+/// Agent Message private key opens only a ReasonDEK (`reason-key`).
 SecretKeyHandle keyWrapperOpen({
   required String descriptorJson,
   required String encodedPackage,
@@ -142,3 +143,17 @@ bool compositeVerify({
   context: context,
   signature: signature,
 );
+
+/// A fresh Member key pair under the wrapper suite `suite_id`.
+KeyPairHandle generateMemberKeyPair({required String suiteId}) => RustLib
+    .instance
+    .api
+    .crateApiProtocolGenerateMemberKeyPair(suiteId: suiteId);
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<KeyPairHandle>>
+abstract class KeyPairHandle implements RustOpaqueInterface {
+  Uint8List get publicKey;
+
+  /// The private key; a second call fails.
+  SecretKeyHandle takePrivateKey();
+}

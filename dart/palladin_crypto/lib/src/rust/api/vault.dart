@@ -196,6 +196,23 @@ VaultEnvelopeCiphertext encryptVaultEnvelope({
   key: key,
 );
 
+/// The Vault Agent Message private key (Vault private-key envelope, purpose 3) under the Vault
+/// key. Organization, Vault and key version come from authenticated state (the reason
+/// wrapper's recipient version), never from the envelope being opened.
+SecretKeyHandle openAgentMessagePrivateKey({
+  required String privateEnvelopeJson,
+  required SecretKeyHandle vaultKey,
+  required String organizationId,
+  required String vaultId,
+  required int keyVersion,
+}) => RustLib.instance.api.crateApiVaultOpenAgentMessagePrivateKey(
+  privateEnvelopeJson: privateEnvelopeJson,
+  vaultKey: vaultKey,
+  organizationId: organizationId,
+  vaultId: vaultId,
+  keyVersion: keyVersion,
+);
+
 /// `(nonce, ciphertext)` as unpadded base64url under a fresh nonce.
 class VaultEnvelopeCiphertext {
   final String nonce;

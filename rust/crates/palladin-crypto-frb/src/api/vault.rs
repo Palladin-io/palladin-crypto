@@ -286,3 +286,25 @@ pub fn encrypt_vault_envelope(
     .map(|(nonce, ciphertext)| VaultEnvelopeCiphertext { nonce, ciphertext })
     .map_err(core_error)
 }
+
+/// The Vault Agent Message private key (Vault private-key envelope, purpose 3) under the Vault
+/// key. Organization, Vault and key version come from authenticated state (the reason
+/// wrapper's recipient version), never from the envelope being opened.
+#[frb(sync)]
+pub fn open_agent_message_private_key(
+    private_envelope_json: String,
+    vault_key: &SecretKeyHandle,
+    organization_id: String,
+    vault_id: String,
+    key_version: u32,
+) -> CryptoResult<SecretKeyHandle> {
+    let key = palladin_crypto::reason_open::open_agent_message_private_key(
+        &json(&private_envelope_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &Value::String(organization_id),
+        &Value::String(vault_id),
+        &Value::from(key_version),
+    )
+    .map_err(core_error)?;
+    SecretKeyHandle::wrap(KeyKind::VaultAgentMessagePrivateKey, key)
+}

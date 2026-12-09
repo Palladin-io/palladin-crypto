@@ -7,6 +7,7 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'protocol.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account_error`
 
@@ -25,3 +26,7 @@ SecretKeyHandle openAccountPrivateKey({
   sealed: sealed,
   wrappingKey: wrappingKey,
 );
+
+/// A fresh account key pair: the 32-byte public key and the private key as a handle.
+KeyPairHandle generateAccountKeyPair() =>
+    RustLib.instance.api.crateApiAccountGenerateAccountKeyPair();
