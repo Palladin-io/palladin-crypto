@@ -15,11 +15,14 @@ function comparable(result: ReturnType<typeof outcome>): unknown {
 }
 const same = (left: ReturnType<typeof outcome>, right: ReturnType<typeof outcome>) => expect(comparable(left)).toEqual(comparable(right))
 
+// NFC input only: the frozen reference rejects every non-NFC string, while the core normalizes
+// structural text and keeps values byte for byte (decision 28). That rule is pinned by the
+// palladin-protocol member-secret-v1 cases and the core tests instead.
 const text = fc.oneof(
   { weight: 6, arbitrary: fc.string({ maxLength: 12 }) },
   { weight: 2, arbitrary: fc.string({ unit: 'grapheme', maxLength: 6 }) },
   { weight: 1, arbitrary: fc.constantFrom('é', ' padded ', 'é', 'x'.repeat(257), '') },
-)
+).map((value) => value.normalize('NFC'))
 const nullable = <T>(arbitrary: fc.Arbitrary<T>) => fc.oneof(fc.constant(null), arbitrary)
 const uuid = fc.uuid({ version: [1, 4, 7] })
 const jsonValue = fc.oneof(
@@ -134,6 +137,16 @@ const mutation = fc.oneof(
   { weight: 1, arbitrary: fc.constant((secret: any) => ({ ...secret, discoverable: !secret.discoverable })) },
 )
 
+/**
+ * The reference read with one intended change (decision 9): an icon that fails validation is
+ * read as `null` instead of refusing the whole Entry.
+ */
+function referenceRead(secret: any, raw: Uint8Array) {
+  const strict = outcome(() => reference.parseMemberSecret(raw))
+  if (strict.ok || secret === null || typeof secret !== 'object' || !('icon' in secret)) return strict
+  return outcome(() => reference.parseMemberSecret(new TextEncoder().encode(JSON.stringify({ ...secret, icon: null }))))
+}
+
 function concealedInDiscovery(secret: any): boolean {
   const fields = Array.isArray(secret?.content?.customFields) ? secret.content.customFields : []
   return fields.some((field: any) => field?.type === 'concealed' && secret?.agentFieldAccess?.[field.id] === 'discovery')
@@ -152,7 +165,7 @@ describe('MemberSecret (deterministic)', () => {
         return
       }
       same(outcome(() => current.encodeMemberSecret(secret)), outcome(() => reference.encodeMemberSecret(secret)))
-      same(outcome(() => current.parseMemberSecret(raw)), outcome(() => reference.parseMemberSecret(raw)))
+      same(outcome(() => current.parseMemberSecret(raw)), referenceRead(secret, raw))
       const duplicated = new TextEncoder().encode(JSON.stringify(secret).replace('{', '{"schema":"x",'))
       same(outcome(() => current.parseMemberSecret(duplicated)), outcome(() => reference.parseMemberSecret(duplicated)))
       const truncated = raw.slice(0, raw.length - 1)

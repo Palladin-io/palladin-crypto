@@ -17,6 +17,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use js::{canonical, js_compare, js_sort, parse_json, zeroize_json};
 pub use schema::AGENT_FIELD_ACCESS;
+use schema::drop_invalid_icon;
 use schema::{
     validate_agent_discovery, validate_grant_payload_shape, validate_grant_payload_v2_fields,
     validate_member_index, validate_member_secret, validate_member_vault_metadata,
@@ -108,44 +109,57 @@ pub type MemberSecret = VaultJson;
 pub fn parse_member_secret(bytes: &[u8]) -> Result<MemberSecret, PlaintextError> {
     let mut value = Sensitive(parse_json(bytes)?);
     normalize_legacy_custom_fields(&mut value.0);
+    drop_invalid_icon(&mut value.0);
     validate_member_secret(&mut value.0)?;
     Ok(VaultJson(value.take()))
 }
 
-/// Validates a MemberSecret for writing. Legacy shapes are never accepted on write.
+/// Validates a MemberSecret for writing. Legacy shapes are never accepted on write. Structural
+/// text is normalized to NFC first; values are kept byte for byte.
 pub fn encode_member_secret(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
     let mut value = Sensitive(value.clone());
+    normalize_member_secret_text(&mut value.0);
     validate_member_secret(&mut value.0)?;
     canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
 }
 
 pub fn validated_member_secret(value: &Value) -> Result<MemberSecret, PlaintextError> {
     let mut value = Sensitive(value.clone());
+    normalize_member_secret_text(&mut value.0);
     validate_member_secret(&mut value.0)?;
     Ok(VaultJson(value.take()))
 }
 
-/// The caller's object, unchanged, once a copy passed the schema and the policy. Projections
-/// read the object exactly as given (no defaults or trimming), as the TypeScript API does.
+/// The caller's object, once a copy passed the schema and the policy. Projections read it as
+/// given (no defaults or trimming), as the TypeScript API does, except that structural text is
+/// NFC exactly as it will be sealed.
 pub fn checked_member_secret(value: &Value) -> Result<MemberSecret, PlaintextError> {
     validated_member_secret(value)?;
-    Ok(VaultJson(value.clone()))
+    let mut value = Sensitive(value.clone());
+    normalize_member_secret_text(&mut value.0);
+    Ok(VaultJson(value.take()))
 }
 
 pub fn parse_member_vault_metadata(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
     let mut value = Sensitive(parse_json(bytes)?);
+    drop_invalid_icon(&mut value.0);
     validate_member_vault_metadata(&mut value.0)?;
     Ok(VaultJson(value.take()))
 }
 
 pub fn encode_member_vault_metadata(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
     let mut value = Sensitive(value.clone());
+    for field in ["name", "description"] {
+        normalize_text(value.0.get_mut(field));
+    }
+    normalize_glyph(value.0.get_mut("icon"));
     validate_member_vault_metadata(&mut value.0)?;
     canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
 }
 
 pub fn parse_member_index(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
     let mut value = Sensitive(parse_json(bytes)?);
+    drop_invalid_icon(&mut value.0);
     validate_member_index(&mut value.0)?;
     Ok(VaultJson(value.take()))
 }
@@ -306,6 +320,8 @@ fn raw_field_value<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> 
     }
 }
 
+const MAX_MEMBER_INDEX_CUSTOM_FIELDS: usize = 20;
+
 pub fn project_member_index(secret: &MemberSecret) -> Result<VaultJson, PlaintextError> {
     let custom_index: Vec<Value> = custom_fields(secret)
         .iter()
@@ -313,18 +329,12 @@ pub fn project_member_index(secret: &MemberSecret) -> Result<VaultJson, Plaintex
             matches!(field["type"].as_str(), Some("text" | "multiline"))
                 && field["value"].is_string()
         })
+        // The index is a search aid: more eligible fields than it holds must never block saving
+        // the Entry, so the first MAX_MEMBER_INDEX_CUSTOM_FIELDS in field order are indexed.
+        .take(MAX_MEMBER_INDEX_CUSTOM_FIELDS)
         .map(|field| json!({ "id": field["id"], "label": field["label"], "value": field["value"] }))
         .collect();
     let mut custom_index = Sensitive(Value::Array(custom_index));
-    if custom_index
-        .0
-        .as_array()
-        .is_some_and(|items| items.len() > 20)
-    {
-        return Err(PlaintextError::Rule(
-            "MemberIndex custom field limit exceeded",
-        ));
-    }
     let credential = entry_type(secret) == "credential";
     let mut index = Sensitive(json!({
         "schema": "palladin.member-index.v1",
@@ -762,6 +772,62 @@ impl Zeroize for VaultJson {
     }
 }
 
+/// Writers normalize structural text (labels, names, descriptions, TOTP issuer/account) to NFC;
+/// readers still require it. Secret and other values are never normalized, as NFC would change
+/// the bytes a website, script or person receives.
+fn normalize_member_secret_text(secret: &mut Value) {
+    for field in ["memberLabel", "agentLabel", "description"] {
+        normalize_text(secret.get_mut(field));
+    }
+    normalize_glyph(secret.get_mut("icon"));
+    let Some(content) = secret.get_mut("content") else {
+        return;
+    };
+    normalize_totp_labels(content.get_mut("totp"));
+    if let Some(Value::Array(fields)) = content.get_mut("customFields") {
+        for field in fields {
+            normalize_text(field.get_mut("label"));
+            normalize_text(field.get_mut("type"));
+            if field["type"] == "totp" {
+                normalize_totp_labels(field.get_mut("value"));
+            }
+        }
+    }
+    if let Some(execution) = content.get_mut("execution") {
+        normalize_text(execution.get_mut("description"));
+        if let Some(Value::Array(parameters)) = execution.get_mut("parameters") {
+            for parameter in parameters {
+                normalize_text(parameter.get_mut("name"));
+                normalize_text(parameter.get_mut("description"));
+            }
+        }
+    }
+}
+
+fn normalize_totp_labels(totp: Option<&mut Value>) {
+    if let Some(totp) = totp {
+        normalize_text(totp.get_mut("issuer"));
+        normalize_text(totp.get_mut("account"));
+    }
+}
+
+fn normalize_glyph(icon: Option<&mut Value>) {
+    if let Some(icon) = icon.filter(|icon| icon["kind"] == "glyph") {
+        normalize_text(icon.get_mut("value"));
+    }
+}
+
+fn normalize_text(value: Option<&mut Value>) {
+    use unicode_normalization::UnicodeNormalization;
+    if let Some(Value::String(text)) = value
+        && !js::is_nfc(text)
+    {
+        let mut normalized: String = text.nfc().collect();
+        std::mem::swap(text, &mut normalized);
+        normalized.zeroize();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -789,6 +855,86 @@ mod tests {
         let bytes = encode_member_secret(&credential()).unwrap();
         let parsed = parse_member_secret(&bytes).unwrap();
         assert_eq!(*parsed.to_canonical_bytes().unwrap(), *bytes);
+    }
+
+    #[test]
+    fn secret_values_keep_their_bytes_and_structural_text_is_nfc() {
+        // "e" + combining acute (not NFC) and U+0000 inside secret values must survive unchanged.
+        let raw = "pa\u{0}sse\u{301}";
+        let mut secret = credential();
+        secret["memberLabel"] = json!("Cafe\u{301}");
+        secret["content"]["password"] = json!(raw);
+        secret["content"]["username"] = json!("jose\u{301}");
+        secret["content"]["notes"] = json!("note\u{301}");
+        let custom = "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+        secret["content"]["customFields"] =
+            json!([{ "id": custom, "label": "PIN\u{301}", "type": "concealed", "value": raw }]);
+        secret["agentFieldAccess"][custom] = json!("onGrantValue");
+        let bytes = encode_member_secret(&secret).unwrap();
+        let parsed = parse_member_secret(&bytes).unwrap();
+        let value = parsed.as_value();
+        assert_eq!(value["memberLabel"], json!("Café"));
+        assert_eq!(
+            value["content"]["customFields"][0]["label"],
+            json!("PI\u{143}")
+        );
+        assert_eq!(value["content"]["password"], json!(raw));
+        assert_eq!(value["content"]["username"], json!("jose\u{301}"));
+        assert_eq!(value["content"]["notes"], json!("note\u{301}"));
+        assert_eq!(value["content"]["customFields"][0]["value"], json!(raw));
+        // A reader still requires NFC for structural text.
+        let mut forged = credential();
+        forged["memberLabel"] = json!("Cafe\u{301}");
+        assert_eq!(
+            parse_member_secret(&serde_json::to_vec(&forged).unwrap()).unwrap_err(),
+            PlaintextError::Schema
+        );
+    }
+
+    #[test]
+    fn an_invalid_icon_is_dropped_on_read_and_rejected_on_write() {
+        let mut secret = credential();
+        secret["icon"] = json!({ "kind": "publicAsset", "assetId": "not-a-uuid", "revision": 1,
+            "url": "https://assets.example/icon.png" });
+        assert_eq!(
+            encode_member_secret(&secret).unwrap_err(),
+            PlaintextError::Schema
+        );
+        let parsed = parse_member_secret(&serde_json::to_vec(&secret).unwrap()).unwrap();
+        assert_eq!(parsed.as_value()["icon"], Value::Null);
+        assert_eq!(
+            parsed.as_value()["content"]["password"],
+            json!("synthetic-password")
+        );
+        let mut metadata = json!({ "schema": "palladin.member-vault-metadata.v1", "name": "Vault",
+            "description": null, "icon": { "kind": "glyph", "value": "" }, "color": null,
+            "grantMode": "full" });
+        assert!(encode_member_vault_metadata(&metadata).is_err());
+        let opened = parse_member_vault_metadata(&serde_json::to_vec(&metadata).unwrap()).unwrap();
+        assert_eq!(opened.as_value()["icon"], Value::Null);
+        metadata["icon"] = json!({ "kind": "unknown" });
+        assert!(parse_member_vault_metadata(&serde_json::to_vec(&metadata).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn member_index_keeps_the_first_twenty_custom_fields() {
+        let mut secret = credential();
+        let fields: Vec<Value> = (0..25)
+            .map(|index| {
+                json!({ "id": format!("custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd3800{index:02}"),
+                    "label": format!("L{index}"), "type": "text", "value": format!("v{index}") })
+            })
+            .collect();
+        for field in &fields {
+            secret["agentFieldAccess"][field["id"].as_str().unwrap()] = json!("never");
+        }
+        secret["content"]["customFields"] = Value::Array(fields);
+        let index = project_member_index(&checked_member_secret(&secret).unwrap()).unwrap();
+        let items = index.as_value()["customIndex"].as_array().unwrap();
+        assert_eq!(items.len(), 20);
+        assert_eq!(items[0]["label"], json!("L0"));
+        assert_eq!(items[19]["label"], json!("L19"));
+        assert!(encode_member_secret(&secret).is_ok());
     }
 
     #[test]
