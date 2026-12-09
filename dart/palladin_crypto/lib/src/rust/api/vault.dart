@@ -8,7 +8,7 @@ import 'error.dart';
 import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `core_error`, `json`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
+// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `carried_kind`, `core_error`, `json`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
 
 /// Canonical `PLDNENV2` AAD of a descriptor model and its purpose extension.
 Uint8List encodeEnvelopeAad({
@@ -220,6 +220,61 @@ SecretKeyHandle openAgentMessagePrivateKey({
   organizationId: organizationId,
   vaultId: vaultId,
   keyVersion: keyVersion,
+);
+
+/// `decryptVaultEnvelope` of an envelope whose plaintext is a key (a VK-wrapped DEK or VDK):
+/// the key goes straight into a handle of `kind`.
+SecretKeyHandle decryptVaultEnvelopeKey({
+  required String profile,
+  required String envelopeJson,
+  required SecretKeyHandle key,
+  required String expectedContextJson,
+  required String minimumGenerationJson,
+  required String kind,
+}) => RustLib.instance.api.crateApiVaultDecryptVaultEnvelopeKey(
+  profile: profile,
+  envelopeJson: envelopeJson,
+  key: key,
+  expectedContextJson: expectedContextJson,
+  minimumGenerationJson: minimumGenerationJson,
+  kind: kind,
+);
+
+/// `encryptVaultEnvelope` of a key (`wrapped`, a DEK or VDK) under `key`.
+VaultEnvelopeCiphertext encryptVaultEnvelopeKey({
+  required String profile,
+  required String contextJson,
+  required SecretKeyHandle wrapped,
+  required SecretKeyHandle key,
+}) => RustLib.instance.api.crateApiVaultEncryptVaultEnvelopeKey(
+  profile: profile,
+  contextJson: contextJson,
+  wrapped: wrapped,
+  key: key,
+);
+
+/// `vaultXchachaOpen` of a payload whose plaintext is a key, straight into a handle of `kind`.
+SecretKeyHandle vaultXchachaOpenKey({
+  required List<int> payload,
+  required SecretKeyHandle key,
+  required List<int> aad,
+  required String kind,
+}) => RustLib.instance.api.crateApiVaultVaultXchachaOpenKey(
+  payload: payload,
+  key: key,
+  aad: aad,
+  kind: kind,
+);
+
+/// `vaultXchachaSeal` of a key (`wrapped`, a DEK or VDK) under `key`.
+Uint8List vaultXchachaSealKey({
+  required SecretKeyHandle wrapped,
+  required SecretKeyHandle key,
+  required List<int> aad,
+}) => RustLib.instance.api.crateApiVaultVaultXchachaSealKey(
+  wrapped: wrapped,
+  key: key,
+  aad: aad,
 );
 
 /// `(nonce, ciphertext)` as unpadded base64url under a fresh nonce.

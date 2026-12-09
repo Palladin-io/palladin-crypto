@@ -273,6 +273,15 @@ pub fn derive_vault_protocol_projection_key(
     )
 }
 
+/// The sealing key of a `profile` envelope; a ReasonDEK seals only the encrypted reason.
+fn envelope_key<'a>(key: &'a SecretKeyHandle, profile: &str) -> CryptoResult<&'a [u8]> {
+    if profile == "encrypted-reason" {
+        key.bytes(&[KeyKind::ReasonKey])
+    } else {
+        key.bytes(&ENVELOPE_KEY_KINDS)
+    }
+}
+
 /// Keys a per-envelope Vault protocol 2 ciphertext is sealed under.
 const ENVELOPE_KEY_KINDS: [KeyKind; 3] = [
     KeyKind::VaultKey,
@@ -293,7 +302,7 @@ pub fn decrypt_vault_envelope(
     palladin_crypto::vault_v2_protocol::decrypt_vault_envelope(
         &profile,
         &json(&envelope_json),
-        key.bytes(&ENVELOPE_KEY_KINDS)?,
+        envelope_key(key, &profile)?,
         &json(&expected_context_json),
         &json(&minimum_generation_json),
     )
@@ -319,7 +328,7 @@ pub fn encrypt_vault_envelope(
         &profile,
         &json(&context_json),
         &plaintext,
-        key.bytes(&ENVELOPE_KEY_KINDS)?,
+        envelope_key(key, &profile)?,
     )
     .map(|(nonce, ciphertext)| VaultEnvelopeCiphertext { nonce, ciphertext })
     .map_err(core_error)
@@ -345,4 +354,83 @@ pub fn open_agent_message_private_key(
     )
     .map_err(core_error)?;
     SecretKeyHandle::wrap(KeyKind::VaultAgentMessagePrivateKey, key)
+}
+
+/// Kinds a Vault ciphertext may carry as its plaintext: a key wrapped under the Vault key.
+const CARRIED_KINDS: [KeyKind; 3] = [
+    KeyKind::VaultDiscoveryKey,
+    KeyKind::EntryKey,
+    KeyKind::ReasonKey,
+];
+
+fn carried_kind(name: &str) -> CryptoResult<KeyKind> {
+    KeyKind::from_name(name)
+        .filter(|kind| CARRIED_KINDS.contains(kind))
+        .ok_or_else(|| {
+            super::handle::handle_error(palladin_crypto::key_handle::KeyHandleError::WrongKind)
+        })
+}
+
+/// `decryptVaultEnvelope` of an envelope whose plaintext is a key (a VK-wrapped DEK or VDK):
+/// the key goes straight into a handle of `kind`.
+#[frb(sync)]
+pub fn decrypt_vault_envelope_key(
+    profile: String,
+    envelope_json: String,
+    key: &SecretKeyHandle,
+    expected_context_json: String,
+    minimum_generation_json: String,
+    kind: String,
+) -> CryptoResult<SecretKeyHandle> {
+    let kind = carried_kind(&kind)?;
+    let plaintext = palladin_crypto::vault_v2_protocol::decrypt_vault_envelope(
+        &profile,
+        &json(&envelope_json),
+        envelope_key(key, &profile)?,
+        &json(&expected_context_json),
+        &json(&minimum_generation_json),
+    )
+    .map_err(core_error)?;
+    SecretKeyHandle::wrap(kind, plaintext)
+}
+
+/// `encryptVaultEnvelope` of a key (`wrapped`, a DEK or VDK) under `key`.
+#[frb(sync)]
+pub fn encrypt_vault_envelope_key(
+    profile: String,
+    context_json: String,
+    wrapped: &SecretKeyHandle,
+    key: &SecretKeyHandle,
+) -> CryptoResult<VaultEnvelopeCiphertext> {
+    palladin_crypto::vault_v2_protocol::encrypt_vault_envelope(
+        &profile,
+        &json(&context_json),
+        wrapped.bytes(&CARRIED_KINDS)?,
+        envelope_key(key, &profile)?,
+    )
+    .map(|(nonce, ciphertext)| VaultEnvelopeCiphertext { nonce, ciphertext })
+    .map_err(core_error)
+}
+
+/// `vaultXchachaOpen` of a payload whose plaintext is a key, straight into a handle of `kind`.
+#[frb(sync)]
+pub fn vault_xchacha_open_key(
+    payload: Vec<u8>,
+    key: &SecretKeyHandle,
+    aad: Vec<u8>,
+    kind: String,
+) -> CryptoResult<SecretKeyHandle> {
+    let kind = carried_kind(&kind)?;
+    let opened = Zeroizing::new(vault_xchacha_open(payload, key, aad)?);
+    SecretKeyHandle::wrap(kind, Zeroizing::new(opened.to_vec()))
+}
+
+/// `vaultXchachaSeal` of a key (`wrapped`, a DEK or VDK) under `key`.
+#[frb(sync)]
+pub fn vault_xchacha_seal_key(
+    wrapped: &SecretKeyHandle,
+    key: &SecretKeyHandle,
+    aad: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    vault_xchacha_seal(wrapped.bytes(&CARRIED_KINDS)?.to_vec(), key, aad)
 }
