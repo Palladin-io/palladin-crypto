@@ -9,6 +9,7 @@ mod asset;
 mod encoding;
 mod entry;
 mod generators;
+mod handle;
 mod identity;
 mod plaintext;
 mod primitives;

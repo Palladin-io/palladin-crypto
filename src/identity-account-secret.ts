@@ -1,6 +1,6 @@
 import { assertWellFormedText, call } from './core/wasm'
 import { fromBase64Url } from './encoding'
-import { IDENTITY_KDF_PROFILE, type IdentityKdfMetadata, type IdentityKdfOutputs, IDENTITY_KDF_SALT_BYTES, IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES, splitOutputs } from './identity-kdf'
+import { IDENTITY_KDF_PROFILE, type IdentityKdfMetadata, type IdentityKdfOutputs, IDENTITY_KDF_SALT_BYTES, IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES, splitOutputs, takeIdentityKeys, type IdentityKeys } from './identity-kdf'
 import { getCryptoProvider } from './provider/active-provider'
 import { wipe } from './sodium'
 import { decodeUuid } from './vault-v2-bytes'
@@ -145,4 +145,22 @@ export function parseEmergencyKitQr(accountId: string, payload: string): Uint8Ar
   decodeUuid(accountId)
   if (typeof payload !== 'string') throw new SecretKeyError('secret-key-malformed')
   return call((core) => core.parseEmergencyKitQr(accountId, payload), secretKeyError)
+}
+
+/** {@link deriveIdentityV2} with the prehash and Argon2id in the core; the MK stays a handle. */
+export async function deriveIdentityV2Keys(
+  password: string,
+  accountSecret: Uint8Array,
+  accountId: string,
+  kdfSalt: Uint8Array,
+): Promise<IdentityKeys> {
+  if (accountSecret.length !== ACCOUNT_SECRET_BYTES) throw new Error('account-secret-required')
+  if (kdfSalt.length !== IDENTITY_KDF_SALT_BYTES) throw new TypeError('Invalid Identity KDF input length')
+  decodeUuid(accountId)
+  assertWellFormedText(password)
+  if (password.length > IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES
+    || new TextEncoder().encode(password).length > IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES) {
+    throw new RangeError('password-too-long')
+  }
+  return takeIdentityKeys(call((core) => core.deriveIdentityV2Keys(password, accountSecret, accountId, kdfSalt)))
 }

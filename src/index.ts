@@ -47,8 +47,9 @@ export {
   assertIdentityKdfProfile,
   deriveIdentityOutputsFromRoot,
   deriveIdentityV1,
+  deriveIdentityV1Keys,
 } from './identity-kdf'
-export type { IdentityKdfMetadata, IdentityKdfOutputs } from './identity-kdf'
+export type { IdentityKdfMetadata, IdentityKdfOutputs, IdentityKeys } from './identity-kdf'
 
 // --- Identity Account Secret KDF v2, Secret Key and Emergency Kit encodings ---
 export {
@@ -59,6 +60,7 @@ export {
   identityKdfProfileVersion,
   generateAccountSecret,
   deriveIdentityV2,
+  deriveIdentityV2Keys,
   formatSecretKey,
   parseSecretKey,
   encodeEmergencyKitQr,
@@ -150,6 +152,7 @@ export type {
 export {
   sealKey,
   openKey,
+  openKeyHandle,
   encodeKeyWrapperContext,
   computeRecipientFingerprint,
   generateRecipientKeyPair,
@@ -158,7 +161,7 @@ export {
 } from './key-wrapper/key-wrapper'
 export { fromWireKeyWrapperDescriptor, toWireKeyWrapperDescriptor } from './key-wrapper/wire'
 export type { WireKeyWrapperDescriptor, WireKeyWrapperPurpose, WireRecipientKeyKind } from './key-wrapper/wire'
-export type { KeyWrapperDescriptor, KeyWrapperRecipient, RecipientKeyPair } from './key-wrapper/key-wrapper'
+export type { KeyWrapperDescriptor, KeyWrapperRecipient, RecipientKeyPair, WrappedKeyKind } from './key-wrapper/key-wrapper'
 
 // --- Signature suites (signature-suite v1 registry; the Agent signs encrypted reasons with the hybrid suite) ---
 export {
@@ -226,6 +229,8 @@ export * from './credential-discovery'
 export * from './credential-host'
 export * from './constant-time'
 export * from './account-private-key'
+export { SecretKeyHandle, KeyHandleError, exportMasterKeyForDeviceEnvelope, importMasterKeyFromDeviceEnvelope } from './key-handle'
+export type { KeyInput, SecretKeyKind } from './key-handle'
 export * from './presentation-asset'
 export * from './vault-v2-bytes'
 export * from './vault-v2-kdf'

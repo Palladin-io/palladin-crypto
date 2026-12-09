@@ -36,7 +36,8 @@ export function core(): Core {
   guarded ??= new Proxy(bindings, {
     get(target, property, receiver) {
       const member = Reflect.get(target, property, receiver)
-      if (typeof member !== 'function' || property === 'checkTransportText') return member
+      // Exported classes (`SecretKeyHandle`, …) keep their identity for `new`, statics and instanceof.
+      if (typeof member !== 'function' || property === 'checkTransportText' || /^[A-Z]/.test(String(property))) return member
       return (...args: unknown[]) => {
         args.forEach(assertWellFormedText)
         return member(...args)

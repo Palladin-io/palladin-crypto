@@ -1,4 +1,5 @@
 import { call } from '../core/wasm'
+import { exportAndFree, keyHandleError, withKey, type KeyInput, type SecretKeyHandle } from '../key-handle'
 import { getCryptoProvider } from '../provider/active-provider'
 import { KEY_WRAPPER_SUITE, type KeyWrapperScopeField, type KeyWrapperSuiteId } from './registry'
 import { keyWrapperError } from './suites/xwing-v1'
@@ -31,8 +32,8 @@ export interface KeyWrapperRecipient {
   keyKind: number
   keyVersion: number
   publicKey: Uint8Array
-  /** Required only to open. */
-  privateKey?: Uint8Array
+  /** Required only to open: a Member or account private key handle, or its bytes. */
+  privateKey?: KeyInput
 }
 
 export interface RecipientKeyPair {
@@ -41,6 +42,11 @@ export interface RecipientKeyPair {
   /** 32-byte seed. Keep in memory only and `wipe` after use. */
   privateKey: Uint8Array
 }
+
+export type WrappedKeyKind = 'master-key' | 'vault-key' | 'vault-discovery-key' | 'entry-key'
+
+const wrapperOrHandleError = (kind: string, detail: string): Error | undefined =>
+  keyWrapperError(kind, detail) ?? keyHandleError(kind, detail)
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -76,12 +82,12 @@ export function sealingSuiteForRecipientKey(keySuiteId: string): KeyWrapperSuite
  */
 export async function sealKey(
   descriptor: KeyWrapperDescriptor,
-  wrappedKey: Uint8Array,
+  wrappedKey: KeyInput,
   recipient: KeyWrapperRecipient,
 ): Promise<string> {
-  const key = wrappedKey instanceof Uint8Array ? wrappedKey : new Uint8Array(0)
   const publicKey = isObject(recipient) ? bytesOrUndefined(recipient.publicKey) : undefined
-  return call((core) => core.keyWrapperSeal(json(descriptor), key, publication(recipient), publicKey), keyWrapperError)
+  return withKey('vault-key', wrappedKey, (key) =>
+    call((core) => core.keyWrapperSeal(json(descriptor), key, publication(recipient), publicKey), wrapperOrHandleError))
 }
 
 /**
@@ -94,11 +100,21 @@ export async function openKey(
   encodedSealedKeyPackage: string,
   recipient: KeyWrapperRecipient,
 ): Promise<Uint8Array> {
+  return exportAndFree(await openKeyHandle(descriptor, encodedSealedKeyPackage, recipient, 'vault-key'))
+}
+
+/** Opens a package into a handle of `kind`, the key the descriptor's purpose wraps. */
+export async function openKeyHandle(
+  descriptor: KeyWrapperDescriptor,
+  encodedSealedKeyPackage: string,
+  recipient: KeyWrapperRecipient,
+  kind: WrappedKeyKind,
+): Promise<SecretKeyHandle> {
   const publicKey = isObject(recipient) ? bytesOrUndefined(recipient.publicKey) : undefined
-  const privateKey = isObject(recipient) ? bytesOrUndefined(recipient.privateKey) : undefined
-  return call((core) => core.keyWrapperOpen(
-    json(descriptor), json(encodedSealedKeyPackage), publication(recipient), publicKey, privateKey,
-  ), keyWrapperError)
+  return withKey('member-private-key', isObject(recipient) ? recipient.privateKey : undefined, (privateKey) =>
+    call((core) => core.keyWrapperOpen(
+      json(descriptor), json(encodedSealedKeyPackage), publication(recipient), publicKey, privateKey, kind,
+    ), wrapperOrHandleError))
 }
 
 /** Canonical encoded context (`PLDNX2W1…`) of a descriptor that is valid to open. */

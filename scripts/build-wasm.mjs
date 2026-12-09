@@ -68,7 +68,7 @@ function build(features, outDir) {
   rmSync(staging, { recursive: true, force: true })
   execFileSync('wasm-bindgen', [
     join(rust, 'target', target, profile, 'palladin_crypto_wasm.wasm'),
-    '--target', 'web', '--out-dir', staging, '--out-name', 'palladin_crypto_wasm', '--omit-default-module-path',
+    '--target', 'web', '--weak-refs', '--out-dir', staging, '--out-name', 'palladin_crypto_wasm', '--omit-default-module-path',
   ], { stdio: 'inherit' })
 
   const glue = readFileSync(join(staging, 'palladin_crypto_wasm.js'), 'utf8')
