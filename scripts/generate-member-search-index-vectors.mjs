@@ -43,7 +43,8 @@ const accessContext = {
 };
 const { issuedAt, notAfter, ...scopeContext } = accessContext;
 const scope = JSON.stringify(scopeContext);
-const sequence = 42;
+// MemberSyncCacheState.sequence is decimal text in the mobile cache.
+const sequence = '42';
 const row = (index, extra = {}) => ({
   entryId: `0190a3c4-6666-7aaa-8bbb-${String(index).padStart(12, '0')}`,
   entryType: index % 3,
@@ -99,7 +100,8 @@ const vectors = {
   rows,
   encoded: valid.encoded,
   negative: [
-    { name: 'next-sequence', encoded: valid.encoded, sequence: sequence + 1 },
+    { name: 'next-sequence', encoded: valid.encoded, sequence: '43' },
+    { name: 'numeric-sequence', encoded: seal(rows, scope, accessContext, 42).encoded },
     { name: 'chunks-swapped', encoded: JSON.stringify(swapped) },
     { name: 'row-in-wrong-bucket', encoded: misplaced },
     { name: 'other-scope', encoded: seal(rows, JSON.stringify({ ...scopeContext, memberKeyGeneration: 3 })).encoded },
