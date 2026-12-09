@@ -524,34 +524,49 @@ pub fn shared_unlock_transcript(
     .map_err(shared_unlock_error)
 }
 
+/// `nonce(24) || ciphertext(48)` under a fresh nonce.
 #[wasm_bindgen(js_name = sharedUnlockSeal)]
 pub fn shared_unlock_seal(
     shared_secret: &[u8],
     transcript: &[u8],
     direction: &str,
     master_key: &[u8],
-    nonce: &[u8],
 ) -> Result<Vec<u8>, JsError> {
-    shared_unlock::seal(shared_secret, transcript, direction, master_key, nonce)
+    shared_unlock::seal(shared_secret, transcript, direction, master_key)
         .map_err(shared_unlock_error)
 }
 
-#[wasm_bindgen(js_name = sharedUnlockOpen)]
-pub fn shared_unlock_open(
+#[wasm_bindgen(js_name = sharedUnlockCheckEnvelope)]
+pub fn shared_unlock_check_envelope(
+    envelope_json: &str,
+    expected_json: &str,
+    recipient_public_key: &str,
+    authorized_hash_json: &str,
+) -> Result<(), JsError> {
+    shared_unlock::check_envelope(
+        &json(envelope_json),
+        &json(expected_json),
+        recipient_public_key,
+        &json(authorized_hash_json),
+    )
+    .map(drop)
+    .map_err(shared_unlock_error)
+}
+
+#[wasm_bindgen(js_name = sharedUnlockOpenEnvelope)]
+pub fn shared_unlock_open_envelope(
     seed: &[u8],
-    kem_ciphertext: &[u8],
-    transcript: &[u8],
-    direction: &str,
-    nonce: &[u8],
-    ciphertext: &[u8],
+    envelope_json: &str,
+    expected_json: &str,
+    recipient_public_key: &str,
+    authorized_hash_json: &str,
 ) -> Result<Vec<u8>, JsError> {
-    shared_unlock::open(
+    shared_unlock::open_envelope(
         seed,
-        kem_ciphertext,
-        transcript,
-        direction,
-        nonce,
-        ciphertext,
+        &json(envelope_json),
+        &json(expected_json),
+        recipient_public_key,
+        &json(authorized_hash_json),
     )
     .map(|plaintext| plaintext.to_vec())
     .map_err(shared_unlock_error)

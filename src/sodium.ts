@@ -14,13 +14,7 @@ export async function encryptWithKey(
 ): Promise<Uint8Array> {
   const provider = getCryptoProvider()
   await provider.ready()
-  const nonce = provider.randomBytes(provider.secretboxNonceBytes())
-  const cipher = provider.secretboxEasy(plaintext, nonce, key)
-
-  const combined = new Uint8Array(nonce.length + cipher.length)
-  combined.set(nonce, 0)
-  combined.set(cipher, nonce.length)
-  return combined
+  return provider.secretboxSeal(plaintext, key)
 }
 
 export async function randomBytes(length: number): Promise<Uint8Array> {

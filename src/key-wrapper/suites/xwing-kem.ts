@@ -4,7 +4,6 @@ import { call } from '../../core/wasm'
 export const XWING_SEED_BYTES = 32
 export const XWING_PUBLIC_KEY_BYTES = 1216
 export const XWING_CIPHERTEXT_BYTES = 1120
-const ZERO_NONCE = new Uint8Array(24)
 
 export async function generateXWingSeed(): Promise<Uint8Array> {
   return call((core) => core.randomBytes(XWING_SEED_BYTES))
@@ -38,14 +37,4 @@ export function xwingDecapsulate(kemCiphertext: Uint8Array, seed: Uint8Array): U
     throw new RangeError('Invalid X-Wing decapsulation input length')
   }
   return call((core) => core.xwingDecapsulate(kemCiphertext, seed))
-}
-
-// The all-zero nonce is safe only because every key passed here is derived
-// from a fresh KEM shared secret and used for exactly one message.
-export function sealWithSingleUseKey(key: Uint8Array, aad: Uint8Array, plaintext: Uint8Array): Uint8Array {
-  return call((core) => core.xchachaSeal(plaintext, aad, ZERO_NONCE, key))
-}
-
-export function openWithSingleUseKey(key: Uint8Array, aad: Uint8Array, ciphertext: Uint8Array): Uint8Array {
-  return call((core) => core.xchachaOpen(ciphertext, aad, ZERO_NONCE, key))
 }

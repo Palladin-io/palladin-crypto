@@ -67,3 +67,14 @@ export async function compositeSignWithRandomness(
 ): Promise<Uint8Array> {
   return call((vectors) => vectors.compositeSignWithRandomness(privateKey, message, context, mldsaRandomness), signatureSuiteError)
 }
+
+/** The shared unlock MK envelope `nonce || ciphertext` under an explicit nonce. */
+export function sharedUnlockSealWithNonce(
+  sharedSecret: Uint8Array,
+  transcript: Uint8Array,
+  direction: string,
+  masterKey: Uint8Array,
+  nonce: Uint8Array,
+): Uint8Array {
+  return call((vectors) => vectors.sharedUnlockSealWithNonce(sharedSecret, transcript, direction, masterKey, nonce))
+}

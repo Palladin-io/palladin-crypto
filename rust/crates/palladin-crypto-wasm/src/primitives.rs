@@ -1,6 +1,6 @@
 use palladin_crypto_primitives::argon2id::{self, Argon2idParams};
 use palladin_crypto_primitives::{
-    PrimitiveError, aead, ed25519, hash, kdf, rng, sealed_box, secretbox, x25519, xwing,
+    PrimitiveError, ed25519, hash, kdf, rng, sealed_box, secretbox, x25519, xwing,
 };
 use wasm_bindgen::prelude::*;
 
@@ -41,9 +41,15 @@ pub fn hkdf_sha256(
         .map_err(primitive_error)
 }
 
+/// `nonce(24) || crypto_secretbox(plaintext)` under a fresh nonce.
 #[wasm_bindgen(js_name = secretboxSeal)]
-pub fn secretbox_seal(plaintext: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, JsError> {
-    secretbox::seal(key, nonce, plaintext).map_err(primitive_error)
+pub fn secretbox_seal(plaintext: &[u8], key: &[u8]) -> Result<Vec<u8>, JsError> {
+    let nonce = rng::array::<24>().map_err(primitive_error)?;
+    let ciphertext = secretbox::seal(key, &*nonce, plaintext).map_err(primitive_error)?;
+    let mut sealed = Vec::with_capacity(nonce.len() + ciphertext.len());
+    sealed.extend_from_slice(&*nonce);
+    sealed.extend_from_slice(&ciphertext);
+    Ok(sealed)
 }
 
 /// libsodium's message for any `crypto_secretbox_open_easy` failure.
@@ -51,27 +57,6 @@ pub fn secretbox_seal(plaintext: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<
 pub fn secretbox_open(ciphertext: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, JsError> {
     secretbox::open(key, nonce, ciphertext)
         .map_err(|_| error("Error", "wrong secret key for the given ciphertext"))
-}
-
-#[wasm_bindgen(js_name = xchachaSeal)]
-pub fn xchacha_seal(
-    plaintext: &[u8],
-    aad: &[u8],
-    nonce: &[u8],
-    key: &[u8],
-) -> Result<Vec<u8>, JsError> {
-    aead::xchacha20poly1305_seal(key, nonce, plaintext, aad).map_err(primitive_error)
-}
-
-#[wasm_bindgen(js_name = xchachaOpen)]
-pub fn xchacha_open(
-    ciphertext: &[u8],
-    aad: &[u8],
-    nonce: &[u8],
-    key: &[u8],
-) -> Result<Vec<u8>, JsError> {
-    aead::xchacha20poly1305_open(key, nonce, ciphertext, aad)
-        .map_err(|_| error("Error", "ciphertext cannot be decrypted using that key"))
 }
 
 #[wasm_bindgen(js_name = boxSeal)]

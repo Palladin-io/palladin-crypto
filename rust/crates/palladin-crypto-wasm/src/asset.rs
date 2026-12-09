@@ -14,7 +14,8 @@ fn asset_error(code: PresentationAssetError) -> JsError {
 }
 
 fn media(value: &str) -> Result<AssetMediaType, JsError> {
-    AssetMediaType::from_mime(value).ok_or_else(|| asset_error(PresentationAssetError::UnsupportedFormat))
+    AssetMediaType::from_mime(value)
+        .ok_or_else(|| asset_error(PresentationAssetError::UnsupportedFormat))
 }
 
 #[wasm_bindgen(js_name = validatePresentationAsset)]
