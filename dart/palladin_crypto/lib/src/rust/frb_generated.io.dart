@@ -9,6 +9,7 @@ import 'api/identity.dart';
 import 'api/plaintext.dart';
 import 'api/primitives.dart';
 import 'api/protocol.dart';
+import 'api/script.dart';
 import 'api/test_vectors.dart';
 import 'api/transfer.dart';
 import 'api/vault.dart';
@@ -31,6 +32,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  ScriptPackageContext dco_decode_box_autoadd_script_package_context(
+    dynamic raw,
+  );
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -57,6 +63,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<ScriptReferenceSecret> dco_decode_list_script_reference_secret(
+    dynamic raw,
+  );
+
+  @protected
+  OpenedScriptPackage dco_decode_opened_script_package(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -70,6 +84,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PreparedEntryShareBytes dco_decode_prepared_entry_share_bytes(dynamic raw);
+
+  @protected
+  ScriptPackageContext dco_decode_script_package_context(dynamic raw);
+
+  @protected
+  ScriptReferenceSecret dco_decode_script_reference_secret(dynamic raw);
 
   @protected
   TransferEnvelope dco_decode_transfer_envelope(dynamic raw);
@@ -91,6 +111,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  ScriptPackageContext sse_decode_box_autoadd_script_package_context(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -121,6 +146,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<ScriptReferenceSecret> sse_decode_list_script_reference_secret(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  OpenedScriptPackage sse_decode_opened_script_package(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -136,6 +171,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PreparedEntryShareBytes sse_decode_prepared_entry_share_bytes(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ScriptPackageContext sse_decode_script_package_context(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ScriptReferenceSecret sse_decode_script_reference_secret(
     SseDeserializer deserializer,
   );
 
@@ -162,6 +207,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_script_package_context(
+    ScriptPackageContext self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
@@ -197,6 +248,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_script_reference_secret(
+    List<ScriptReferenceSecret> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opened_script_package(
+    OpenedScriptPackage self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -217,6 +280,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_prepared_entry_share_bytes(
     PreparedEntryShareBytes self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_script_package_context(
+    ScriptPackageContext self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_script_reference_secret(
+    ScriptReferenceSecret self,
     SseSerializer serializer,
   );
 

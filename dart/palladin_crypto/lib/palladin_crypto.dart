@@ -15,6 +15,7 @@ export 'src/rust/api/plaintext.dart';
 export 'src/rust/api/identity.dart';
 export 'src/rust/api/primitives.dart';
 export 'src/rust/api/protocol.dart';
+export 'src/rust/api/script.dart';
 export 'src/rust/api/transfer.dart';
 export 'src/rust/api/vault.dart';
 
