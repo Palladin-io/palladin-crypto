@@ -418,3 +418,66 @@ pub fn open_vault_agent_message_private_key(
     .map_err(vault_protocol_error)?;
     SecretKeyHandle::wrap(KeyKind::VaultAgentMessagePrivateKey, key)
 }
+
+use palladin_crypto::vault_signing_key;
+
+/// The opened `manifestPrivateByVk` plaintext bound to its publication, as a handle.
+#[wasm_bindgen(js_name = openedVaultSigningKey)]
+pub fn opened_vault_signing_key(
+    publication_json: &str,
+    plaintext: &[u8],
+) -> Result<SecretKeyHandle, JsError> {
+    vault_signing_key::opened_vault_signing_key(&json(publication_json), plaintext)
+        .map(SecretKeyHandle::from_key)
+        .map_err(vault_protocol_error)
+}
+
+#[wasm_bindgen(js_name = signVaultObjectWithKey)]
+pub fn sign_vault_object_with_key(
+    publication_json: &str,
+    private_key: &SecretKeyHandle,
+    domain_prefix_json: &str,
+    unsigned_object_json: &str,
+) -> Result<String, JsError> {
+    vault_signing_key::sign_vault_object(
+        &json(publication_json),
+        private_key.bytes(&[KeyKind::SigningPrivateKey])?,
+        &json(domain_prefix_json),
+        &json(unsigned_object_json),
+    )
+    .map_err(vault_protocol_error)
+}
+
+#[wasm_bindgen(js_name = signVaultSigningKeyContinuity)]
+pub fn sign_vault_signing_key_continuity(
+    scope_json: &str,
+    previous_json: &str,
+    previous_key: &SecretKeyHandle,
+    next_json: &str,
+) -> Result<String, JsError> {
+    vault_signing_key::sign_vault_signing_key_continuity(
+        &json(scope_json),
+        &json(previous_json),
+        previous_key.bytes(&[KeyKind::SigningPrivateKey])?,
+        &json(next_json),
+    )
+    .map_err(vault_protocol_error)
+}
+
+/// `frozen_unsigned_json` is the frozen transcript form of the unsigned object, if any.
+#[wasm_bindgen(js_name = verifyProducerSignature)]
+pub fn verify_producer_signature(
+    publication_json: &str,
+    domain_prefix_json: &str,
+    object_json: &str,
+    frozen_unsigned_json: Option<String>,
+) -> Result<(), JsError> {
+    let frozen = frozen_unsigned_json.map(|text| json(&text));
+    vault_signing_key::verify_producer_signature(
+        &json(publication_json),
+        &json(domain_prefix_json),
+        &json(object_json),
+        frozen.as_ref(),
+    )
+    .map_err(vault_protocol_error)
+}
