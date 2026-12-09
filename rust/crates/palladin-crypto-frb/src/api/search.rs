@@ -8,6 +8,8 @@ use palladin_crypto::member_search_index::{
 use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
+use super::handle::SecretKeyHandle;
+use palladin_crypto::key_handle::KeyKind;
 
 fn index_error(error_value: MemberSearchIndexError) -> PalladinCryptoException {
     PalladinCryptoException::new("MemberSearchIndexError", error_value)
@@ -51,7 +53,7 @@ fn binding(stream: &MemberSearchIndexStream) -> MemberSearchIndexBinding<'_> {
 pub fn seal_member_search_index(
     rows_json: String,
     stream: MemberSearchIndexStream,
-    vault_key: Vec<u8>,
+    vault_key: &SecretKeyHandle,
 ) -> CryptoResult<MemberSearchIndex> {
     seal(rows_json, &stream, vault_key, None)
 }
@@ -61,7 +63,7 @@ pub fn seal_member_search_index(
 pub fn reseal_member_search_index(
     rows_json: String,
     stream: MemberSearchIndexStream,
-    vault_key: Vec<u8>,
+    vault_key: &SecretKeyHandle,
     previous: &MemberSearchIndex,
 ) -> CryptoResult<MemberSearchIndex> {
     seal(rows_json, &stream, vault_key, Some(previous))
@@ -70,15 +72,15 @@ pub fn reseal_member_search_index(
 fn seal(
     rows_json: String,
     stream: &MemberSearchIndexStream,
-    vault_key: Vec<u8>,
+    vault_key: &SecretKeyHandle,
     previous: Option<&MemberSearchIndex>,
 ) -> CryptoResult<MemberSearchIndex> {
     let rows_json = Zeroizing::new(rows_json);
-    let vault_key = Zeroizing::new(vault_key);
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
     index::seal(
         &rows_json,
         &binding(stream),
-        &vault_key,
+        vault_key,
         previous.map(|value| &value.0),
     )
     .map(MemberSearchIndex)
@@ -90,10 +92,10 @@ fn seal(
 pub fn rebind_member_search_index(
     previous: &MemberSearchIndex,
     stream: MemberSearchIndexStream,
-    vault_key: Vec<u8>,
+    vault_key: &SecretKeyHandle,
 ) -> CryptoResult<Option<MemberSearchIndex>> {
-    let vault_key = Zeroizing::new(vault_key);
-    index::rebind(&previous.0, &binding(&stream), &vault_key)
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
+    index::rebind(&previous.0, &binding(&stream), vault_key)
         .map(|bundle| bundle.map(MemberSearchIndex))
         .map_err(index_error)
 }
@@ -102,10 +104,10 @@ pub fn rebind_member_search_index(
 pub fn open_member_search_index(
     encoded: String,
     stream: MemberSearchIndexStream,
-    vault_key: Vec<u8>,
+    vault_key: &SecretKeyHandle,
 ) -> CryptoResult<MemberSearchIndex> {
-    let vault_key = Zeroizing::new(vault_key);
-    index::open(&encoded, &binding(&stream), &vault_key)
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
+    index::open(&encoded, &binding(&stream), vault_key)
         .map(MemberSearchIndex)
         .map_err(index_error)
 }

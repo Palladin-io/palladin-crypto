@@ -143,4 +143,64 @@ void main() {
       );
     }
   });
+
+  test('only symmetric Vault kinds are generated', () {
+    for (final kind in [
+      'vault-key',
+      'vault-discovery-key',
+      'entry-key',
+      'reason-key',
+    ]) {
+      final first = SecretKeyHandle.generate(kindName: kind);
+      expect(first.kind, kind);
+      expect(
+        first.matches(other: SecretKeyHandle.generate(kindName: kind)),
+        isFalse,
+      );
+    }
+    for (final kind in ['master-key', 'member-private-key', 'recovery-key']) {
+      expect(
+        () => SecretKeyHandle.generate(kindName: kind),
+        throwsA(isA<PalladinCryptoException>()),
+      );
+    }
+  });
+
+  test('the suite subkey is HKDF of the root and keeps its kind', () {
+    final root = SecretKeyHandle.importBytes(
+      kindName: 'vault-key',
+      bytes: Uint8List(32)..fillRange(0, 32, 8),
+    );
+    final info = Uint8List.fromList([1, 2, 3]);
+    final subkey = deriveSuiteSubkey(root: root, info: info);
+    expect(subkey.kind, 'vault-key');
+    expect(
+      subkey.exportBytes(),
+      hkdfSha256(
+        ikm: root.exportBytes(),
+        salt: Uint8List(32),
+        info: info,
+        length: 32,
+      ),
+    );
+    final aad = Uint8List.fromList([9]);
+    final sealed = vaultXchachaSeal(
+      plaintext: Uint8List.fromList([4, 5]),
+      key: subkey,
+      aad: aad,
+    );
+    expect(vaultXchachaOpen(payload: sealed, key: subkey, aad: aad), [4, 5]);
+    expect(
+      () => vaultXchachaOpen(payload: sealed, key: root, aad: aad),
+      throwsA(isA<PalladinCryptoException>()),
+    );
+    final master = SecretKeyHandle.importBytes(
+      kindName: 'master-key',
+      bytes: Uint8List(32),
+    );
+    expect(
+      () => deriveSuiteSubkey(root: master, info: info),
+      throwsA(isA<PalladinCryptoException>()),
+    );
+  });
 }

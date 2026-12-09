@@ -8,7 +8,7 @@ import 'error.dart';
 import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `core_error`, `json`, `payload_error`, `suite_key`, `vault_v2_error`
+// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `core_error`, `json`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
 
 /// Canonical `PLDNENV2` AAD of a descriptor model and its purpose extension.
 Uint8List encodeEnvelopeAad({
@@ -39,19 +39,28 @@ Uint8List computeFieldSetCommitment({required List<String> fieldIds}) => RustLib
     .api
     .crateApiVaultComputeFieldSetCommitment(fieldIds: fieldIds);
 
-/// HKDF-SHA-256 subkey of `root` under the canonical KDF context.
-Uint8List deriveVaultSubkey({
-  required List<int> root,
+/// HKDF-SHA-256 subkey of `root` under the canonical KDF context; the subkey keeps the root's
+/// kind.
+SecretKeyHandle deriveVaultSubkey({
+  required SecretKeyHandle root,
   required String contextJson,
 }) => RustLib.instance.api.crateApiVaultDeriveVaultSubkey(
   root: root,
   contextJson: contextJson,
 );
 
+/// The `palladin-vault-xchacha-v1` subkey: HKDF-SHA-256 of `root` with a zero salt and the
+/// descriptor's KDF `info`; the subkey keeps the root's kind.
+SecretKeyHandle deriveSuiteSubkey({
+  required SecretKeyHandle root,
+  required List<int> info,
+}) =>
+    RustLib.instance.api.crateApiVaultDeriveSuiteSubkey(root: root, info: info);
+
 /// `palladin-vault-xchacha-v1` payload `nonce(24) || ciphertext || tag(16)` with a fresh nonce.
 Uint8List vaultXchachaSeal({
   required List<int> plaintext,
-  required List<int> key,
+  required SecretKeyHandle key,
   required List<int> aad,
 }) => RustLib.instance.api.crateApiVaultVaultXchachaSeal(
   plaintext: plaintext,
@@ -61,7 +70,7 @@ Uint8List vaultXchachaSeal({
 
 Uint8List vaultXchachaOpen({
   required List<int> payload,
-  required List<int> key,
+  required SecretKeyHandle key,
   required List<int> aad,
 }) => RustLib.instance.api.crateApiVaultVaultXchachaOpen(
   payload: payload,
@@ -112,8 +121,8 @@ Uint8List encryptedReasonTranscript({
 );
 
 /// Vault protocol 2 projection key (`PLDNV2HK` salt, `palladin:vault-v2:` info).
-Uint8List deriveVaultProjectionKey({
-  required List<int> baseKey,
+SecretKeyHandle deriveVaultProjectionKey({
+  required SecretKeyHandle baseKey,
   required int resourceKind,
   required String organizationId,
   required String vaultId,
@@ -160,8 +169,8 @@ void assertVaultEnvelopeBindings({
 );
 
 /// `deriveVaultProjectionKey` of vault-v2-kdf.ts over its params object.
-Uint8List deriveVaultProtocolProjectionKey({
-  required List<int> baseKey,
+SecretKeyHandle deriveVaultProtocolProjectionKey({
+  required SecretKeyHandle baseKey,
   required String paramsJson,
 }) => RustLib.instance.api.crateApiVaultDeriveVaultProtocolProjectionKey(
   baseKey: baseKey,

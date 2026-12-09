@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bytes`, `from_key`, `handle_error`, `kind`, `recipient_bytes`, `wrap`
+// These functions are ignored because they are not marked as `pub`: `bytes`, `from_key`, `handle_error`, `key_kind`, `kind`, `recipient_bytes`, `wrap`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>>
 abstract class SecretKeyHandle implements RustOpaqueInterface {
@@ -17,6 +17,13 @@ abstract class SecretKeyHandle implements RustOpaqueInterface {
 
   /// The Master Key for the native biometric device envelope only (decision 27).
   Uint8List exportForDeviceEnvelope();
+
+  /// A fresh random symmetric key of a generated kind: `vault-key`, `vault-discovery-key`,
+  /// `entry-key` or `reason-key`.
+  static SecretKeyHandle generate({required String kindName}) => RustLib
+      .instance
+      .api
+      .crateApiHandleSecretKeyHandleGenerate(kindName: kindName);
 
   /// Transitional (decision 34): imports a key a consumer still holds as bytes. Removed
   /// with the byte APIs after the second consumer round.

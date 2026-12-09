@@ -14,6 +14,17 @@ pub(crate) fn handle_error(code: KeyHandleError) -> PalladinCryptoException {
     PalladinCryptoException::new("KeyHandleError", code)
 }
 
+/// Symmetric kinds a client may create fresh.
+const GENERATED_KINDS: [KeyKind; 4] = [
+    KeyKind::VaultKey,
+    KeyKind::VaultDiscoveryKey,
+    KeyKind::EntryKey,
+    KeyKind::ReasonKey,
+];
+
+/// Symmetric Vault keys that seal Vault ciphertext.
+pub(crate) const VAULT_SYMMETRIC_KINDS: [KeyKind; 4] = GENERATED_KINDS;
+
 fn kind(name: &str) -> CryptoResult<KeyKind> {
     KeyKind::from_name(name).ok_or_else(|| handle_error(KeyHandleError::WrongKind))
 }
@@ -46,6 +57,23 @@ impl SecretKeyHandle {
 
     pub(crate) fn from_key(key: SecretKey) -> Self {
         Self(key)
+    }
+
+    pub(crate) fn key_kind(&self) -> KeyKind {
+        self.0.kind()
+    }
+
+    /// A fresh random symmetric key of a generated kind: `vault-key`, `vault-discovery-key`,
+    /// `entry-key` or `reason-key`.
+    #[frb(sync)]
+    pub fn generate(kind_name: String) -> CryptoResult<SecretKeyHandle> {
+        let kind = kind(&kind_name)?;
+        if !GENERATED_KINDS.contains(&kind) {
+            return Err(handle_error(KeyHandleError::WrongKind));
+        }
+        let bytes = palladin_crypto_primitives::rng::array::<32>()
+            .map_err(|_| PalladinCryptoException::new("Error", "randomness unavailable"))?;
+        Self::wrap(kind, Zeroizing::new(bytes.to_vec()))
     }
 
     /// Transitional (decision 34): imports a key a consumer still holds as bytes. Removed

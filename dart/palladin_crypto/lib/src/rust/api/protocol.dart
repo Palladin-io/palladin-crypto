@@ -13,7 +13,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 /// Seals a 32-byte key with fresh randomness; returns the canonical base64url package.
 String keyWrapperSeal({
   required String descriptorJson,
-  required List<int> wrappedKey,
+  required SecretKeyHandle wrappedKey,
   required String recipientJson,
   Uint8List? publicKey,
 }) => RustLib.instance.api.crateApiProtocolKeyWrapperSeal(

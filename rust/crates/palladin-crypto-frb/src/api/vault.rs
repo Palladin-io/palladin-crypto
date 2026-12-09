@@ -11,7 +11,7 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
-use super::handle::SecretKeyHandle;
+use super::handle::{SecretKeyHandle, VAULT_SYMMETRIC_KINDS};
 use palladin_crypto::key_handle::KeyKind;
 
 fn json(text: &str) -> Value {
@@ -72,28 +72,58 @@ pub fn compute_field_set_commitment(field_ids: Vec<String>) -> CryptoResult<Vec<
         .map_err(core_error)
 }
 
-/// HKDF-SHA-256 subkey of `root` under the canonical KDF context.
+/// HKDF-SHA-256 subkey of `root` under the canonical KDF context; the subkey keeps the root's
+/// kind.
 #[frb(sync)]
-pub fn derive_vault_subkey(root: Vec<u8>, context_json: String) -> CryptoResult<Vec<u8>> {
-    let root = Zeroizing::new(root);
-    vault_entry::derive_vault_subkey(&root, &json(&context_json))
-        .map(|key| key.to_vec())
-        .map_err(core_error)
+pub fn derive_vault_subkey(
+    root: &SecretKeyHandle,
+    context_json: String,
+) -> CryptoResult<SecretKeyHandle> {
+    let key =
+        vault_entry::derive_vault_subkey(root.bytes(&VAULT_SYMMETRIC_KINDS)?, &json(&context_json))
+            .map_err(core_error)?;
+    SecretKeyHandle::wrap(root.key_kind(), Zeroizing::new(key.to_vec()))
+}
+
+/// The `palladin-vault-xchacha-v1` subkey: HKDF-SHA-256 of `root` with a zero salt and the
+/// descriptor's KDF `info`; the subkey keeps the root's kind.
+#[frb(sync)]
+pub fn derive_suite_subkey(root: &SecretKeyHandle, info: Vec<u8>) -> CryptoResult<SecretKeyHandle> {
+    let key = palladin_crypto_primitives::kdf::hkdf_sha256(
+        root.bytes(&VAULT_SYMMETRIC_KINDS)?,
+        &[0_u8; 32],
+        &info,
+        32,
+    )
+    .map_err(|_| PalladinCryptoException::new("Error", "HKDF failed"))?;
+    SecretKeyHandle::wrap(root.key_kind(), Zeroizing::new(key.to_vec()))
+}
+
+fn suite_key_of(key: &SecretKeyHandle) -> CryptoResult<SecretBox<[u8; 32]>> {
+    suite_key(key.bytes(&VAULT_SYMMETRIC_KINDS)?.to_vec())
 }
 
 /// `palladin-vault-xchacha-v1` payload `nonce(24) || ciphertext || tag(16)` with a fresh nonce.
 #[frb(sync)]
-pub fn vault_xchacha_seal(plaintext: Vec<u8>, key: Vec<u8>, aad: Vec<u8>) -> CryptoResult<Vec<u8>> {
+pub fn vault_xchacha_seal(
+    plaintext: Vec<u8>,
+    key: &SecretKeyHandle,
+    aad: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
     let plaintext = Zeroizing::new(plaintext);
-    let key = suite_key(key)?;
+    let key = suite_key_of(key)?;
     XChaChaVaultSuite::seal(&key, &plaintext, &aad)
         .map(|payload| payload.as_bytes().to_vec())
         .map_err(|_| payload_error())
 }
 
 #[frb(sync)]
-pub fn vault_xchacha_open(payload: Vec<u8>, key: Vec<u8>, aad: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let key = suite_key(key)?;
+pub fn vault_xchacha_open(
+    payload: Vec<u8>,
+    key: &SecretKeyHandle,
+    aad: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    let key = suite_key_of(key)?;
     let payload = EncodedSuitePayload::from_bytes(payload).map_err(|_| payload_error())?;
     XChaChaVaultSuite::open(&key, &payload, &aad)
         .map(|plaintext| plaintext.expose_secret().to_vec())
@@ -177,7 +207,7 @@ fn vault_v2_error(error_value: palladin_crypto::CryptoError) -> PalladinCryptoEx
 #[frb(sync)]
 #[allow(clippy::too_many_arguments)]
 pub fn derive_vault_projection_key(
-    base_key: Vec<u8>,
+    base_key: &SecretKeyHandle,
     resource_kind: u16,
     organization_id: String,
     vault_id: String,
@@ -185,8 +215,7 @@ pub fn derive_vault_projection_key(
     key_version: u32,
     member_key_generation: u32,
     purpose_id: u16,
-) -> CryptoResult<Vec<u8>> {
-    let base_key = Zeroizing::new(base_key);
+) -> CryptoResult<SecretKeyHandle> {
     let context = palladin_crypto::HkdfContext {
         resource_kind,
         organization_id: canonical_uuid(&organization_id)?,
@@ -196,9 +225,13 @@ pub fn derive_vault_projection_key(
         member_key_generation,
         purpose_id,
     };
-    palladin_crypto::derive_projection_key(&base_key, context)
-        .map(|key| key.expose_for_crypto_operation().to_vec())
-        .map_err(vault_v2_error)
+    let key =
+        palladin_crypto::derive_projection_key(base_key.bytes(&VAULT_SYMMETRIC_KINDS)?, context)
+            .map_err(vault_v2_error)?;
+    SecretKeyHandle::wrap(
+        base_key.key_kind(),
+        Zeroizing::new(key.expose_for_crypto_operation().to_vec()),
+    )
 }
 
 /// `SHA-256(PLDNV2FP || u16 2 || u16 kind || raw 32-byte key)`.
@@ -226,13 +259,18 @@ pub fn assert_vault_envelope_bindings(profile: String, context_json: String) -> 
 /// `deriveVaultProjectionKey` of vault-v2-kdf.ts over its params object.
 #[frb(sync)]
 pub fn derive_vault_protocol_projection_key(
-    base_key: Vec<u8>,
+    base_key: &SecretKeyHandle,
     params_json: String,
-) -> CryptoResult<Vec<u8>> {
-    let base_key = Zeroizing::new(base_key);
-    palladin_crypto::vault_v2_protocol::derive_vault_projection_key(&base_key, &json(&params_json))
-        .map(|key| key.expose_for_crypto_operation().to_vec())
-        .map_err(core_error)
+) -> CryptoResult<SecretKeyHandle> {
+    let key = palladin_crypto::vault_v2_protocol::derive_vault_projection_key(
+        base_key.bytes(&VAULT_SYMMETRIC_KINDS)?,
+        &json(&params_json),
+    )
+    .map_err(core_error)?;
+    SecretKeyHandle::wrap(
+        base_key.key_kind(),
+        Zeroizing::new(key.expose_for_crypto_operation().to_vec()),
+    )
 }
 
 /// Keys a per-envelope Vault protocol 2 ciphertext is sealed under.

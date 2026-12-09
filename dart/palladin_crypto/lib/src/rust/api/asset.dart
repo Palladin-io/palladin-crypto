@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'error.dart';
+import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `asset_error`, `media`, `scope`
@@ -27,7 +28,7 @@ Uint8List sealPresentationAsset({
   required List<int> plaintext,
   required String mime,
   required String scopeJson,
-  required List<int> baseKey,
+  required SecretKeyHandle baseKey,
 }) => RustLib.instance.api.crateApiAssetSealPresentationAsset(
   plaintext: plaintext,
   mime: mime,
@@ -38,7 +39,7 @@ Uint8List sealPresentationAsset({
 OpenedPresentationAsset openPresentationAsset({
   required List<int> container,
   required String scopeJson,
-  required List<int> baseKey,
+  required SecretKeyHandle baseKey,
   String? expectedMime,
 }) => RustLib.instance.api.crateApiAssetOpenPresentationAsset(
   container: container,

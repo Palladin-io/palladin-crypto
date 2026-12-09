@@ -5,7 +5,12 @@ use flutter_rust_bridge::frb;
 use palladin_crypto::presentation_asset::{
     self as asset, AssetMediaType, AssetScope, PresentationAssetError,
 };
-use zeroize::Zeroizing;
+
+use super::handle::SecretKeyHandle;
+use palladin_crypto::key_handle::KeyKind;
+
+/// Keys a presentation asset key is derived from.
+const ASSET_KEY_KINDS: [KeyKind; 2] = [KeyKind::VaultKey, KeyKind::EntryKey];
 
 use super::error::{CryptoResult, PalladinCryptoException};
 use super::protocol::json;
@@ -41,10 +46,10 @@ pub fn seal_presentation_asset(
     plaintext: Vec<u8>,
     mime: String,
     scope_json: String,
-    base_key: Vec<u8>,
+    base_key: &SecretKeyHandle,
 ) -> CryptoResult<Vec<u8>> {
-    let base_key = Zeroizing::new(base_key);
-    asset::seal_presentation_asset(&plaintext, media(&mime)?, &scope(&scope_json)?, &base_key)
+    let base_key = base_key.bytes(&ASSET_KEY_KINDS)?;
+    asset::seal_presentation_asset(&plaintext, media(&mime)?, &scope(&scope_json)?, base_key)
         .map_err(asset_error)
 }
 
@@ -57,13 +62,13 @@ pub struct OpenedPresentationAsset {
 pub fn open_presentation_asset(
     container: Vec<u8>,
     scope_json: String,
-    base_key: Vec<u8>,
+    base_key: &SecretKeyHandle,
     expected_mime: Option<String>,
 ) -> CryptoResult<OpenedPresentationAsset> {
-    let base_key = Zeroizing::new(base_key);
+    let base_key = base_key.bytes(&ASSET_KEY_KINDS)?;
     let expected = expected_mime.as_deref().map(media).transpose()?;
     let opened =
-        asset::open_presentation_asset(&container, &scope(&scope_json)?, &base_key, expected)
+        asset::open_presentation_asset(&container, &scope(&scope_json)?, base_key, expected)
             .map_err(asset_error)?;
     Ok(OpenedPresentationAsset {
         bytes: opened.bytes.to_vec(),

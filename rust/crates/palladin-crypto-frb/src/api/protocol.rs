@@ -47,14 +47,17 @@ pub(crate) fn publication(
 #[frb(sync)]
 pub fn key_wrapper_seal(
     descriptor_json: String,
-    wrapped_key: Vec<u8>,
+    wrapped_key: &SecretKeyHandle,
     recipient_json: String,
     public_key: Option<Vec<u8>>,
 ) -> CryptoResult<String> {
-    let wrapped_key = Zeroizing::new(wrapped_key);
     let recipient = publication(&recipient_json, public_key, None);
-    key_wrapper_api::seal_key(&json(&descriptor_json), &wrapped_key, recipient.as_ref())
-        .map_err(wrapper_error)
+    key_wrapper_api::seal_key(
+        &json(&descriptor_json),
+        wrapped_key.bytes(&WRAPPED_KINDS)?,
+        recipient.as_ref(),
+    )
+    .map_err(wrapper_error)
 }
 
 /// Kinds a key-wrapper package may carry.

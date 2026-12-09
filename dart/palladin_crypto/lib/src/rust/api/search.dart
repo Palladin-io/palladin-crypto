@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'error.dart';
+import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `binding`, `index_error`, `seal`
@@ -12,7 +13,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 MemberSearchIndex sealMemberSearchIndex({
   required String rowsJson,
   required MemberSearchIndexStream stream,
-  required List<int> vaultKey,
+  required SecretKeyHandle vaultKey,
 }) => RustLib.instance.api.crateApiSearchSealMemberSearchIndex(
   rowsJson: rowsJson,
   stream: stream,
@@ -23,7 +24,7 @@ MemberSearchIndex sealMemberSearchIndex({
 MemberSearchIndex resealMemberSearchIndex({
   required String rowsJson,
   required MemberSearchIndexStream stream,
-  required List<int> vaultKey,
+  required SecretKeyHandle vaultKey,
   required MemberSearchIndex previous,
 }) => RustLib.instance.api.crateApiSearchResealMemberSearchIndex(
   rowsJson: rowsJson,
@@ -36,7 +37,7 @@ MemberSearchIndex resealMemberSearchIndex({
 MemberSearchIndex? rebindMemberSearchIndex({
   required MemberSearchIndex previous,
   required MemberSearchIndexStream stream,
-  required List<int> vaultKey,
+  required SecretKeyHandle vaultKey,
 }) => RustLib.instance.api.crateApiSearchRebindMemberSearchIndex(
   previous: previous,
   stream: stream,
@@ -46,7 +47,7 @@ MemberSearchIndex? rebindMemberSearchIndex({
 MemberSearchIndex openMemberSearchIndex({
   required String encoded,
   required MemberSearchIndexStream stream,
-  required List<int> vaultKey,
+  required SecretKeyHandle vaultKey,
 }) => RustLib.instance.api.crateApiSearchOpenMemberSearchIndex(
   encoded: encoded,
   stream: stream,

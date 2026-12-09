@@ -43,7 +43,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -472599101;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -96581123;
 
 // Section: executor
 
@@ -429,6 +429,36 @@ fn wire__crate__api__handle__SecretKeyHandle_export_for_device_envelope_impl(
                 let output_ok = crate::api::handle::SecretKeyHandle::export_for_device_envelope(
                     &*api_that_guard,
                 )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__handle__SecretKeyHandle_generate_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SecretKeyHandle_generate",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_kind_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let output_ok = crate::api::handle::SecretKeyHandle::generate(api_kind_name)?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -1170,6 +1200,53 @@ fn wire__crate__api__protocol__derive_signing_public_key_impl(
         },
     )
 }
+fn wire__crate__api__vault__derive_suite_subkey_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "derive_suite_subkey",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_root = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_info = <Vec<u8>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_root_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_root, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_root_guard = Some(api_root.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_root_guard = api_root_guard.unwrap();
+                let output_ok = crate::api::vault::derive_suite_subkey(&*api_root_guard, api_info)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__vault__derive_vault_projection_key_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1191,7 +1268,9 @@ fn wire__crate__api__vault__derive_vault_projection_key_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_base_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_base_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             let api_resource_kind = <u16>::sse_decode(&mut deserializer);
             let api_organization_id = <String>::sse_decode(&mut deserializer);
             let api_vault_id = <String>::sse_decode(&mut deserializer);
@@ -1201,8 +1280,24 @@ fn wire__crate__api__vault__derive_vault_projection_key_impl(
             let api_purpose_id = <u16>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_base_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_base_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_base_key_guard = Some(api_base_key.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_base_key_guard = api_base_key_guard.unwrap();
                 let output_ok = crate::api::vault::derive_vault_projection_key(
-                    api_base_key,
+                    &*api_base_key_guard,
                     api_resource_kind,
                     api_organization_id,
                     api_vault_id,
@@ -1237,12 +1332,30 @@ fn wire__crate__api__vault__derive_vault_protocol_projection_key_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_base_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_base_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             let api_params_json = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_base_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_base_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_base_key_guard = Some(api_base_key.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_base_key_guard = api_base_key_guard.unwrap();
                 let output_ok = crate::api::vault::derive_vault_protocol_projection_key(
-                    api_base_key,
+                    &*api_base_key_guard,
                     api_params_json,
                 )?;
                 std::result::Result::Ok(output_ok)
@@ -1271,11 +1384,28 @@ fn wire__crate__api__vault__derive_vault_subkey_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_root = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_root = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             let api_context_json = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
-                let output_ok = crate::api::vault::derive_vault_subkey(api_root, api_context_json)?;
+                let mut api_root_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_root, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_root_guard = Some(api_root.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_root_guard = api_root_guard.unwrap();
+                let output_ok =
+                    crate::api::vault::derive_vault_subkey(&*api_root_guard, api_context_json)?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -2389,14 +2519,34 @@ fn wire__crate__api__protocol__key_wrapper_seal_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_descriptor_json = <String>::sse_decode(&mut deserializer);
-            let api_wrapped_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_wrapped_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             let api_recipient_json = <String>::sse_decode(&mut deserializer);
             let api_public_key = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_wrapped_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_wrapped_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => {
+                            api_wrapped_key_guard = Some(api_wrapped_key.lockable_decode_sync_ref())
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                let api_wrapped_key_guard = api_wrapped_key_guard.unwrap();
                 let output_ok = crate::api::protocol::key_wrapper_seal(
                     api_descriptor_json,
-                    api_wrapped_key,
+                    &*api_wrapped_key_guard,
                     api_recipient_json,
                     api_public_key,
                 )?;
@@ -2779,13 +2929,31 @@ fn wire__crate__api__search__open_member_search_index_impl(
             let api_encoded = <String>::sse_decode(&mut deserializer);
             let api_stream =
                 <crate::api::search::MemberSearchIndexStream>::sse_decode(&mut deserializer);
-            let api_vault_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_vault_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_vault_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_vault_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_vault_key_guard = Some(api_vault_key.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_vault_key_guard = api_vault_key_guard.unwrap();
                 let output_ok = crate::api::search::open_member_search_index(
                     api_encoded,
                     api_stream,
-                    api_vault_key,
+                    &*api_vault_key_guard,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -2815,14 +2983,32 @@ fn wire__crate__api__asset__open_presentation_asset_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_container = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_scope_json = <String>::sse_decode(&mut deserializer);
-            let api_base_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_base_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             let api_expected_mime = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_base_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_base_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_base_key_guard = Some(api_base_key.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_base_key_guard = api_base_key_guard.unwrap();
                 let output_ok = crate::api::asset::open_presentation_asset(
                     api_container,
                     api_scope_json,
-                    api_base_key,
+                    &*api_base_key_guard,
                     api_expected_mime,
                 )?;
                 std::result::Result::Ok(output_ok)
@@ -3475,10 +3661,13 @@ fn wire__crate__api__search__rebind_member_search_index_impl(
             >>::sse_decode(&mut deserializer);
             let api_stream =
                 <crate::api::search::MemberSearchIndexStream>::sse_decode(&mut deserializer);
-            let api_vault_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_vault_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
                 let mut api_previous_guard = None;
+                let mut api_vault_key_guard = None;
                 let decode_indices_ =
                     flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                         flutter_rust_bridge::for_generated::LockableOrderInfo::new(
@@ -3486,18 +3675,25 @@ fn wire__crate__api__search__rebind_member_search_index_impl(
                             0,
                             false,
                         ),
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_vault_key,
+                            1,
+                            false,
+                        ),
                     ]);
                 for i in decode_indices_ {
                     match i {
                         0 => api_previous_guard = Some(api_previous.lockable_decode_sync_ref()),
+                        1 => api_vault_key_guard = Some(api_vault_key.lockable_decode_sync_ref()),
                         _ => unreachable!(),
                     }
                 }
                 let api_previous_guard = api_previous_guard.unwrap();
+                let api_vault_key_guard = api_vault_key_guard.unwrap();
                 let output_ok = crate::api::search::rebind_member_search_index(
                     &*api_previous_guard,
                     api_stream,
-                    api_vault_key,
+                    &*api_vault_key_guard,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -3528,32 +3724,42 @@ fn wire__crate__api__search__reseal_member_search_index_impl(
             let api_rows_json = <String>::sse_decode(&mut deserializer);
             let api_stream =
                 <crate::api::search::MemberSearchIndexStream>::sse_decode(&mut deserializer);
-            let api_vault_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_vault_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             let api_previous = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<MemberSearchIndex>,
             >>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_vault_key_guard = None;
                 let mut api_previous_guard = None;
                 let decode_indices_ =
                     flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
                         flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                            &api_previous,
+                            &api_vault_key,
                             0,
+                            false,
+                        ),
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_previous,
+                            1,
                             false,
                         ),
                     ]);
                 for i in decode_indices_ {
                     match i {
-                        0 => api_previous_guard = Some(api_previous.lockable_decode_sync_ref()),
+                        0 => api_vault_key_guard = Some(api_vault_key.lockable_decode_sync_ref()),
+                        1 => api_previous_guard = Some(api_previous.lockable_decode_sync_ref()),
                         _ => unreachable!(),
                     }
                 }
+                let api_vault_key_guard = api_vault_key_guard.unwrap();
                 let api_previous_guard = api_previous_guard.unwrap();
                 let output_ok = crate::api::search::reseal_member_search_index(
                     api_rows_json,
                     api_stream,
-                    api_vault_key,
+                    &*api_vault_key_guard,
                     &*api_previous_guard,
                 )?;
                 std::result::Result::Ok(output_ok)
@@ -3929,13 +4135,31 @@ fn wire__crate__api__search__seal_member_search_index_impl(
             let api_rows_json = <String>::sse_decode(&mut deserializer);
             let api_stream =
                 <crate::api::search::MemberSearchIndexStream>::sse_decode(&mut deserializer);
-            let api_vault_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_vault_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_vault_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_vault_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_vault_key_guard = Some(api_vault_key.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_vault_key_guard = api_vault_key_guard.unwrap();
                 let output_ok = crate::api::search::seal_member_search_index(
                     api_rows_json,
                     api_stream,
-                    api_vault_key,
+                    &*api_vault_key_guard,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -3966,14 +4190,32 @@ fn wire__crate__api__asset__seal_presentation_asset_impl(
             let api_plaintext = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_mime = <String>::sse_decode(&mut deserializer);
             let api_scope_json = <String>::sse_decode(&mut deserializer);
-            let api_base_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_base_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_base_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_base_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_base_key_guard = Some(api_base_key.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_base_key_guard = api_base_key_guard.unwrap();
                 let output_ok = crate::api::asset::seal_presentation_asset(
                     api_plaintext,
                     api_mime,
                     api_scope_json,
-                    api_base_key,
+                    &*api_base_key_guard,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -4381,12 +4623,28 @@ fn wire__crate__api__vault__vault_xchacha_open_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_payload = <Vec<u8>>::sse_decode(&mut deserializer);
-            let api_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             let api_aad = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_key, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_key_guard = Some(api_key.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_key_guard = api_key_guard.unwrap();
                 let output_ok =
-                    crate::api::vault::vault_xchacha_open(api_payload, api_key, api_aad)?;
+                    crate::api::vault::vault_xchacha_open(api_payload, &*api_key_guard, api_aad)?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -4414,12 +4672,28 @@ fn wire__crate__api__vault__vault_xchacha_seal_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_plaintext = <Vec<u8>>::sse_decode(&mut deserializer);
-            let api_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             let api_aad = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_key, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_key_guard = Some(api_key.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_key_guard = api_key_guard.unwrap();
                 let output_ok =
-                    crate::api::vault::vault_xchacha_seal(api_plaintext, api_key, api_aad)?;
+                    crate::api::vault::vault_xchacha_seal(api_plaintext, &*api_key_guard, api_aad)?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -5139,14 +5413,14 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        13 => wire__crate__api__primitives__argon2id_impl(port, ptr, rust_vec_len, data_len),
-        27 => {
+        14 => wire__crate__api__primitives__argon2id_impl(port, ptr, rust_vec_len, data_len),
+        28 => {
             wire__crate__api__identity__derive_recovery_key_impl(port, ptr, rust_vec_len, data_len)
         }
-        52 => {
+        54 => {
             wire__crate__api__identity__identity_v1_derive_impl(port, ptr, rust_vec_len, data_len)
         }
-        54 => {
+        56 => {
             wire__crate__api__identity__identity_v2_derive_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -5189,241 +5463,245 @@ fn pde_ffi_dispatcher_sync_impl(
             rust_vec_len,
             data_len,
         ),
-        9 => {
+        9 => wire__crate__api__handle__SecretKeyHandle_generate_impl(ptr, rust_vec_len, data_len),
+        10 => {
             wire__crate__api__handle__SecretKeyHandle_import_bytes_impl(ptr, rust_vec_len, data_len)
         }
-        10 => wire__crate__api__handle__SecretKeyHandle_import_from_device_envelope_impl(
+        11 => wire__crate__api__handle__SecretKeyHandle_import_from_device_envelope_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        11 => wire__crate__api__handle__SecretKeyHandle_kind_impl(ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__handle__SecretKeyHandle_matches_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__vault__assert_vault_envelope_bindings_impl(
+        12 => wire__crate__api__handle__SecretKeyHandle_kind_impl(ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__handle__SecretKeyHandle_matches_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__vault__assert_vault_envelope_bindings_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        15 => wire__crate__api__primitives__box_keypair_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__primitives__box_seal_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__primitives__box_seal_open_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__vault__canonical_vault_json_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__protocol__composite_message_representative_impl(
+        16 => wire__crate__api__primitives__box_keypair_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__primitives__box_seal_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__primitives__box_seal_open_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__vault__canonical_vault_json_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__protocol__composite_message_representative_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        20 => wire__crate__api__protocol__composite_public_key_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__protocol__composite_sign_impl(ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__test_vectors__composite_sign_for_vectors_impl(
+        21 => wire__crate__api__protocol__composite_public_key_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__protocol__composite_sign_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__test_vectors__composite_sign_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__protocol__composite_verify_impl(ptr, rust_vec_len, data_len),
-        24 => {
+        24 => wire__crate__api__protocol__composite_verify_impl(ptr, rust_vec_len, data_len),
+        25 => {
             wire__crate__api__vault__compute_field_set_commitment_impl(ptr, rust_vec_len, data_len)
         }
-        25 => wire__crate__api__plaintext__credential_host_impl(ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__vault__decrypt_vault_envelope_impl(ptr, rust_vec_len, data_len),
-        28 => {
+        26 => wire__crate__api__plaintext__credential_host_impl(ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__vault__decrypt_vault_envelope_impl(ptr, rust_vec_len, data_len),
+        29 => {
             wire__crate__api__protocol__derive_signing_public_key_impl(ptr, rust_vec_len, data_len)
         }
-        29 => {
+        30 => wire__crate__api__vault__derive_suite_subkey_impl(ptr, rust_vec_len, data_len),
+        31 => {
             wire__crate__api__vault__derive_vault_projection_key_impl(ptr, rust_vec_len, data_len)
         }
-        30 => wire__crate__api__vault__derive_vault_protocol_projection_key_impl(
+        32 => wire__crate__api__vault__derive_vault_protocol_projection_key_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        31 => wire__crate__api__vault__derive_vault_subkey_impl(ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__asset__detect_presentation_asset_media_type_impl(
+        33 => wire__crate__api__vault__derive_vault_subkey_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__asset__detect_presentation_asset_media_type_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => wire__crate__api__primitives__ed25519_seed_keypair_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__primitives__ed25519_sign_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__primitives__ed25519_verify_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__vault__encode_delivery_bound_grant_aad_impl(
+        35 => wire__crate__api__primitives__ed25519_seed_keypair_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__primitives__ed25519_sign_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__primitives__ed25519_verify_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__vault__encode_delivery_bound_grant_aad_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        37 => wire__crate__api__identity__encode_emergency_kit_qr_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__vault__encode_envelope_aad_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__vault__encode_kdf_context_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__vault__encode_vault_aad_impl(ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__vault__encrypt_vault_envelope_impl(ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__test_vectors__encrypt_vault_envelope_for_vectors_impl(
+        39 => wire__crate__api__identity__encode_emergency_kit_qr_impl(ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__vault__encode_envelope_aad_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__vault__encode_kdf_context_impl(ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__vault__encode_vault_aad_impl(ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__vault__encrypt_vault_envelope_impl(ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__test_vectors__encrypt_vault_envelope_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        43 => {
+        45 => {
             wire__crate__api__vault__encrypted_reason_transcript_impl(ptr, rust_vec_len, data_len)
         }
-        44 => wire__crate__api__entry_share__entry_share_aad_impl(ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__entry_share__entry_share_open_impl(ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__entry_share__entry_share_prepare_impl(ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__identity__format_secret_key_impl(ptr, rust_vec_len, data_len),
-        48 => {
+        46 => wire__crate__api__entry_share__entry_share_aad_impl(ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__entry_share__entry_share_open_impl(ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__entry_share__entry_share_prepare_impl(ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__identity__format_secret_key_impl(ptr, rust_vec_len, data_len),
+        50 => {
             wire__crate__api__account__generate_account_key_pair_impl(ptr, rust_vec_len, data_len)
         }
-        49 => {
+        51 => {
             wire__crate__api__protocol__generate_member_key_pair_impl(ptr, rust_vec_len, data_len)
         }
-        50 => wire__crate__api__primitives__hkdf_sha256_impl(ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__primitives__hmac_sha256_impl(ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__identity__identity_v1_outputs_from_root_impl(
+        52 => wire__crate__api__primitives__hkdf_sha256_impl(ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__primitives__hmac_sha256_impl(ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__identity__identity_v1_outputs_from_root_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        55 => wire__crate__api__identity__identity_v2_outputs_from_root_impl(
+        57 => wire__crate__api__identity__identity_v2_outputs_from_root_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        56 => wire__crate__api__identity__identity_v2_prehash_impl(ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__script__is_allowed_script_reference_env_name_impl(
+        58 => wire__crate__api__identity__identity_v2_prehash_impl(ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__script__is_allowed_script_reference_env_name_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        58 => {
+        60 => {
             wire__crate__api__protocol__key_wrapper_encode_context_impl(ptr, rust_vec_len, data_len)
         }
-        59 => wire__crate__api__protocol__key_wrapper_fingerprint_impl(ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__protocol__key_wrapper_open_impl(ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__protocol__key_wrapper_public_key_impl(ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__protocol__key_wrapper_seal_impl(ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__test_vectors__key_wrapper_seal_for_vectors_impl(
+        61 => wire__crate__api__protocol__key_wrapper_fingerprint_impl(ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__protocol__key_wrapper_open_impl(ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__protocol__key_wrapper_public_key_impl(ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__protocol__key_wrapper_seal_impl(ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__test_vectors__key_wrapper_seal_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => wire__crate__api__primitives__mldsa65_public_key_impl(ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__primitives__mldsa65_sign_impl(ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__test_vectors__mldsa65_sign_for_vectors_impl(
+        66 => wire__crate__api__primitives__mldsa65_public_key_impl(ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__primitives__mldsa65_sign_impl(ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__test_vectors__mldsa65_sign_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        67 => wire__crate__api__primitives__mldsa65_verify_impl(ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__account__open_account_private_key_impl(ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__transfer__open_account_recovery_challenge_impl(
+        69 => wire__crate__api__primitives__mldsa65_verify_impl(ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__account__open_account_private_key_impl(ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__transfer__open_account_recovery_challenge_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        70 => wire__crate__api__vault__open_agent_message_private_key_impl(
+        72 => wire__crate__api__vault__open_agent_message_private_key_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        71 => wire__crate__api__search__open_member_search_index_impl(ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__asset__open_presentation_asset_impl(ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__transfer__pairing_offer_impl(ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__transfer__pairing_open_impl(ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__transfer__pairing_sas_impl(ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__transfer__pairing_seal_impl(ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__test_vectors__pairing_seal_for_vectors_impl(
+        73 => wire__crate__api__search__open_member_search_index_impl(ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__asset__open_presentation_asset_impl(ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__transfer__pairing_offer_impl(ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__transfer__pairing_open_impl(ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__transfer__pairing_sas_impl(ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__transfer__pairing_seal_impl(ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__test_vectors__pairing_seal_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        78 => wire__crate__api__identity__parse_emergency_kit_qr_impl(ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__identity__parse_secret_key_impl(ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__plaintext__plaintext_encode_impl(ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__plaintext__plaintext_parse_impl(ptr, rust_vec_len, data_len),
-        82 => wire__crate__api__plaintext__plaintext_project_impl(ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__transfer__qr_sign_in_offer_impl(ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__transfer__qr_sign_in_open_impl(ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__transfer__qr_sign_in_seal_impl(ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__test_vectors__qr_sign_in_seal_for_vectors_impl(
+        80 => wire__crate__api__identity__parse_emergency_kit_qr_impl(ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__identity__parse_secret_key_impl(ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__plaintext__plaintext_encode_impl(ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__plaintext__plaintext_parse_impl(ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__plaintext__plaintext_project_impl(ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__transfer__qr_sign_in_offer_impl(ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__transfer__qr_sign_in_open_impl(ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__transfer__qr_sign_in_seal_impl(ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__test_vectors__qr_sign_in_seal_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        87 => wire__crate__api__primitives__random_below_impl(ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__primitives__random_bytes_impl(ptr, rust_vec_len, data_len),
-        89 => {
+        89 => wire__crate__api__primitives__random_below_impl(ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__primitives__random_bytes_impl(ptr, rust_vec_len, data_len),
+        91 => {
             wire__crate__api__search__rebind_member_search_index_impl(ptr, rust_vec_len, data_len)
         }
-        90 => {
+        92 => {
             wire__crate__api__search__reseal_member_search_index_impl(ptr, rust_vec_len, data_len)
         }
-        91 => wire__crate__api__plaintext__same_credential_host_impl(ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__primitives__scalar_mult_base_impl(ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__script__script_build_manifest_impl(ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__script__script_manifest_digest_impl(ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__script__script_open_package_impl(ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__script__script_seal_package_impl(ptr, rust_vec_len, data_len),
-        97 => {
+        93 => wire__crate__api__plaintext__same_credential_host_impl(ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__primitives__scalar_mult_base_impl(ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__script__script_build_manifest_impl(ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__script__script_manifest_digest_impl(ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__script__script_open_package_impl(ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__script__script_seal_package_impl(ptr, rust_vec_len, data_len),
+        99 => {
             wire__crate__api__script__script_validate_parameters_impl(ptr, rust_vec_len, data_len)
         }
-        98 => wire__crate__api__account__seal_account_private_key_impl(ptr, rust_vec_len, data_len),
-        99 => wire__crate__api__test_vectors__seal_account_private_key_for_vectors_impl(
+        100 => {
+            wire__crate__api__account__seal_account_private_key_impl(ptr, rust_vec_len, data_len)
+        }
+        101 => wire__crate__api__test_vectors__seal_account_private_key_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        100 => wire__crate__api__search__seal_member_search_index_impl(ptr, rust_vec_len, data_len),
-        101 => wire__crate__api__asset__seal_presentation_asset_impl(ptr, rust_vec_len, data_len),
-        102 => wire__crate__api__test_vectors__seal_presentation_asset_for_vectors_impl(
+        102 => wire__crate__api__search__seal_member_search_index_impl(ptr, rust_vec_len, data_len),
+        103 => wire__crate__api__asset__seal_presentation_asset_impl(ptr, rust_vec_len, data_len),
+        104 => wire__crate__api__test_vectors__seal_presentation_asset_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        103 => wire__crate__api__primitives__secretbox_open_impl(ptr, rust_vec_len, data_len),
-        104 => wire__crate__api__primitives__secretbox_seal_impl(ptr, rust_vec_len, data_len),
-        105 => wire__crate__api__primitives__sha256_impl(ptr, rust_vec_len, data_len),
-        106 => wire__crate__api__protocol__sign_with_suite_impl(ptr, rust_vec_len, data_len),
-        107 => wire__crate__api__test_vectors__sign_with_suite_for_vectors_impl(
+        105 => wire__crate__api__primitives__secretbox_open_impl(ptr, rust_vec_len, data_len),
+        106 => wire__crate__api__primitives__secretbox_seal_impl(ptr, rust_vec_len, data_len),
+        107 => wire__crate__api__primitives__sha256_impl(ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__protocol__sign_with_suite_impl(ptr, rust_vec_len, data_len),
+        109 => wire__crate__api__test_vectors__sign_with_suite_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        108 => {
+        110 => {
             wire__crate__api__protocol__signing_key_fingerprint_impl(ptr, rust_vec_len, data_len)
         }
-        109 => {
+        111 => {
             wire__crate__api__asset__validate_presentation_asset_impl(ptr, rust_vec_len, data_len)
         }
-        110 => {
+        112 => {
             wire__crate__api__vault__vault_public_key_fingerprint_impl(ptr, rust_vec_len, data_len)
         }
-        111 => wire__crate__api__vault__vault_signature_input_impl(ptr, rust_vec_len, data_len),
-        112 => wire__crate__api__vault__vault_signing_key_continuity_transcript_impl(
+        113 => wire__crate__api__vault__vault_signature_input_impl(ptr, rust_vec_len, data_len),
+        114 => wire__crate__api__vault__vault_signing_key_continuity_transcript_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        113 => wire__crate__api__vault__vault_xchacha_open_impl(ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__vault__vault_xchacha_seal_impl(ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__test_vectors__vault_xchacha_seal_for_vectors_impl(
+        115 => wire__crate__api__vault__vault_xchacha_open_impl(ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__vault__vault_xchacha_seal_impl(ptr, rust_vec_len, data_len),
+        117 => wire__crate__api__test_vectors__vault_xchacha_seal_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        116 => wire__crate__api__test_vectors__vector_functions_available_impl(
+        118 => wire__crate__api__test_vectors__vector_functions_available_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        117 => wire__crate__api__protocol__verify_with_suite_impl(ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__primitives__xchacha_open_impl(ptr, rust_vec_len, data_len),
-        119 => wire__crate__api__primitives__xchacha_seal_impl(ptr, rust_vec_len, data_len),
-        120 => wire__crate__api__primitives__xwing_decapsulate_impl(ptr, rust_vec_len, data_len),
-        121 => wire__crate__api__primitives__xwing_encapsulate_impl(ptr, rust_vec_len, data_len),
-        122 => wire__crate__api__test_vectors__xwing_encapsulate_for_vectors_impl(
+        119 => wire__crate__api__protocol__verify_with_suite_impl(ptr, rust_vec_len, data_len),
+        120 => wire__crate__api__primitives__xchacha_open_impl(ptr, rust_vec_len, data_len),
+        121 => wire__crate__api__primitives__xchacha_seal_impl(ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__primitives__xwing_decapsulate_impl(ptr, rust_vec_len, data_len),
+        123 => wire__crate__api__primitives__xwing_encapsulate_impl(ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__test_vectors__xwing_encapsulate_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        123 => wire__crate__api__primitives__xwing_seed_keypair_impl(ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__primitives__xwing_seed_keypair_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
