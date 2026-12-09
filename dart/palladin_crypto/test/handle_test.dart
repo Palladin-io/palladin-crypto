@@ -82,10 +82,13 @@ void main() {
     expect(key('master-key', 1).matches(other: key('vault-key', 1)), isFalse);
   });
 
-  test('the Recovery Key is derived into a handle', () {
+  test('the Recovery Key is derived into a handle', () async {
     final salt = Uint8List(16)..fillRange(0, 16, 5);
-    final first = deriveRecoveryKey(phrase: 'abandon ability able', salt: salt);
-    final second = deriveRecoveryKey(
+    final first = await deriveRecoveryKey(
+      phrase: 'abandon ability able',
+      salt: salt,
+    );
+    final second = await deriveRecoveryKey(
       phrase: 'abandon ability able',
       salt: salt,
     );
