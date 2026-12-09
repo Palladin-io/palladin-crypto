@@ -52,15 +52,34 @@ pub fn seal_member_search_index(
     rows_json: String,
     stream: MemberSearchIndexStream,
     vault_key: Vec<u8>,
-    previous: Option<MemberSearchIndex>,
+) -> CryptoResult<MemberSearchIndex> {
+    seal(rows_json, &stream, vault_key, None)
+}
+
+/// Seals while reusing the authenticated chunks of `previous` whose plaintext is unchanged.
+#[frb(sync)]
+pub fn reseal_member_search_index(
+    rows_json: String,
+    stream: MemberSearchIndexStream,
+    vault_key: Vec<u8>,
+    previous: &MemberSearchIndex,
+) -> CryptoResult<MemberSearchIndex> {
+    seal(rows_json, &stream, vault_key, Some(previous))
+}
+
+fn seal(
+    rows_json: String,
+    stream: &MemberSearchIndexStream,
+    vault_key: Vec<u8>,
+    previous: Option<&MemberSearchIndex>,
 ) -> CryptoResult<MemberSearchIndex> {
     let rows_json = Zeroizing::new(rows_json);
     let vault_key = Zeroizing::new(vault_key);
     index::seal(
         &rows_json,
-        &binding(&stream),
+        &binding(stream),
         &vault_key,
-        previous.as_ref().map(|value| &value.0),
+        previous.map(|value| &value.0),
     )
     .map(MemberSearchIndex)
     .map_err(index_error)
@@ -69,7 +88,7 @@ pub fn seal_member_search_index(
 /// `None` when the scope or key changed and a full seal is needed.
 #[frb(sync)]
 pub fn rebind_member_search_index(
-    previous: MemberSearchIndex,
+    previous: &MemberSearchIndex,
     stream: MemberSearchIndexStream,
     vault_key: Vec<u8>,
 ) -> CryptoResult<Option<MemberSearchIndex>> {

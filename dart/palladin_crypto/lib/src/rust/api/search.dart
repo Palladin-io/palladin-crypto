@@ -7,14 +7,25 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `binding`, `index_error`
+// These functions are ignored because they are not marked as `pub`: `binding`, `index_error`, `seal`
 
 MemberSearchIndex sealMemberSearchIndex({
   required String rowsJson,
   required MemberSearchIndexStream stream,
   required List<int> vaultKey,
-  MemberSearchIndex? previous,
 }) => RustLib.instance.api.crateApiSearchSealMemberSearchIndex(
+  rowsJson: rowsJson,
+  stream: stream,
+  vaultKey: vaultKey,
+);
+
+/// Seals while reusing the authenticated chunks of `previous` whose plaintext is unchanged.
+MemberSearchIndex resealMemberSearchIndex({
+  required String rowsJson,
+  required MemberSearchIndexStream stream,
+  required List<int> vaultKey,
+  required MemberSearchIndex previous,
+}) => RustLib.instance.api.crateApiSearchResealMemberSearchIndex(
   rowsJson: rowsJson,
   stream: stream,
   vaultKey: vaultKey,
