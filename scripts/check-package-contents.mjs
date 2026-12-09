@@ -14,7 +14,7 @@ const paths = packs[0]?.files?.map((file) => file.path).sort();
 if (!Array.isArray(paths)) throw new Error('npm pack did not return a package file list');
 
 const required = [
-  'LICENSE', 'NOTICE', 'README.md', 'SBOM.cdx.json',
+  'CHANGELOG.md', 'LICENSE', 'NOTICE', 'README.md', 'SBOM.cdx.json',
   'THIRD_PARTY_NOTICES.md', 'TRADEMARKS.md', 'package.json',
 ];
 for (const path of required) {

@@ -27,6 +27,7 @@
   },
   "files": [
     "dist",
+    "CHANGELOG.md",
     "NOTICE",
     "THIRD_PARTY_NOTICES.md",
     "SBOM.cdx.json",
