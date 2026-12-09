@@ -70,3 +70,45 @@ Uint8List vaultXchachaOpen({
   key: key,
   aad: aad,
 );
+
+/// RFC 8785 canonical JSON of the Vault protocol's closed value subset.
+String canonicalVaultJson({required String valueJson}) =>
+    RustLib.instance.api.crateApiVaultCanonicalVaultJson(valueJson: valueJson);
+
+/// `domainPrefix || u16 2 || canonical JSON` signed by Vault-key signatures.
+Uint8List vaultSignatureInput({
+  required String domainPrefix,
+  required String unsignedObjectJson,
+}) => RustLib.instance.api.crateApiVaultVaultSignatureInput(
+  domainPrefix: domainPrefix,
+  unsignedObjectJson: unsignedObjectJson,
+);
+
+/// Vault signing-key continuity transcript between two publications.
+Uint8List vaultSigningKeyContinuityTranscript({
+  required String scopeJson,
+  required String previousJson,
+  required String nextJson,
+}) => RustLib.instance.api.crateApiVaultVaultSigningKeyContinuityTranscript(
+  scopeJson: scopeJson,
+  previousJson: previousJson,
+  nextJson: nextJson,
+);
+
+/// EncryptedReason agent-signature transcript; the hybrid header is present only with both
+/// `signing_suite_id` and `signing_key_version`.
+Uint8List encryptedReasonTranscript({
+  required List<int> descriptorAad,
+  required List<int> encodedSuitePayload,
+  required String wrapperSuiteId,
+  required List<int> encodedSealedKeyPackage,
+  String? signingSuiteId,
+  int? signingKeyVersion,
+}) => RustLib.instance.api.crateApiVaultEncryptedReasonTranscript(
+  descriptorAad: descriptorAad,
+  encodedSuitePayload: encodedSuitePayload,
+  wrapperSuiteId: wrapperSuiteId,
+  encodedSealedKeyPackage: encodedSealedKeyPackage,
+  signingSuiteId: signingSuiteId,
+  signingKeyVersion: signingKeyVersion,
+);

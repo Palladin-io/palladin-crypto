@@ -120,3 +120,58 @@ pub fn vault_xchacha_open(payload: Vec<u8>, key: Vec<u8>, aad: Vec<u8>) -> Crypt
             PalladinCryptoException::new("Error", "ciphertext cannot be decrypted using that key")
         })
 }
+
+/// RFC 8785 canonical JSON of the Vault protocol's closed value subset.
+#[frb(sync)]
+pub fn canonical_vault_json(value_json: String) -> CryptoResult<String> {
+    palladin_crypto::vault_object::canonical_json(&json(&value_json)).map_err(core_error)
+}
+
+/// `domainPrefix || u16 2 || canonical JSON` signed by Vault-key signatures.
+#[frb(sync)]
+pub fn vault_signature_input(
+    domain_prefix: String,
+    unsigned_object_json: String,
+) -> CryptoResult<Vec<u8>> {
+    palladin_crypto::vault_object::signature_input(
+        &Value::String(domain_prefix),
+        &json(&unsigned_object_json),
+    )
+    .map_err(core_error)
+}
+
+/// Vault signing-key continuity transcript between two publications.
+#[frb(sync)]
+pub fn vault_signing_key_continuity_transcript(
+    scope_json: String,
+    previous_json: String,
+    next_json: String,
+) -> CryptoResult<Vec<u8>> {
+    palladin_crypto::vault_object::continuity_transcript(
+        &json(&scope_json),
+        &json(&previous_json),
+        &json(&next_json),
+    )
+    .map_err(core_error)
+}
+
+/// EncryptedReason agent-signature transcript; the hybrid header is present only with both
+/// `signing_suite_id` and `signing_key_version`.
+#[frb(sync)]
+pub fn encrypted_reason_transcript(
+    descriptor_aad: Vec<u8>,
+    encoded_suite_payload: Vec<u8>,
+    wrapper_suite_id: String,
+    encoded_sealed_key_package: Vec<u8>,
+    signing_suite_id: Option<String>,
+    signing_key_version: Option<u32>,
+) -> Vec<u8> {
+    let signing = signing_suite_id.as_deref().zip(signing_key_version);
+    palladin_crypto::reason_open::transcript(
+        &descriptor_aad,
+        &encoded_suite_payload,
+        &wrapper_suite_id,
+        &encoded_sealed_key_package,
+        signing,
+    )
+}
