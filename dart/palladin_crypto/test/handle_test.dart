@@ -91,8 +91,8 @@ void main() {
     );
     expect(first.kind, 'recovery-key');
     expect(first.matches(other: second), isTrue);
-    expect(
-      () => deriveRecoveryKey(phrase: '', salt: salt),
+    await expectLater(
+      deriveRecoveryKey(phrase: '', salt: salt),
       throwsA(isA<PalladinCryptoException>()),
     );
   });

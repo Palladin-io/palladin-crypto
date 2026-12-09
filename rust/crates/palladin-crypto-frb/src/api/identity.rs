@@ -143,8 +143,8 @@ pub fn parse_emergency_kit_qr(account_id: String, payload: String) -> CryptoResu
         .map_err(secret_key_error)
 }
 
-/// The Recovery Key from the recovery phrase (UTF-8, as entered) and its salt.
-#[frb(sync)]
+/// The Recovery Key from the recovery phrase (UTF-8, as entered) and its salt. Argon2id runs
+/// on a worker thread, never on the caller's.
 pub fn derive_recovery_key(phrase: String, salt: Vec<u8>) -> CryptoResult<SecretKeyHandle> {
     let phrase = Zeroizing::new(phrase);
     account_kdf::derive_recovery_key(&phrase, &salt)

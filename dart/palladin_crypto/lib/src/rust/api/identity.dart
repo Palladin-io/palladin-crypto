@@ -94,8 +94,9 @@ Uint8List parseEmergencyKitQr({
   payload: payload,
 );
 
-/// The Recovery Key from the recovery phrase (UTF-8, as entered) and its salt.
-SecretKeyHandle deriveRecoveryKey({
+/// The Recovery Key from the recovery phrase (UTF-8, as entered) and its salt. Argon2id runs
+/// on a worker thread, never on the caller's.
+Future<SecretKeyHandle> deriveRecoveryKey({
   required String phrase,
   required List<int> salt,
 }) => RustLib.instance.api.crateApiIdentityDeriveRecoveryKey(

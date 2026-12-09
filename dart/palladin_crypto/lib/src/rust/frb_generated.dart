@@ -199,7 +199,7 @@ abstract class RustLibApi extends BaseApi {
     required String minimumGenerationJson,
   });
 
-  SecretKeyHandle crateApiIdentityDeriveRecoveryKey({
+  Future<SecretKeyHandle> crateApiIdentityDeriveRecoveryKey({
     required String phrase,
     required List<int> salt,
   });
@@ -1551,17 +1551,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  SecretKeyHandle crateApiIdentityDeriveRecoveryKey({
+  Future<SecretKeyHandle> crateApiIdentityDeriveRecoveryKey({
     required String phrase,
     required List<int> salt,
   }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(phrase, serializer);
           sse_encode_list_prim_u_8_loose(salt, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData:

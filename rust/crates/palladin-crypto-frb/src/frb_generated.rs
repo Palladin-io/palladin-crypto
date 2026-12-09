@@ -1007,15 +1007,16 @@ fn wire__crate__api__vault__decrypt_vault_envelope_impl(
     )
 }
 fn wire__crate__api__identity__derive_recovery_key_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "derive_recovery_key",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
         move || {
             let message = unsafe {
@@ -1030,10 +1031,14 @@ fn wire__crate__api__identity__derive_recovery_key_impl(
             let api_phrase = <String>::sse_decode(&mut deserializer);
             let api_salt = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
-            transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
-                let output_ok = crate::api::identity::derive_recovery_key(api_phrase, api_salt)?;
-                std::result::Result::Ok(output_ok)
-            })())
+            move |context| {
+                transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                    let output_ok =
+                        crate::api::identity::derive_recovery_key(api_phrase, api_salt)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
         },
     )
 }
@@ -4826,6 +4831,9 @@ fn pde_ffi_dispatcher_primary_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         11 => wire__crate__api__primitives__argon2id_impl(port, ptr, rust_vec_len, data_len),
+        25 => {
+            wire__crate__api__identity__derive_recovery_key_impl(port, ptr, rust_vec_len, data_len)
+        }
         48 => {
             wire__crate__api__identity__identity_v1_derive_impl(port, ptr, rust_vec_len, data_len)
         }
@@ -4903,7 +4911,6 @@ fn pde_ffi_dispatcher_sync_impl(
         }
         23 => wire__crate__api__plaintext__credential_host_impl(ptr, rust_vec_len, data_len),
         24 => wire__crate__api__vault__decrypt_vault_envelope_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__identity__derive_recovery_key_impl(ptr, rust_vec_len, data_len),
         26 => {
             wire__crate__api__protocol__derive_signing_public_key_impl(ptr, rust_vec_len, data_len)
         }
