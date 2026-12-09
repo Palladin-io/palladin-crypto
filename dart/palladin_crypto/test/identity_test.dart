@@ -23,7 +23,10 @@ void main() {
       salt: b64url(input['kdfSaltBase64url']),
     );
     expect(outputs.authCredential, b64url(expected['authCredentialBase64url']));
-    expect(outputs.masterKey, b64url(expected['masterKeyBase64url']));
+    expect(
+      outputs.takeMasterKey().exportBytes(),
+      b64url(expected['masterKeyBase64url']),
+    );
   });
 
   test('Secret Key display parses equivalents and rejects negatives', () {
@@ -68,9 +71,13 @@ void main() {
     );
     final first = await derive();
     final second = await derive();
-    expect(first.masterKey, hasLength(32));
-    expect(first.masterKey, second.masterKey);
-    expect(first.authCredential, isNot(first.masterKey));
+    final firstKey = first.takeMasterKey();
+    expect(firstKey.kind, 'master-key');
+    expect(firstKey.exportBytes(), hasLength(32));
+    expect(firstKey.exportBytes(), second.takeMasterKey().exportBytes());
+    expect(first.authCredential, isNot(firstKey.exportBytes()));
+    // The Master Key is taken once.
+    expect(first.takeMasterKey, throwsA(isA<PalladinCryptoException>()));
   });
 
   test('identity KDF v2 accepts lowercase UUIDv7 account IDs only', () {
@@ -82,7 +89,7 @@ void main() {
       accountId: v7,
       salt: salt,
     );
-    expect(outputs.masterKey, hasLength(32));
+    expect(outputs.takeMasterKey().exportBytes(), hasLength(32));
     expect(
       () => identityV2OutputsFromRoot(
         root: root,

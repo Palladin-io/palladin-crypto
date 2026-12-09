@@ -1,0 +1,71 @@
+//! `SecretKeyHandle`: the Dart side of `palladin_crypto::key_handle::SecretKey`, a RustOpaque
+//! object. Dropping the last Dart reference (or `dispose()`) drops the key, which zeroes it.
+
+use flutter_rust_bridge::frb;
+use palladin_crypto::key_handle::{KeyHandleError, KeyKind, SecretKey};
+use zeroize::Zeroizing;
+
+use super::error::{CryptoResult, PalladinCryptoException};
+
+#[frb(opaque)]
+pub struct SecretKeyHandle(SecretKey);
+
+pub(crate) fn handle_error(code: KeyHandleError) -> PalladinCryptoException {
+    PalladinCryptoException::new("KeyHandleError", code)
+}
+
+fn kind(name: &str) -> CryptoResult<KeyKind> {
+    KeyKind::from_name(name).ok_or_else(|| handle_error(KeyHandleError::WrongKind))
+}
+
+impl SecretKeyHandle {
+    pub(crate) fn wrap(kind: KeyKind, bytes: Zeroizing<Vec<u8>>) -> CryptoResult<Self> {
+        SecretKey::new(kind, bytes).map(Self).map_err(handle_error)
+    }
+
+    pub(crate) fn bytes(&self, kinds: &[KeyKind]) -> CryptoResult<&[u8]> {
+        self.0.require(kinds).map_err(handle_error)
+    }
+
+    #[frb(sync, getter)]
+    pub fn kind(&self) -> String {
+        self.0.kind().name().to_owned()
+    }
+
+    /// Transitional (decision 34): imports a key a consumer still holds as bytes. Removed
+    /// with the byte APIs after the second consumer round.
+    #[frb(sync)]
+    pub fn import_bytes(kind_name: String, bytes: Vec<u8>) -> CryptoResult<SecretKeyHandle> {
+        Ok(Self(SecretKey::from_caller_bytes(
+            kind(&kind_name)?,
+            Zeroizing::new(bytes),
+        )))
+    }
+
+    /// Transitional (decision 34): the bytes for a consumer that still takes them. Removed
+    /// with the byte APIs after the second consumer round.
+    #[frb(sync)]
+    pub fn export_bytes(&self) -> Vec<u8> {
+        self.0
+            .require(&[self.0.kind()])
+            .map(<[u8]>::to_vec)
+            .unwrap_or_default()
+    }
+
+    /// The Master Key for the native biometric device envelope only (decision 27).
+    #[frb(sync)]
+    pub fn export_for_device_envelope(&self) -> CryptoResult<Vec<u8>> {
+        self.0
+            .export_for_device_envelope()
+            .map(|bytes| bytes.to_vec())
+            .map_err(handle_error)
+    }
+
+    /// The Master Key opened natively from the device envelope.
+    #[frb(sync)]
+    pub fn import_from_device_envelope(mut bytes: Vec<u8>) -> CryptoResult<SecretKeyHandle> {
+        SecretKey::import_from_device_envelope(&mut bytes)
+            .map(Self)
+            .map_err(handle_error)
+    }
+}

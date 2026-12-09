@@ -2,9 +2,12 @@
 
 use flutter_rust_bridge::frb;
 use palladin_crypto::account_private_key;
-use zeroize::Zeroizing;
+use palladin_crypto::key_handle::KeyKind;
 
 use super::error::{CryptoResult, PalladinCryptoException};
+use super::handle::SecretKeyHandle;
+
+const WRAPPING_KINDS: [KeyKind; 2] = [KeyKind::MasterKey, KeyKind::RecoveryKey];
 
 fn account_error(error_value: palladin_crypto::CryptoError) -> PalladinCryptoException {
     PalladinCryptoException::new("AccountPrivateKeyError", error_value)
@@ -12,19 +15,25 @@ fn account_error(error_value: palladin_crypto::CryptoError) -> PalladinCryptoExc
 
 #[frb(sync)]
 pub fn seal_account_private_key(
-    private_key: Vec<u8>,
-    wrapping_key: Vec<u8>,
+    private_key: &SecretKeyHandle,
+    wrapping_key: &SecretKeyHandle,
 ) -> CryptoResult<Vec<u8>> {
-    let private_key = Zeroizing::new(private_key);
-    let wrapping_key = Zeroizing::new(wrapping_key);
-    account_private_key::seal_account_private_key(&private_key, &wrapping_key)
-        .map_err(account_error)
+    account_private_key::seal_account_private_key(
+        private_key.bytes(&[KeyKind::AccountPrivateKey])?,
+        wrapping_key.bytes(&WRAPPING_KINDS)?,
+    )
+    .map_err(account_error)
 }
 
 #[frb(sync)]
-pub fn open_account_private_key(sealed: Vec<u8>, wrapping_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let wrapping_key = Zeroizing::new(wrapping_key);
-    account_private_key::open_account_private_key(&sealed, &wrapping_key)
-        .map(|key| key.to_vec())
-        .map_err(account_error)
+pub fn open_account_private_key(
+    sealed: Vec<u8>,
+    wrapping_key: &SecretKeyHandle,
+) -> CryptoResult<SecretKeyHandle> {
+    let key = account_private_key::open_account_private_key(
+        &sealed,
+        wrapping_key.bytes(&WRAPPING_KINDS)?,
+    )
+    .map_err(account_error)?;
+    SecretKeyHandle::wrap(KeyKind::AccountPrivateKey, key)
 }

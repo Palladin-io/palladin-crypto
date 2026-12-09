@@ -5,21 +5,22 @@
 
 import '../frb_generated.dart';
 import 'error.dart';
+import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account_error`
 
 Uint8List sealAccountPrivateKey({
-  required List<int> privateKey,
-  required List<int> wrappingKey,
+  required SecretKeyHandle privateKey,
+  required SecretKeyHandle wrappingKey,
 }) => RustLib.instance.api.crateApiAccountSealAccountPrivateKey(
   privateKey: privateKey,
   wrappingKey: wrappingKey,
 );
 
-Uint8List openAccountPrivateKey({
+SecretKeyHandle openAccountPrivateKey({
   required List<int> sealed,
-  required List<int> wrappingKey,
+  required SecretKeyHandle wrappingKey,
 }) => RustLib.instance.api.crateApiAccountOpenAccountPrivateKey(
   sealed: sealed,
   wrappingKey: wrappingKey,

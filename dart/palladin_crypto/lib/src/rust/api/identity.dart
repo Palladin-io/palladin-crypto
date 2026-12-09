@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'error.dart';
+import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `outputs`, `secret_key_error`
@@ -93,24 +94,9 @@ Uint8List parseEmergencyKitQr({
   payload: payload,
 );
 
-/// Identity KDF outputs: the server authentication credential and the Master Key.
-class IdentityKeyMaterial {
-  final Uint8List authCredential;
-  final Uint8List masterKey;
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<IdentityKeyMaterial>>
+abstract class IdentityKeyMaterial implements RustOpaqueInterface {
+  Uint8List get authCredential;
 
-  const IdentityKeyMaterial({
-    required this.authCredential,
-    required this.masterKey,
-  });
-
-  @override
-  int get hashCode => authCredential.hashCode ^ masterKey.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is IdentityKeyMaterial &&
-          runtimeType == other.runtimeType &&
-          authCredential == other.authCredential &&
-          masterKey == other.masterKey;
+  SecretKeyHandle takeMasterKey();
 }

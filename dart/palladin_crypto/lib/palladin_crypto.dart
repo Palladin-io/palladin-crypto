@@ -13,6 +13,7 @@ export 'src/rust/api/account.dart';
 export 'src/rust/api/asset.dart';
 export 'src/rust/api/entry_share.dart';
 export 'src/rust/api/error.dart';
+export 'src/rust/api/handle.dart';
 export 'src/rust/api/plaintext.dart';
 export 'src/rust/api/identity.dart';
 export 'src/rust/api/primitives.dart';
