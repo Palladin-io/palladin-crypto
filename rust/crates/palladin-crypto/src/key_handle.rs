@@ -25,6 +25,8 @@ pub enum KeyKind {
     VaultAgentMessagePrivateKey,
     /// The DEK of one encrypted Agent access reason.
     ReasonKey,
+    /// The organization approver message private key (opens submission DEKs).
+    ApproverMessagePrivateKey,
 }
 
 impl KeyKind {
@@ -41,6 +43,7 @@ impl KeyKind {
             Self::SigningPrivateKey => "signing-private-key",
             Self::VaultAgentMessagePrivateKey => "vault-agent-message-private-key",
             Self::ReasonKey => "reason-key",
+            Self::ApproverMessagePrivateKey => "approver-message-private-key",
         }
     }
 
@@ -57,6 +60,7 @@ impl KeyKind {
             Self::SigningPrivateKey,
             Self::VaultAgentMessagePrivateKey,
             Self::ReasonKey,
+            Self::ApproverMessagePrivateKey,
         ]
         .into_iter()
         .find(|kind| kind.name() == name)

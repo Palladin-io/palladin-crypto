@@ -427,8 +427,13 @@ pub(crate) fn decode_base64_url_js(
             message: "The string to be decoded is not correctly encoded.".into(),
         });
     }
-    let bytes = crate::encoding::from_base64_url(text, None)
-        .map_err(|_| error("invalid unpadded base64url"))?;
+    let bytes = crate::encoding::from_base64_url(text, None).map_err(|code| {
+        error(if code == crate::encoding::EncodingError::NonCanonical {
+            "non-canonical base64url"
+        } else {
+            "invalid unpadded base64url"
+        })
+    })?;
     if maximum.is_some_and(|maximum| bytes.len() > maximum) {
         return Err(error("decoded payload exceeds limit"));
     }
