@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { encodeMemberSecret, parseMemberSecret, type MemberSecretV1 } from './current-vault-plaintext'
 import { sealCurrentCanonicalEntry } from './entry-protocol'
+import { deriveIdentityV1 } from './identity-kdf'
+import { deriveIdentityV2, parseSecretKey } from './identity-account-secret'
 
 const coordinates = {
   organizationId: '00112233-4455-6677-8899-aabbccddeeff',
@@ -52,5 +54,21 @@ describe('unpaired UTF-16 surrogates', () => {
   it('well-formed surrogate pairs still round-trip', () => {
     const encoded = encodeMemberSecret(secret('🔑 😀'))
     expect(parseMemberSecret(encoded).memberLabel).toBe('🔑 😀')
+  })
+})
+
+describe('unpaired surrogates in strings passed to the core', () => {
+  const salt = new Uint8Array(16)
+  const message = 'Text contains an unpaired UTF-16 surrogate'
+
+  it('rejects a password instead of hashing U+FFFD (identity KDF v1 and v2)', async () => {
+    await expect(deriveIdentityV1('pass\uD800', '11111111-1111-4111-8111-111111111111', salt)).rejects.toThrow(TypeError)
+    await expect(deriveIdentityV1('pass\uD800', '11111111-1111-4111-8111-111111111111', salt)).rejects.toThrow(message)
+    await expect(deriveIdentityV2('pass\uDC00', new Uint8Array(32), '11111111-1111-4111-8111-111111111111', salt))
+      .rejects.toThrow(message)
+  })
+
+  it('rejects any other string argument of a core call', () => {
+    expect(() => parseSecretKey('11111111-1111-4111-8111-111111111111', 'PSK2-\uD800')).toThrow(message)
   })
 })

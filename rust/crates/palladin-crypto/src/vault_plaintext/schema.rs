@@ -67,6 +67,17 @@ fn nfc_any(value: &Value) -> Checked {
     nfc(value, 0, usize::MAX)
 }
 
+/// A value field (secret, credential, note, script, form input) kept byte for byte: NFC would
+/// change what a website, script or person receives, so only structural text is NFC.
+fn value_text(value: &Value, min: usize, max: usize) -> Checked {
+    let length = js_length(string(value)?);
+    ensure(length >= min && length <= max)
+}
+
+fn value_any(value: &Value) -> Checked {
+    value_text(value, 0, usize::MAX)
+}
+
 fn nullable(value: &Value, check: impl FnOnce(&Value) -> Checked) -> Checked {
     if value.is_null() {
         Ok(())
@@ -201,6 +212,16 @@ fn zod_url(value: &Value) -> Result<String, PlaintextError> {
         .chars()
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
         .collect())
+}
+
+/// Readers show an icon that fails validation as no icon instead of refusing the whole object;
+/// writers still reject it.
+pub(super) fn drop_invalid_icon(object: &mut Value) {
+    if let Some(value) = object.get_mut("icon")
+        && icon(value).is_err()
+    {
+        *value = Value::Null;
+    }
 }
 
 fn icon(value: &mut Value) -> Checked {
@@ -361,7 +382,7 @@ fn script_parameter(value: &Value) -> Checked {
         "string" => {
             optional("minLength", &|value| integer_between(value, 0, 8192))?;
             optional("maxLength", &|value| integer_between(value, 0, 8192))?;
-            enumeration(&|value| nfc(value, 0, 8192), 128)
+            enumeration(&|value| value_text(value, 0, 8192), 128)
         }
         "integer" => {
             optional("minimum", &safe)?;
@@ -399,14 +420,14 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
     match entry_type {
         "key" => {
             let object = strict_mut(value, &["value", "notes", "customFields"], &["url"])?;
-            nfc_any(&object["value"])?;
+            value_any(&object["value"])?;
             // zod `.optional().default(null)`: absent or undefined becomes null.
             if defined(object.get("url")).is_none() {
                 object.insert("url".into(), Value::Null);
             }
             let url = &object["url"];
-            nullable(url, nfc_any)?;
-            nullable(&object["notes"], nfc_any)?;
+            nullable(url, value_any)?;
+            nullable(&object["notes"], value_any)?;
             custom_fields(&object["customFields"])
         }
         "credential" => {
@@ -423,12 +444,12 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
                 ],
                 &[],
             )?;
-            nfc_any(&object["username"])?;
-            nfc_any(&object["password"])?;
-            nullable(&object["url"], nfc_any)?;
-            nullable(&object["urlDomain"], nfc_any)?;
+            value_any(&object["username"])?;
+            value_any(&object["password"])?;
+            nullable(&object["url"], value_any)?;
+            nullable(&object["urlDomain"], value_any)?;
             nullable(&object["totp"], totp_value)?;
-            nullable(&object["notes"], nfc_any)?;
+            nullable(&object["notes"], value_any)?;
             custom_fields(&object["customFields"])
         }
         "script" => {
@@ -437,7 +458,7 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
                 &["source", "interpreter", "refs", "notes", "customFields"],
                 &["execution"],
             )?;
-            nfc_any(&object["source"])?;
+            value_any(&object["source"])?;
             one_of(&object["interpreter"], &["bash", "sh", "node", "python"])?;
             array(&object["refs"])?.iter().try_for_each(script_ref)?;
             if let Some(execution) = object
@@ -446,7 +467,7 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
             {
                 script_execution_metadata(execution)?;
             }
-            nullable(&object["notes"], nfc_any)?;
+            nullable(&object["notes"], value_any)?;
             custom_fields(&object["customFields"])
         }
         "creditCard" => {
@@ -463,7 +484,7 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
                 ],
                 &["cvv"],
             )?;
-            nfc(&object["cardholderName"], 1, 256)?;
+            value_text(&object["cardholderName"], 1, 256)?;
             ensure(
                 object["cardNumber"]
                     .as_str()
@@ -480,8 +501,8 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
                     .as_str()
                     .is_some_and(|text| digits(text, 4, 4)),
             )?;
-            nullable(&object["billingAddress"], nfc_any)?;
-            nullable(&object["notes"], nfc_any)?;
+            nullable(&object["billingAddress"], value_any)?;
+            nullable(&object["notes"], value_any)?;
             custom_fields(&object["customFields"])
         }
         _ => fail(),
@@ -687,7 +708,10 @@ fn assert_policy(secret: &Value) -> Checked {
                 {
                     &["never", "onGrantRuntime"]
                 }
-                "text" | "multiline" | "concealed" => &["never", "discovery", "onGrantValue"],
+                // Agent Discovery is readable by every Agent in the organization, so a concealed
+                // value never reaches it (agent-visibility-policy v1: never|on-grant-value).
+                "concealed" => &["never", "onGrantValue"],
+                "text" | "multiline" => &["never", "discovery", "onGrantValue"],
                 _ => &["never"],
             }),
             None => allowed_builtin_access(field),
@@ -743,8 +767,8 @@ pub(super) fn validate_member_index(value: &mut Value) -> Checked {
     nullable(&object["description"], nfc_any)?;
     icon(object.get_mut("icon").ok_or(PlaintextError::Schema)?)?;
     color(&object["color"])?;
-    nullable(&object["username"], nfc_any)?;
-    nullable(&object["urlDomain"], nfc_any)?;
+    nullable(&object["username"], value_any)?;
+    nullable(&object["urlDomain"], value_any)?;
     let items = array(&object["customIndex"])?;
     ensure(items.len() <= 20)?;
     items.iter().try_for_each(|item| {
@@ -755,7 +779,7 @@ pub(super) fn validate_member_index(value: &mut Value) -> Checked {
             })
         }))?;
         nfc_any(&item["label"])?;
-        nfc_any(&item["value"])
+        value_any(&item["value"])
     })
 }
 
@@ -780,7 +804,7 @@ pub(super) fn validate_agent_discovery(value: &mut Value) -> Checked {
     array(&object["fields"])?.iter().try_for_each(|field| {
         let field = strict(field, &["id", "value"], &[])?;
         nfc_any(&field["id"])?;
-        nfc_any(&field["value"])
+        value_any(&field["value"])
     })?;
     match object
         .get_mut("execution")

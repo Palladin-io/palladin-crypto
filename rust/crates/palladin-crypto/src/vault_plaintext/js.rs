@@ -287,6 +287,51 @@ pub(crate) fn safe_integer(value: &Value) -> Option<i64> {
 
 /// The TypeScript `encodeCanonicalVaultJson`: sorted keys (UTF-16 order), no whitespace,
 /// `JSON.stringify` string escaping, safe integers only.
+/// RFC 8785 (ECMAScript `Number.prototype.toString`) form of a finite non-integral number.
+/// Integral values outside the safe range stay rejected, as the TypeScript contract requires.
+fn jcs_fraction(number: Option<f64>) -> Result<String, PlaintextError> {
+    let number = number
+        .filter(|number| number.is_finite() && number.fract() != 0.0)
+        .ok_or(PlaintextError::NonCanonicalNumber)?;
+    // `{:e}` is Rust's shortest round-trip form, the same digits ECMAScript chooses.
+    let scientific = format!("{:e}", number.abs());
+    let (mantissa, exponent) = scientific
+        .split_once('e')
+        .ok_or(PlaintextError::NonCanonicalNumber)?;
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let exponent: i32 = exponent
+        .parse()
+        .map_err(|_| PlaintextError::NonCanonicalNumber)?;
+    let k = i32::try_from(digits.len()).map_err(|_| PlaintextError::NonCanonicalNumber)?;
+    let n = exponent + 1;
+    let mut text = String::new();
+    if number < 0.0 {
+        text.push('-');
+    }
+    if k <= n && n <= 21 {
+        text.push_str(&digits);
+        text.extend(std::iter::repeat_n('0', (n - k) as usize));
+    } else if 0 < n && n <= 21 {
+        text.push_str(&digits[..n as usize]);
+        text.push('.');
+        text.push_str(&digits[n as usize..]);
+    } else if -6 < n && n <= 0 {
+        text.push_str("0.");
+        text.extend(std::iter::repeat_n('0', (-n) as usize));
+        text.push_str(&digits);
+    } else {
+        text.push_str(&digits[..1]);
+        if k > 1 {
+            text.push('.');
+            text.push_str(&digits[1..]);
+        }
+        text.push('e');
+        text.push(if n - 1 < 0 { '-' } else { '+' });
+        text.push_str(&(n - 1).abs().to_string());
+    }
+    Ok(text)
+}
+
 pub(crate) fn canonical(value: &Value) -> Result<String, PlaintextError> {
     let mut output = String::new();
     write_canonical(value, &mut output)?;
@@ -298,10 +343,10 @@ fn write_canonical(value: &Value, output: &mut String) -> Result<(), PlaintextEr
         Value::Null => output.push_str("null"),
         Value::Bool(true) => output.push_str("true"),
         Value::Bool(false) => output.push_str("false"),
-        Value::Number(_) => {
-            let integer = safe_integer(value).ok_or(PlaintextError::NonCanonicalNumber)?;
-            output.push_str(&integer.to_string());
-        }
+        Value::Number(number) => match safe_integer(value) {
+            Some(integer) => output.push_str(&integer.to_string()),
+            None => output.push_str(&jcs_fraction(number.as_f64())?),
+        },
         Value::String(text) => write_string(text, output),
         Value::Array(items) => {
             output.push('[');
@@ -385,8 +430,58 @@ mod tests {
             canonical(&value).unwrap(),
             "{\"a\":null,\"b\":[1,0,\"\\u0001\u{2028}\"],\"😀\":2,\"\u{E000}\":1}"
         );
-        assert!(canonical(&serde_json::json!(1.5)).is_err());
+        assert_eq!(canonical(&serde_json::json!(1.5)).unwrap(), "1.5");
         assert!(canonical(&serde_json::json!(9_007_199_254_740_992_u64)).is_err());
+    }
+
+    #[test]
+    fn fractions_follow_rfc_8785() {
+        // Expected strings are ECMAScript `String(number)` (RFC 8785 section 3.2.2.3).
+        for (number, expected) in [
+            (0.1, "0.1"),
+            (-0.5, "-0.5"),
+            (1.5, "1.5"),
+            (123.456, "123.456"),
+            (0.000001, "0.000001"),
+            (0.0000001, "1e-7"),
+            (1.0e-7 * 1.5, "1.5e-7"),
+            (5e-324, "5e-324"),
+            (1.7976931348623157e308 / 3.0e300, "59923104.49541052"),
+            (4.35, "4.35"),
+            (0.3333333333333333, "0.3333333333333333"),
+            (9007199254740.5, "9007199254740.5"),
+        ] {
+            assert_eq!(
+                canonical(&serde_json::json!(number)).unwrap(),
+                expected,
+                "{number}"
+            );
+        }
+        for rejected in [1e21, 9_007_199_254_740_992.0, -1e300] {
+            assert!(
+                canonical(&serde_json::json!(rejected)).is_err(),
+                "{rejected}"
+            );
+        }
+    }
+
+    #[test]
+    fn fractions_match_ecmascript_for_generated_doubles() {
+        let document: Value = serde_json::from_str(include_str!(
+            "../../../../../vectors/local/jcs-fraction-numbers.json"
+        ))
+        .unwrap();
+        let cases = document["cases"].as_array().unwrap();
+        assert!(cases.len() >= 2000);
+        for case in cases {
+            let bits = u64::from_str_radix(case["bits"].as_str().unwrap(), 16).unwrap();
+            let number = f64::from_bits(bits);
+            assert_eq!(
+                canonical(&serde_json::json!(number)).unwrap(),
+                case["string"].as_str().unwrap(),
+                "{bits:016x}"
+            );
+        }
     }
 
     #[test]
