@@ -54,7 +54,9 @@ abstract class MemberSearchIndex implements RustOpaqueInterface {
 /// complete one.
 class MemberSearchIndexStream {
   final String scope;
-  final BigInt sequence;
+
+  /// Decimal text, as the sync cursor stores it.
+  final String sequence;
   final String accessContext;
 
   const MemberSearchIndexStream({

@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'error.dart';
+import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `core_error`, `json`, `payload_error`, `suite_key`, `vault_v2_error`
@@ -166,3 +167,53 @@ Uint8List deriveVaultProtocolProjectionKey({
   baseKey: baseKey,
   paramsJson: paramsJson,
 );
+
+/// Opens a per-envelope Vault protocol 2 ciphertext against the expected context from
+/// authenticated state.
+Uint8List decryptVaultEnvelope({
+  required String profile,
+  required String envelopeJson,
+  required SecretKeyHandle key,
+  required String expectedContextJson,
+  required String minimumGenerationJson,
+}) => RustLib.instance.api.crateApiVaultDecryptVaultEnvelope(
+  profile: profile,
+  envelopeJson: envelopeJson,
+  key: key,
+  expectedContextJson: expectedContextJson,
+  minimumGenerationJson: minimumGenerationJson,
+);
+
+VaultEnvelopeCiphertext encryptVaultEnvelope({
+  required String profile,
+  required String contextJson,
+  required List<int> plaintext,
+  required SecretKeyHandle key,
+}) => RustLib.instance.api.crateApiVaultEncryptVaultEnvelope(
+  profile: profile,
+  contextJson: contextJson,
+  plaintext: plaintext,
+  key: key,
+);
+
+/// `(nonce, ciphertext)` as unpadded base64url under a fresh nonce.
+class VaultEnvelopeCiphertext {
+  final String nonce;
+  final String ciphertext;
+
+  const VaultEnvelopeCiphertext({
+    required this.nonce,
+    required this.ciphertext,
+  });
+
+  @override
+  int get hashCode => nonce.hashCode ^ ciphertext.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultEnvelopeCiphertext &&
+          runtimeType == other.runtimeType &&
+          nonce == other.nonce &&
+          ciphertext == other.ciphertext;
+}

@@ -11,6 +11,8 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
+use super::handle::SecretKeyHandle;
+use palladin_crypto::key_handle::KeyKind;
 
 fn json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or(Value::Null)
@@ -231,4 +233,56 @@ pub fn derive_vault_protocol_projection_key(
     palladin_crypto::vault_v2_protocol::derive_vault_projection_key(&base_key, &json(&params_json))
         .map(|key| key.expose_for_crypto_operation().to_vec())
         .map_err(core_error)
+}
+
+/// Keys a per-envelope Vault protocol 2 ciphertext is sealed under.
+const ENVELOPE_KEY_KINDS: [KeyKind; 3] = [
+    KeyKind::VaultKey,
+    KeyKind::VaultDiscoveryKey,
+    KeyKind::EntryKey,
+];
+
+/// Opens a per-envelope Vault protocol 2 ciphertext against the expected context from
+/// authenticated state.
+#[frb(sync)]
+pub fn decrypt_vault_envelope(
+    profile: String,
+    envelope_json: String,
+    key: &SecretKeyHandle,
+    expected_context_json: String,
+    minimum_generation_json: String,
+) -> CryptoResult<Vec<u8>> {
+    palladin_crypto::vault_v2_protocol::decrypt_vault_envelope(
+        &profile,
+        &json(&envelope_json),
+        key.bytes(&ENVELOPE_KEY_KINDS)?,
+        &json(&expected_context_json),
+        &json(&minimum_generation_json),
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(core_error)
+}
+
+/// `(nonce, ciphertext)` as unpadded base64url under a fresh nonce.
+pub struct VaultEnvelopeCiphertext {
+    pub nonce: String,
+    pub ciphertext: String,
+}
+
+#[frb(sync)]
+pub fn encrypt_vault_envelope(
+    profile: String,
+    context_json: String,
+    plaintext: Vec<u8>,
+    key: &SecretKeyHandle,
+) -> CryptoResult<VaultEnvelopeCiphertext> {
+    let plaintext = Zeroizing::new(plaintext);
+    palladin_crypto::vault_v2_protocol::encrypt_vault_envelope(
+        &profile,
+        &json(&context_json),
+        &plaintext,
+        key.bytes(&ENVELOPE_KEY_KINDS)?,
+    )
+    .map(|(nonce, ciphertext)| VaultEnvelopeCiphertext { nonce, ciphertext })
+    .map_err(core_error)
 }

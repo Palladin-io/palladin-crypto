@@ -142,3 +142,12 @@ pub fn parse_emergency_kit_qr(account_id: String, payload: String) -> CryptoResu
         .map(|secret| secret.to_vec())
         .map_err(secret_key_error)
 }
+
+/// The Recovery Key from the recovery phrase (UTF-8, as entered) and its salt.
+#[frb(sync)]
+pub fn derive_recovery_key(phrase: String, salt: Vec<u8>) -> CryptoResult<SecretKeyHandle> {
+    let phrase = Zeroizing::new(phrase);
+    account_kdf::derive_recovery_key(&phrase, &salt)
+        .map(SecretKeyHandle::from_key)
+        .map_err(|_| PalladinCryptoException::new("RangeError", "Invalid recovery phrase or salt"))
+}

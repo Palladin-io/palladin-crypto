@@ -8,6 +8,7 @@ import 'error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'primitives.dart';
 import 'transfer.dart';
+import 'vault.dart';
 
 // These functions are ignored because they are not marked as `pub`: `unavailable`
 
@@ -151,5 +152,20 @@ Uint8List sealPresentationAssetForVectors({
   mime: mime,
   scopeJson: scopeJson,
   baseKey: baseKey,
+  nonce: nonce,
+);
+
+/// `encryptVaultEnvelope` under a caller-chosen 24-byte nonce; the key stays bytes here only.
+VaultEnvelopeCiphertext encryptVaultEnvelopeForVectors({
+  required String profile,
+  required String contextJson,
+  required List<int> plaintext,
+  required List<int> key,
+  required List<int> nonce,
+}) => RustLib.instance.api.crateApiTestVectorsEncryptVaultEnvelopeForVectors(
+  profile: profile,
+  contextJson: contextJson,
+  plaintext: plaintext,
+  key: key,
   nonce: nonce,
 );

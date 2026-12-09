@@ -94,6 +94,15 @@ Uint8List parseEmergencyKitQr({
   payload: payload,
 );
 
+/// The Recovery Key from the recovery phrase (UTF-8, as entered) and its salt.
+SecretKeyHandle deriveRecoveryKey({
+  required String phrase,
+  required List<int> salt,
+}) => RustLib.instance.api.crateApiIdentityDeriveRecoveryKey(
+  phrase: phrase,
+  salt: salt,
+);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<IdentityKeyMaterial>>
 abstract class IdentityKeyMaterial implements RustOpaqueInterface {
   Uint8List get authCredential;

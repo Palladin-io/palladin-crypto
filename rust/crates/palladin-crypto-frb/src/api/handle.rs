@@ -38,6 +38,16 @@ impl SecretKeyHandle {
         self.0.kind().name().to_owned()
     }
 
+    /// Same kind and bytes, compared in constant time; reveals nothing else.
+    #[frb(sync)]
+    pub fn matches(&self, other: &SecretKeyHandle) -> bool {
+        self.0.matches(&other.0)
+    }
+
+    pub(crate) fn from_key(key: SecretKey) -> Self {
+        Self(key)
+    }
+
     /// Transitional (decision 34): imports a key a consumer still holds as bytes. Removed
     /// with the byte APIs after the second consumer round.
     #[frb(sync)]

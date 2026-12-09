@@ -306,3 +306,28 @@ pub fn seal_presentation_asset_for_vectors(
     #[cfg(not(feature = "test-vectors"))]
     unavailable()
 }
+
+/// `encryptVaultEnvelope` under a caller-chosen 24-byte nonce; the key stays bytes here only.
+#[frb(sync)]
+pub fn encrypt_vault_envelope_for_vectors(
+    profile: String,
+    context_json: String,
+    plaintext: Vec<u8>,
+    key: Vec<u8>,
+    nonce: Vec<u8>,
+) -> CryptoResult<super::vault::VaultEnvelopeCiphertext> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let plaintext = Zeroizing::new(plaintext);
+        let key = Zeroizing::new(key);
+        let nonce = fixed::<24>(nonce, "XChaCha20 nonce")?;
+        let context: Value = serde_json::from_str(&context_json).unwrap_or(Value::Null);
+        palladin_crypto::vault_v2_protocol::encrypt_vault_envelope_with_nonce(
+            &profile, &context, &plaintext, &key, &nonce,
+        )
+        .map(|(nonce, ciphertext)| super::vault::VaultEnvelopeCiphertext { nonce, ciphertext })
+        .map_err(transfer::core_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}

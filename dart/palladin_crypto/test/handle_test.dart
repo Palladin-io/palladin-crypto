@@ -71,4 +71,29 @@ void main() {
       );
     },
   );
+
+  test('matches compares kind and bytes without exporting them', () {
+    SecretKeyHandle key(String kind, int fill) => SecretKeyHandle.importBytes(
+      kindName: kind,
+      bytes: Uint8List(32)..fillRange(0, 32, fill),
+    );
+    expect(key('master-key', 1).matches(other: key('master-key', 1)), isTrue);
+    expect(key('master-key', 1).matches(other: key('master-key', 2)), isFalse);
+    expect(key('master-key', 1).matches(other: key('vault-key', 1)), isFalse);
+  });
+
+  test('the Recovery Key is derived into a handle', () {
+    final salt = Uint8List(16)..fillRange(0, 16, 5);
+    final first = deriveRecoveryKey(phrase: 'abandon ability able', salt: salt);
+    final second = deriveRecoveryKey(
+      phrase: 'abandon ability able',
+      salt: salt,
+    );
+    expect(first.kind, 'recovery-key');
+    expect(first.matches(other: second), isTrue);
+    expect(
+      () => deriveRecoveryKey(phrase: '', salt: salt),
+      throwsA(isA<PalladinCryptoException>()),
+    );
+  });
 }

@@ -34,14 +34,15 @@ impl MemberSearchIndex {
 /// complete one.
 pub struct MemberSearchIndexStream {
     pub scope: String,
-    pub sequence: u64,
+    /// Decimal text, as the sync cursor stores it.
+    pub sequence: String,
     pub access_context: String,
 }
 
 fn binding(stream: &MemberSearchIndexStream) -> MemberSearchIndexBinding<'_> {
     MemberSearchIndexBinding {
         scope: &stream.scope,
-        sequence: stream.sequence,
+        sequence: &stream.sequence,
         access_context: &stream.access_context,
     }
 }
