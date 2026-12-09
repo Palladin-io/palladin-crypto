@@ -207,33 +207,75 @@ pub fn qr_sign_in_offer(session: Vec<String>) -> Result<Vec<u8>, JsError> {
 }
 
 /// `[kemCiphertext, ciphertext]`.
-#[wasm_bindgen(js_name = qrSignInSeal)]
-#[allow(clippy::too_many_arguments)]
-pub fn qr_sign_in_seal(
-    session: Vec<String>,
+fn qr_seal(
+    session: &[String],
     served_challenge: &str,
-    recipient_public_key: Option<Vec<u8>>,
-    member_private_key: Option<Vec<u8>>,
+    recipient_public_key: Option<&[u8]>,
+    member_private_key: Option<&[u8]>,
     member_key_version: f64,
-    member_key_suite_id: Option<String>,
+    member_key_suite_id: Option<&str>,
     account_secret: Option<Vec<u8>>,
 ) -> Result<Vec<String>, JsError> {
-    let member_private_key = member_private_key.map(Zeroizing::new);
     let account_secret = account_secret.map(Zeroizing::new);
     let material = QrSignInMaterial {
-        member_private_key: member_private_key.as_deref().map(Vec::as_slice),
+        member_private_key,
         member_key_version,
-        member_key_suite_id: member_key_suite_id.as_deref(),
+        member_key_suite_id,
         account_secret: account_secret.as_deref().map(Vec::as_slice),
     };
     qr_sign_in::seal(
-        &qr_session(&session),
+        &qr_session(session),
         served_challenge,
-        recipient_public_key.as_deref(),
+        recipient_public_key,
         &material,
     )
     .map(|(kem, ciphertext)| vec![kem, ciphertext])
     .map_err(core_error)
+}
+
+/// Seals the Member private key (a handle) and the Secret Key to the browser's one-time key.
+#[wasm_bindgen(js_name = qrSignInSeal)]
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+pub fn qr_sign_in_seal(
+    session: Vec<String>,
+    served_challenge: &str,
+    recipient_public_key: Option<Vec<u8>>,
+    member_private_key: &SecretKeyHandle,
+    member_key_version: f64,
+    member_key_suite_id: Option<String>,
+    account_secret: Option<Vec<u8>>,
+) -> Result<Vec<String>, JsError> {
+    qr_seal(
+        &session,
+        served_challenge,
+        recipient_public_key.as_deref(),
+        Some(member_private_key.bytes(&[KeyKind::MemberPrivateKey, KeyKind::AccountPrivateKey])?),
+        member_key_version,
+        member_key_suite_id.as_deref(),
+        account_secret,
+    )
+}
+
+/// The same seal when the caller has no Member private key; the core rejects what needs one.
+#[wasm_bindgen(js_name = qrSignInSealWithoutMemberKey)]
+#[allow(clippy::needless_pass_by_value)]
+pub fn qr_sign_in_seal_without_member_key(
+    session: Vec<String>,
+    served_challenge: &str,
+    recipient_public_key: Option<Vec<u8>>,
+    member_key_version: f64,
+    member_key_suite_id: Option<String>,
+    account_secret: Option<Vec<u8>>,
+) -> Result<Vec<String>, JsError> {
+    qr_seal(
+        &session,
+        served_challenge,
+        recipient_public_key.as_deref(),
+        None,
+        member_key_version,
+        member_key_suite_id.as_deref(),
+        account_secret,
+    )
 }
 
 #[wasm_bindgen(js_name = qrSignInOpen)]
@@ -516,10 +558,11 @@ pub fn verify_encrypted_reason_signature(
 pub fn open_encrypted_reason(
     envelope_json: &str,
     private_keys_json: &str,
-    vault_key: &[u8],
+    vault_key: &SecretKeyHandle,
     agent_signing_json: &str,
     expected_json: &str,
 ) -> Result<String, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
     let keys = json(private_keys_json);
     let keys = keys.as_array().map(Vec::as_slice).unwrap_or_default();
     reason_open::open(
@@ -710,19 +753,20 @@ pub fn vault_signing_key_continuity_transcript(
         .map_err(core_error)
 }
 
+/// The hybrid approver signing key derived from the 32-byte approver signing secret.
 #[wasm_bindgen(js_name = deriveApproverHybridSigningKey)]
 pub fn derive_approver_hybrid_signing_key(
-    root: &[u8],
+    root: &SecretKeyHandle,
     organization_id_json: &str,
     key_version_json: &str,
-) -> Result<Vec<u8>, JsError> {
-    vault_object::derive_approver_hybrid_signing_key(
-        root,
+) -> Result<SecretKeyHandle, JsError> {
+    let key = vault_object::derive_approver_hybrid_signing_key(
+        root.bytes(&[KeyKind::SigningPrivateKey])?,
         &json(organization_id_json),
         &json(key_version_json),
     )
-    .map(|key| key.to_vec())
-    .map_err(core_error)
+    .map_err(core_error)?;
+    SecretKeyHandle::wrap(KeyKind::SigningPrivateKey, key)
 }
 
 #[wasm_bindgen(js_name = sharedUnlockIdentityProofContext)]
@@ -763,13 +807,13 @@ pub fn browser_session_validate_envelope(
 #[wasm_bindgen(js_name = browserSessionSeal)]
 pub fn browser_session_seal(
     plaintext: &[u8],
-    master_key: &[u8],
+    master_key: &SecretKeyHandle,
     context_json: &str,
     allow_json: &str,
 ) -> Result<Vec<u8>, JsError> {
     browser_session::seal(
         plaintext,
-        master_key,
+        master_key.bytes(&[KeyKind::MasterKey])?,
         &json(context_json),
         &allowed_urls(allow_json),
     )
@@ -779,13 +823,13 @@ pub fn browser_session_seal(
 #[wasm_bindgen(js_name = browserSessionOpen)]
 pub fn browser_session_open(
     envelope_json: &str,
-    master_key: &[u8],
+    master_key: &SecretKeyHandle,
     allow_json: &str,
     now_json: &str,
 ) -> Result<Vec<u8>, JsError> {
     browser_session::open(
         &json(envelope_json),
-        master_key,
+        master_key.bytes(&[KeyKind::MasterKey])?,
         &allowed_urls(allow_json),
         &json(now_json),
     )

@@ -74,6 +74,15 @@ const manifestInput = fc.record({
 
 const okOf = (result: { ok: boolean }) => result.ok
 
+function withoutNegativeZero(value: unknown): unknown {
+  if (Object.is(value, -0)) return 0
+  if (Array.isArray(value)) return value.map(withoutNegativeZero)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutNegativeZero(item)]))
+  }
+  return value
+}
+
 describe('script-execution v1 (deterministic)', () => {
   it('manifests, encodings, digests, discovery and bindings agree', async () => {
     await fc.assert(fc.asyncProperty(manifestInput, fc.boolean(), async (input, canonical) => {
@@ -84,7 +93,9 @@ describe('script-execution v1 (deterministic)', () => {
       const theirs = outcome(() => reference.encodeScriptExecutionManifest(reference[build](input as never)) && reference[build](input as never))
       expect(okOf(ours), JSON.stringify(input)).toBe(okOf(theirs))
       if (!ours.ok || !theirs.ok) return
-      expect(ours.value).toEqual(theirs.value)
+      // Intended divergence: the manifest crosses the core as JSON, which has no -0; the
+      // canonical encoding writes both as 0, so the encoded bytes below still agree.
+      expect(ours.value).toEqual(withoutNegativeZero(theirs.value))
       const manifest = current[build](input as never)
       expect(Buffer.from(current.encodeScriptExecutionManifest(manifest)).toString('hex'))
         .toBe(Buffer.from(reference.encodeScriptExecutionManifest(manifest as never)).toString('hex'))

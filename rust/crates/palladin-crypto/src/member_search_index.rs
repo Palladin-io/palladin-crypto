@@ -33,7 +33,9 @@ use MemberSearchIndexError::InvalidIndex;
 pub struct MemberSearchIndexBinding<'a> {
     /// JSON text of the access context without `issuedAt` and `notAfter`; binds the chunks.
     pub scope: &'a str,
-    pub sequence: u64,
+    /// The stream sequence as the mobile cache state holds it (decimal text); bound as a
+    /// JSON string, byte-compatible with existing caches.
+    pub sequence: &'a str,
     /// JSON text of the full access context; binds the manifest.
     pub access_context: &'a str,
 }
@@ -257,7 +259,8 @@ fn manifest_aad(binding: &MemberSearchIndexBinding<'_>) -> Result<String, Member
     check_scope(binding.access_context)?;
     Ok(format!(
         "[\"{PURPOSE}\",\"manifest\",{},{}]",
-        binding.sequence, binding.access_context
+        Value::from(binding.sequence),
+        binding.access_context
     ))
 }
 
@@ -372,7 +375,7 @@ mod tests {
         (document, key)
     }
 
-    fn binding(document: &Value, sequence: u64) -> MemberSearchIndexBinding<'_> {
+    fn binding<'a>(document: &'a Value, sequence: &'a str) -> MemberSearchIndexBinding<'a> {
         MemberSearchIndexBinding {
             scope: document["binding"]["scope"].as_str().unwrap(),
             sequence,
@@ -392,7 +395,7 @@ mod tests {
     #[test]
     fn opens_the_independent_cache_and_rejects_negatives() {
         let (document, key) = fixture();
-        let sequence = document["binding"]["sequence"].as_u64().unwrap();
+        let sequence = document["binding"]["sequence"].as_str().unwrap();
         let opened = open(
             document["encoded"].as_str().unwrap(),
             &binding(&document, sequence),
@@ -408,7 +411,7 @@ mod tests {
         for negative in document["negative"].as_array().unwrap() {
             let sequence = negative
                 .get("sequence")
-                .and_then(Value::as_u64)
+                .and_then(Value::as_str)
                 .unwrap_or(sequence);
             let result = open(
                 negative["encoded"].as_str().unwrap(),
@@ -423,10 +426,10 @@ mod tests {
     fn seal_reuses_unchanged_chunks_and_rebind_keeps_them() {
         let (document, key) = fixture();
         let rows = document["rows"].to_string();
-        let first = seal(&rows, &binding(&document, 1), &key, None).unwrap();
+        let first = seal(&rows, &binding(&document, "1"), &key, None).unwrap();
         assert_eq!(
             sorted_ids(
-                open(first.encoded(), &binding(&document, 1), &key)
+                open(first.encoded(), &binding(&document, "1"), &key)
                     .unwrap()
                     .rows()
             ),
@@ -437,7 +440,7 @@ mod tests {
         changed[0]["memberLabel"] = json!("renamed");
         let second = seal(
             &Value::from(changed.clone()).to_string(),
-            &binding(&document, 2),
+            &binding(&document, "2"),
             &key,
             Some(&first),
         )
@@ -446,7 +449,7 @@ mod tests {
             .filter(|&index| first.chunks[index] == second.chunks[index])
             .count();
         assert_eq!(reused, BUCKET_COUNT - 1);
-        let reopened = open(second.encoded(), &binding(&document, 2), &key).unwrap();
+        let reopened = open(second.encoded(), &binding(&document, "2"), &key).unwrap();
         assert!(
             reopened
                 .rows()
@@ -454,13 +457,13 @@ mod tests {
                 .any(|row| row["memberLabel"] == "renamed")
         );
 
-        let rebound = rebind(&second, &binding(&document, 3), &key)
+        let rebound = rebind(&second, &binding(&document, "3"), &key)
             .unwrap()
             .unwrap();
         assert_eq!(rebound.chunks, second.chunks);
-        assert!(open(rebound.encoded(), &binding(&document, 2), &key).is_err());
+        assert!(open(rebound.encoded(), &binding(&document, "2"), &key).is_err());
         assert_eq!(
-            open(rebound.encoded(), &binding(&document, 3), &key)
+            open(rebound.encoded(), &binding(&document, "3"), &key)
                 .unwrap()
                 .rows()
                 .len(),
@@ -468,7 +471,7 @@ mod tests {
         );
         let other_key = [7_u8; 32];
         assert!(
-            rebind(&second, &binding(&document, 3), &other_key)
+            rebind(&second, &binding(&document, "3"), &other_key)
                 .unwrap()
                 .is_none()
         );
@@ -479,13 +482,13 @@ mod tests {
         let (document, key) = fixture();
         let row = &document["rows"][0];
         let twice = Value::from(vec![row.clone(), row.clone()]).to_string();
-        assert!(seal(&twice, &binding(&document, 1), &key, None).is_err());
-        assert!(seal("[{\"entryId\":1}]", &binding(&document, 1), &key, None).is_err());
+        assert!(seal(&twice, &binding(&document, "1"), &key, None).is_err());
+        assert!(seal("[{\"entryId\":1}]", &binding(&document, "1"), &key, None).is_err());
         let injected = MemberSearchIndexBinding {
             access_context: "{},{}",
-            ..binding(&document, 1)
+            ..binding(&document, "1")
         };
         assert!(seal("[]", &injected, &key, None).is_err());
-        assert!(seal("[]", &binding(&document, 1), &key[..31], None).is_err());
+        assert!(seal("[]", &binding(&document, "1"), &key[..31], None).is_err());
     }
 }

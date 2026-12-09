@@ -386,3 +386,259 @@ pub fn derive_vault_projection_key(
     vault_v2::derive_projection_key(base_key, context)
         .map_err(|_| error("invalid Vault KDF context"))
 }
+/// The authenticated ciphertext ceiling of one projection in the per-envelope format.
+fn maximum_ciphertext_bytes(profile_name: &str) -> Option<usize> {
+    Some(match profile_name {
+        "member-vault-metadata" | "agent-discovery" => 16_384,
+        "member-index" => 32_768,
+        "member-secret" | "grant-payload" => 262_144,
+        "entry-key-wrapper" => 48,
+        "vault-private-key" | "encrypted-reason" => 4_096,
+        "vault-discovery-key" => 256,
+        _ => return None,
+    })
+}
+
+/// `decodeBase64Url(value, maximumBytes)` of the TypeScript client, error for error.
+fn decode_base64_url_js(value: Option<&Value>, maximum: Option<usize>) -> Result<Vec<u8>, JsError> {
+    let type_error = || JsError {
+        kind: "TypeError",
+        message: "base64url value must be a string".into(),
+    };
+    let text = match value {
+        Some(Value::String(text)) => text.as_str(),
+        _ => return Err(type_error()),
+    };
+    if !text
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(error("invalid unpadded base64url"));
+    }
+    if maximum.is_some_and(|maximum| text.len() > (maximum * 4).div_ceil(3)) {
+        return Err(error("base64url payload exceeds limit"));
+    }
+    if text.len() % 4 == 1 {
+        return Err(JsError {
+            kind: "DOMException",
+            message: "The string to be decoded is not correctly encoded.".into(),
+        });
+    }
+    let bytes = crate::encoding::from_base64_url(text, None)
+        .map_err(|_| error("invalid unpadded base64url"))?;
+    if maximum.is_some_and(|maximum| bytes.len() > maximum) {
+        return Err(error("decoded payload exceeds limit"));
+    }
+    Ok(bytes)
+}
+
+/// `decryptVaultEnvelope`: opens a per-envelope Vault protocol 2 ciphertext (`header.nonce` and
+/// `ciphertext` or `wrappedEntryDekByVk`). The envelope's AAD must equal the AAD of the
+/// independently built `expected_context`, never one derived from the envelope alone.
+pub fn decrypt_vault_envelope(
+    profile_name: &str,
+    envelope: &Value,
+    key: &[u8],
+    expected_context: &Value,
+    minimum_generation: &Value,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, JsError> {
+    use subtle::ConstantTimeEq;
+    if key.len() != 32 {
+        return Err(error("Vault envelope key must be 32 bytes"));
+    }
+    assert_envelope_bindings(profile_name, envelope)?;
+    assert_envelope_bindings(profile_name, expected_context)?;
+    let aad = encode_vault_aad(profile_name, envelope)?;
+    let expected_aad = encode_vault_aad(profile_name, expected_context)?;
+    if aad.len() != expected_aad.len() || !bool::from(aad.ct_eq(&expected_aad)) {
+        return Err(error("Vault envelope authenticated context mismatch"));
+    }
+    let generation = crate::js_value::defined(envelope["header"].get("memberKeyGeneration"));
+    let integer = |value: Option<&Value>| {
+        value
+            .and_then(crate::js_value::number)
+            .filter(|number| number.is_finite() && number.fract() == 0.0)
+    };
+    match (integer(generation), integer(Some(minimum_generation))) {
+        (Some(actual), Some(minimum)) if actual >= minimum => {}
+        _ => return Err(error("stale key generation")),
+    }
+    let nonce = decode_base64_url_js(envelope["header"].get("nonce"), None)?;
+    if nonce.len() != 24 {
+        return Err(error("Vault envelope nonce must be 24 bytes"));
+    }
+    let ciphertext = match crate::js_value::defined(envelope.get("ciphertext"))
+        .filter(|value| !value.is_null())
+    {
+        Some(value) => Some(value),
+        None => crate::js_value::defined(envelope.get("wrappedEntryDekByVk"))
+            .filter(|value| !value.is_null()),
+    };
+    if !crate::js_value::truthy(ciphertext) {
+        return Err(error("missing Vault ciphertext"));
+    }
+    let ciphertext = decode_base64_url_js(ciphertext, maximum_ciphertext_bytes(profile_name))?;
+    palladin_crypto_primitives::aead::xchacha20poly1305_open(key, &nonce, &ciphertext, &aad)
+        .map(zeroize::Zeroizing::new)
+        .map_err(|_| error("ciphertext cannot be decrypted using that key"))
+}
+
+/// `encryptVaultEnvelope`: `(nonce, ciphertext)` as unpadded base64url under a fresh nonce.
+pub fn encrypt_vault_envelope(
+    profile_name: &str,
+    context: &Value,
+    plaintext: &[u8],
+    key: &[u8],
+) -> Result<(String, String), JsError> {
+    let nonce = palladin_crypto_primitives::rng::array::<24>()
+        .map_err(|_| error("randomness unavailable"))?;
+    encrypt_with(profile_name, context, plaintext, key, &nonce)
+}
+
+/// `encrypt_vault_envelope` with an explicit nonce, only to reproduce shared vectors.
+#[cfg(feature = "test-vectors")]
+pub fn encrypt_vault_envelope_with_nonce(
+    profile_name: &str,
+    context: &Value,
+    plaintext: &[u8],
+    key: &[u8],
+    nonce: &[u8; 24],
+) -> Result<(String, String), JsError> {
+    encrypt_with(profile_name, context, plaintext, key, nonce)
+}
+
+fn encrypt_with(
+    profile_name: &str,
+    context: &Value,
+    plaintext: &[u8],
+    key: &[u8],
+    nonce: &[u8; 24],
+) -> Result<(String, String), JsError> {
+    if key.len() != 32 {
+        return Err(error("Vault envelope key must be 32 bytes"));
+    }
+    if maximum_ciphertext_bytes(profile_name).is_some_and(|maximum| plaintext.len() + 16 > maximum)
+    {
+        return Err(error("Vault plaintext exceeds envelope limit"));
+    }
+    assert_envelope_bindings(profile_name, context)?;
+    let aad = encode_vault_aad(profile_name, context)?;
+    let ciphertext =
+        palladin_crypto_primitives::aead::xchacha20poly1305_seal(key, nonce, plaintext, &aad)
+            .map_err(|_| error("Vault envelope key must be 32 bytes"))?;
+    Ok((
+        crate::encoding::to_base64_url(nonce),
+        crate::encoding::to_base64_url(&ciphertext),
+    ))
+}
+
+#[cfg(test)]
+mod envelope_tests {
+    use serde_json::Value;
+
+    use super::*;
+
+    fn fixture(path: &str) -> Value {
+        let root = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../vectors/protocol/vault-v2/fixtures/v2/"
+        );
+        serde_json::from_str(&std::fs::read_to_string(format!("{root}{path}")).unwrap()).unwrap()
+    }
+
+    fn open(
+        vector: &Value,
+        envelope: &Value,
+        expected: &Value,
+        key_hex: &str,
+    ) -> Result<Vec<u8>, JsError> {
+        decrypt_vault_envelope(
+            vector["aadProfile"].as_str().unwrap(),
+            envelope,
+            &hex::decode(key_hex).unwrap(),
+            expected,
+            &expected["header"]["memberKeyGeneration"],
+        )
+        .map(|plaintext| plaintext.to_vec())
+    }
+
+    #[test]
+    fn opens_the_cross_client_aead_vectors_and_rejects_corruptions() {
+        let envelopes = fixture("vectors/envelopes.json");
+        let rotation = fixture("vectors/rotation.json");
+        let vectors: Vec<&Value> = envelopes["aeadVectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(rotation["pendingAeadVectors"].as_array().unwrap())
+            .collect();
+        for vector in &vectors {
+            let key = vector["decryptionKeyHex"].as_str().unwrap();
+            let plaintext = open(vector, &vector["envelope"], &vector["envelope"], key).unwrap();
+            assert_eq!(
+                hex::encode(plaintext),
+                vector["plaintextHex"],
+                "{}",
+                vector["id"]
+            );
+        }
+        let by_id = |id: &Value| vectors.iter().find(|vector| vector["id"] == *id).copied();
+        let mut rejected = 0;
+        for case in fixture("negative/corruption.json")["cases"]
+            .as_array()
+            .unwrap()
+        {
+            let Some(source) = by_id(&case["sourceVector"]) else {
+                continue;
+            };
+            let target = case.get("targetVector").and_then(&by_id).unwrap_or(source);
+            let key = case["decryptionKeyHex"]
+                .as_str()
+                .unwrap_or_else(|| source["decryptionKeyHex"].as_str().unwrap());
+            if case.get("envelope").is_none() {
+                continue;
+            }
+            assert!(
+                open(target, &case["envelope"], &target["envelope"], key).is_err(),
+                "{}",
+                case["id"]
+            );
+            rejected += 1;
+        }
+        assert!(rejected >= 8, "{rejected}");
+    }
+
+    #[test]
+    fn seals_what_it_opens_under_a_fresh_nonce() {
+        let envelopes = fixture("vectors/envelopes.json");
+        let vector = &envelopes["aeadVectors"][0];
+        let profile = vector["aadProfile"].as_str().unwrap();
+        let key = hex::decode(vector["decryptionKeyHex"].as_str().unwrap()).unwrap();
+        let (nonce, ciphertext) =
+            encrypt_vault_envelope(profile, &vector["envelope"], b"synthetic", &key).unwrap();
+        let mut envelope = vector["envelope"].clone();
+        envelope["header"]["nonce"] = Value::from(nonce.clone());
+        envelope["ciphertext"] = Value::from(ciphertext);
+        let opened = open(
+            vector,
+            &envelope,
+            &vector["envelope"],
+            vector["decryptionKeyHex"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(opened, b"synthetic");
+        let (again, _) =
+            encrypt_vault_envelope(profile, &vector["envelope"], b"synthetic", &key).unwrap();
+        assert_ne!(again, nonce);
+        assert!(
+            decrypt_vault_envelope(
+                profile,
+                &envelope,
+                &key,
+                &vector["envelope"],
+                &Value::from(99)
+            )
+            .is_err()
+        );
+    }
+}

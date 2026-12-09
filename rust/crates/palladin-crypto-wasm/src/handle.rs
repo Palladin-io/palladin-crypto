@@ -27,6 +27,10 @@ pub(crate) fn recipient_key(handle: &SecretKeyHandle) -> Result<Vec<u8>, JsError
 }
 
 impl SecretKeyHandle {
+    pub(crate) fn from_key(key: SecretKey) -> Self {
+        Self(key)
+    }
+
     pub(crate) fn wrap(kind: KeyKind, bytes: Zeroizing<Vec<u8>>) -> Result<Self, JsError> {
         SecretKey::new(kind, bytes).map(Self).map_err(handle_error)
     }
@@ -42,6 +46,12 @@ impl SecretKeyHandle {
     #[must_use]
     pub fn kind(&self) -> String {
         self.0.kind().name().to_owned()
+    }
+
+    /// Same kind and bytes, compared in constant time; reveals nothing else.
+    #[must_use]
+    pub fn matches(&self, other: &SecretKeyHandle) -> bool {
+        self.0.matches(&other.0)
     }
 
     /// Transitional (decision 34): imports a key a consumer still holds as bytes. Removed
@@ -80,5 +90,37 @@ impl SecretKeyHandle {
         SecretKey::import_from_device_envelope(&mut bytes)
             .map(Self)
             .map_err(handle_error)
+    }
+}
+
+/// A public key with its private key handle, taken once.
+#[wasm_bindgen]
+pub struct KeyPairHandle {
+    public_key: Vec<u8>,
+    private_key: Option<SecretKeyHandle>,
+}
+
+impl KeyPairHandle {
+    pub(crate) fn new(public_key: Vec<u8>, private_key: SecretKeyHandle) -> Self {
+        Self {
+            public_key,
+            private_key: Some(private_key),
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl KeyPairHandle {
+    #[wasm_bindgen(getter, js_name = publicKey)]
+    #[must_use]
+    pub fn public_key(&self) -> Vec<u8> {
+        self.public_key.clone()
+    }
+
+    #[wasm_bindgen(js_name = takePrivateKey)]
+    pub fn take_private_key(&mut self) -> Result<SecretKeyHandle, JsError> {
+        self.private_key
+            .take()
+            .ok_or_else(|| handle_error(KeyHandleError::WrongKind))
     }
 }

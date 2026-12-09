@@ -1,5 +1,6 @@
 import { shortAuthenticationString } from './device-pairing'
 import { call } from './core/wasm'
+import { keyHandleError, SecretKeyHandle, withKey, type KeyInput } from './key-handle'
 import { fromBase64Url, toBase64Url } from './encoding'
 import { generateXWingSeed, XWING_PUBLIC_KEY_BYTES, XWING_SEED_BYTES, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
 import { equalBytes } from './key-wrapper/suites/x25519-sealed-box-v1'
@@ -166,6 +167,7 @@ export function parseQrSignInQr(payload: string): QrSignInQr {
 
 const qrError = (kind: string, detail: string): Error | undefined =>
   kind === 'QrSignInError' ? new QrSignInError(detail as QrSignInErrorCode) : undefined
+const qrOrHandleError = (kind: string, detail: string): Error | undefined => qrError(kind, detail) ?? keyHandleError(kind, detail)
 
 /** A non-string field can never decode; the core reports it with the contract code. */
 const text = (value: unknown): string => (typeof value === 'string' ? value : '\u0000')
@@ -187,7 +189,10 @@ export function computeQrSignInSas(session: QrSignInSession): string {
  * one-time key. The served challenge and key must match the scanned QR code,
  * so a backend cannot redirect the material to another key.
  */
-export async function sealQrSignInEnvelope(input: SealQrSignInInput, material: QrSignInMaterial): Promise<QrSignInEnvelope> {
+/** {@link QrSignInMaterial} whose Member private key may be a handle (the phone's sealing side). */
+export type QrSignInSealMaterial = Omit<QrSignInMaterial, 'memberPrivateKey'> & { memberPrivateKey: KeyInput }
+
+export async function sealQrSignInEnvelope(input: SealQrSignInInput, material: QrSignInSealMaterial): Promise<QrSignInEnvelope> {
   if (input.sasConfirmed !== true) throw new QrSignInError('sas-not-confirmed')
   const session: QrSignInSession = {
     accountId: input.accountId,
@@ -198,11 +203,16 @@ export async function sealQrSignInEnvelope(input: SealQrSignInInput, material: Q
   const recipientPublicKey = input.served?.recipientPublicKey
   const bytes = (value: unknown) => (value instanceof Uint8Array ? value : undefined)
   await getCryptoProvider().ready()
-  const [kemCiphertext, ciphertext] = call((core) => core.qrSignInSeal(
-    sessionFields(session), text(input.served?.challenge), bytes(recipientPublicKey),
-    bytes(material.memberPrivateKey), typeof material.memberKeyVersion === 'number' ? material.memberKeyVersion : Number.NaN,
-    typeof material.memberKeySuiteId === 'string' ? material.memberKeySuiteId : undefined, bytes(material.accountSecret),
-  ), qrError)
+  const version = typeof material.memberKeyVersion === 'number' ? material.memberKeyVersion : Number.NaN
+  const suite = typeof material.memberKeySuiteId === 'string' ? material.memberKeySuiteId : undefined
+  const memberKey = material.memberPrivateKey
+  const [kemCiphertext, ciphertext] = memberKey instanceof SecretKeyHandle || memberKey instanceof Uint8Array
+    ? withKey('member-private-key', memberKey, (key) => call((core) => core.qrSignInSeal(
+      sessionFields(session), text(input.served?.challenge), bytes(recipientPublicKey), key, version, suite, bytes(material.accountSecret),
+    ), qrOrHandleError))
+    : call((core) => core.qrSignInSealWithoutMemberKey(
+      sessionFields(session), text(input.served?.challenge), bytes(recipientPublicKey), version, suite, bytes(material.accountSecret),
+    ), qrError)
   return { kemCiphertext, ciphertext }
 }
 

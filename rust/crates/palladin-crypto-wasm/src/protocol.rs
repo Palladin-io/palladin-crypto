@@ -9,7 +9,7 @@ use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
 
 use crate::error;
-use crate::handle::{SecretKeyHandle, handle_error, recipient_key};
+use crate::handle::{KeyPairHandle, SecretKeyHandle, handle_error, recipient_key};
 use palladin_crypto::key_handle::{KeyHandleError, KeyKind};
 
 pub(crate) fn json(text: &str) -> Value {
@@ -44,11 +44,12 @@ pub(crate) fn publication(
 }
 
 /// Keys a key-wrapper package may carry as a handle.
-const WRAPPED_KINDS: [KeyKind; 4] = [
+const WRAPPED_KINDS: [KeyKind; 5] = [
     KeyKind::MasterKey,
     KeyKind::VaultKey,
     KeyKind::VaultDiscoveryKey,
     KeyKind::EntryKey,
+    KeyKind::SigningPrivateKey,
 ];
 
 #[wasm_bindgen(js_name = keyWrapperSeal)]
@@ -129,16 +130,23 @@ pub fn signing_key_fingerprint(publication_json: &str) -> Result<Vec<u8>, JsErro
         .map_err(suite_error)
 }
 
-/// `[publicKey || privateKey]`.
 #[wasm_bindgen(js_name = generateSigningKeyPair)]
-pub fn generate_signing_key_pair(suite_json: &str) -> Result<Vec<u8>, JsError> {
+pub fn generate_signing_key_pair(suite_json: &str) -> Result<KeyPairHandle, JsError> {
     let (public_key, private_key) =
         signature_suite_api::generate_signing_key_pair(&json(suite_json)).map_err(suite_error)?;
-    Ok([public_key.as_slice(), private_key.as_slice()].concat())
+    let private_key = SecretKeyHandle::wrap(
+        KeyKind::SigningPrivateKey,
+        Zeroizing::new(private_key.to_vec()),
+    )?;
+    Ok(KeyPairHandle::new(public_key.to_vec(), private_key))
 }
 
 #[wasm_bindgen(js_name = deriveSigningPublicKey)]
-pub fn derive_signing_public_key(suite_json: &str, private_key: &[u8]) -> Result<Vec<u8>, JsError> {
+pub fn derive_signing_public_key(
+    suite_json: &str,
+    private_key: &SecretKeyHandle,
+) -> Result<Vec<u8>, JsError> {
+    let private_key = private_key.bytes(&[KeyKind::SigningPrivateKey])?;
     signature_suite_api::derive_signing_public_key(&json(suite_json), private_key)
         .map_err(suite_error)
 }
@@ -146,10 +154,11 @@ pub fn derive_signing_public_key(suite_json: &str, private_key: &[u8]) -> Result
 #[wasm_bindgen(js_name = signWithSuite)]
 pub fn sign_with_suite(
     suite_json: &str,
-    private_key: &[u8],
+    private_key: &SecretKeyHandle,
     context_json: &str,
     message: &[u8],
 ) -> Result<String, JsError> {
+    let private_key = private_key.bytes(&[KeyKind::SigningPrivateKey])?;
     signature_suite_api::sign_with_suite(
         &json(suite_json),
         private_key,
@@ -211,16 +220,18 @@ pub fn composite_message_representative(
 }
 
 #[wasm_bindgen(js_name = compositePublicKey)]
-pub fn composite_public_key(private_key: &[u8]) -> Result<Vec<u8>, JsError> {
+pub fn composite_public_key(private_key: &SecretKeyHandle) -> Result<Vec<u8>, JsError> {
+    let private_key = private_key.bytes(&[KeyKind::SigningPrivateKey])?;
     signature_suite_api::composite_public_key_of(private_key).map_err(suite_error)
 }
 
 #[wasm_bindgen(js_name = compositeSign)]
 pub fn composite_sign(
-    private_key: &[u8],
+    private_key: &SecretKeyHandle,
     message: &[u8],
     context: &[u8],
 ) -> Result<Vec<u8>, JsError> {
+    let private_key = private_key.bytes(&[KeyKind::SigningPrivateKey])?;
     signature_suite_api::composite_sign(private_key, message, context).map_err(composite_error)
 }
 
@@ -309,4 +320,48 @@ pub fn derive_vault_projection_key(
     palladin_crypto::vault_v2_protocol::derive_vault_projection_key(base_key, &json(params_json))
         .map(|key| key.expose_for_crypto_operation().to_vec())
         .map_err(vault_protocol_error)
+}
+
+/// Keys a per-envelope Vault protocol 2 ciphertext is sealed under.
+const ENVELOPE_KEY_KINDS: [KeyKind; 3] = [
+    KeyKind::VaultKey,
+    KeyKind::VaultDiscoveryKey,
+    KeyKind::EntryKey,
+];
+
+#[wasm_bindgen(js_name = decryptVaultEnvelope)]
+pub fn decrypt_vault_envelope(
+    profile: &str,
+    envelope_json: &str,
+    key: &SecretKeyHandle,
+    expected_context_json: &str,
+    minimum_generation_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    palladin_crypto::vault_v2_protocol::decrypt_vault_envelope(
+        profile,
+        &json(envelope_json),
+        key.bytes(&ENVELOPE_KEY_KINDS)?,
+        &json(expected_context_json),
+        &json(minimum_generation_json),
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(vault_protocol_error)
+}
+
+/// `[nonce, ciphertext]` as unpadded base64url under a fresh nonce.
+#[wasm_bindgen(js_name = encryptVaultEnvelope)]
+pub fn encrypt_vault_envelope(
+    profile: &str,
+    context_json: &str,
+    plaintext: &[u8],
+    key: &SecretKeyHandle,
+) -> Result<Vec<String>, JsError> {
+    palladin_crypto::vault_v2_protocol::encrypt_vault_envelope(
+        profile,
+        &json(context_json),
+        plaintext,
+        key.bytes(&ENVELOPE_KEY_KINDS)?,
+    )
+    .map(|(nonce, ciphertext)| vec![nonce, ciphertext])
+    .map_err(vault_protocol_error)
 }

@@ -13,6 +13,7 @@ mod envelope;
 pub mod generators;
 mod grant;
 pub mod grant_producer;
+pub mod hibp;
 mod hybrid_signing;
 mod identity;
 pub mod inject_session;
@@ -27,6 +28,7 @@ pub mod presentation_asset;
 pub mod qr_sign_in;
 mod reason;
 pub mod reason_open;
+pub mod recovery_phrase;
 mod runtime_totp;
 mod script_execution;
 pub mod script_execution_producer;
@@ -308,6 +310,11 @@ impl<const N: usize> Fixed<'_, N> {
 #[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
 #[cfg_attr(feature = "test-vectors", doc = "```no_run")]
 #[doc = "let _ = palladin_crypto::shared_unlock::seal_with_nonce;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::vault_v2_protocol::encrypt_vault_envelope_with_nonce;"]
 #[doc = "```"]
 #[doc(hidden)]
 pub mod test_vectors_gate {}

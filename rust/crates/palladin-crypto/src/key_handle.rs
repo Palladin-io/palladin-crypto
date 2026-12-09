@@ -119,6 +119,14 @@ impl SecretKey {
         }
     }
 
+    /// Whether `other` is the same kind of key with the same bytes, compared in constant time
+    /// (for example a Master Key re-derived from the password against the session's).
+    #[must_use]
+    pub fn matches(&self, other: &SecretKey) -> bool {
+        use subtle::ConstantTimeEq;
+        self.kind == other.kind && bool::from(self.bytes.as_slice().ct_eq(other.bytes.as_slice()))
+    }
+
     /// The Master Key for the native biometric device envelope only (decision 27); no other
     /// key kind and no other caller may export bytes.
     pub fn export_for_device_envelope(&self) -> Result<Zeroizing<Vec<u8>>, KeyHandleError> {
@@ -157,6 +165,14 @@ mod tests {
         );
         assert!(SecretKey::new(KeyKind::SigningPrivateKey, Zeroizing::new(vec![1; 64])).is_ok());
         assert_eq!(format!("{key:?}"), "SecretKey { kind: VaultKey, .. }");
+    }
+
+    #[test]
+    fn matches_requires_the_same_kind_and_bytes() {
+        let key = |kind, byte| SecretKey::new(kind, Zeroizing::new(vec![byte; 32])).unwrap();
+        assert!(key(KeyKind::MasterKey, 1).matches(&key(KeyKind::MasterKey, 1)));
+        assert!(!key(KeyKind::MasterKey, 1).matches(&key(KeyKind::MasterKey, 2)));
+        assert!(!key(KeyKind::MasterKey, 1).matches(&key(KeyKind::RecoveryKey, 1)));
     }
 
     #[test]

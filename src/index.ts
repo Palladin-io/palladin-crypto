@@ -35,6 +35,7 @@ export {
   RECOVERY_KEY_SALT_BYTES,
   AUTH_SALT_BYTES,
   deriveKey,
+  deriveRecoveryKeyHandle,
 } from './argon2'
 
 // --- Identity password KDF v1 (Argon2id account root + HKDF domains) ---
@@ -121,6 +122,7 @@ export type {
   QrSignInEnvelope,
   QrSignInApprovedClaim,
   QrSignInMaterial,
+  QrSignInSealMaterial,
   QrSignInAccountMemberKey,
   QrSignInBrowserSession,
   SealQrSignInInput,
@@ -176,12 +178,14 @@ export {
   verifyWithSuite,
   signingKeyFingerprint,
   generateSigningKeyPair,
+  generateSigningKeyPairHandle,
   deriveSigningPublicKey,
 } from './signature-suite/signature-suite'
-export type { SigningKeyPublication, PinnedSigningKey, SignatureEnvelope, SigningKeyPair } from './signature-suite/signature-suite'
+export type { SigningKeyPublication, PinnedSigningKey, SignatureEnvelope, SigningKeyPair, SigningKeyPairHandle } from './signature-suite/signature-suite'
 export {
   VAULT_SIGNING_KEY_CONTINUITY_CONTEXT,
   deriveApproverHybridSigningKey,
+  deriveApproverHybridSigningKeyHandle,
   pinSigningKey,
   signVaultObjectWithSuite,
   vaultSigningKeyContinuityTranscript,
@@ -231,6 +235,8 @@ export * from './constant-time'
 export { init } from './core/wasm'
 export type { CoreSource } from './core/wasm'
 export * from './account-private-key'
+export * from './vault-v2-envelope'
+export * from './recovery-phrase'
 export { SecretKeyHandle, KeyHandleError, exportMasterKeyForDeviceEnvelope, importMasterKeyFromDeviceEnvelope } from './key-handle'
 export type { KeyInput, SecretKeyKind } from './key-handle'
 export * from './presentation-asset'
