@@ -1,7 +1,7 @@
 # @palladin/crypto
 
-Candidate shared zero-knowledge crypto package for Palladin clients, implemented
-with libsodium WASM.
+Candidate shared zero-knowledge crypto package for Palladin clients: a thin
+TypeScript facade over the Palladin Rust crypto core, embedded as WebAssembly.
 
 The package is published to npm with signed provenance. The browser extension
 uses the reviewed registry release; remaining consumer cutovers must continue to

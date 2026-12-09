@@ -23,7 +23,10 @@ use schema::{
     validate_member_index, validate_member_secret, validate_member_vault_metadata,
     validate_public_asset_icon,
 };
-pub use sign_in::{SIGN_IN_FIELD_TYPE, SIGN_IN_FIELD_TYPE_V2};
+pub use sign_in::{
+    SIGN_IN_FIELD_TYPE, SIGN_IN_FIELD_TYPE_V2, canonical_sign_in_discovery, is_sign_in_method_id,
+    is_sign_in_method_value, sign_in_allowed_access, sign_in_discovery_field,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum PlaintextError {
@@ -636,6 +639,39 @@ pub fn member_index_search_values(index: &Value) -> Vec<String> {
     values
 }
 
+/// The WHATWG URL host of a credential URL or bare host (`https://` is assumed when there is no
+/// scheme): lower case, IDNA (punycode), percent-decoded and with canonical IPv4/IPv6. Autofill,
+/// discovery and `urlDomain` compare this host, never the stored text, which stays byte for byte.
+#[must_use]
+pub fn credential_host(url_or_host: &str) -> Option<String> {
+    let text = js::js_trim(url_or_host);
+    let parsed = if text.contains("://") {
+        url::Url::parse(text)
+    } else {
+        url::Url::parse(&format!("https://{text}"))
+    }
+    .ok()?;
+    parsed
+        .host_str()
+        .filter(|host| !host.is_empty())
+        .map(str::to_owned)
+}
+
+/// Whether two credential URLs or hosts name the same WHATWG host.
+#[must_use]
+pub fn same_credential_host(left: &str, right: &str) -> bool {
+    matches!((credential_host(left), credential_host(right)), (Some(left), Some(right)) if left == right)
+}
+
+/// Script execution metadata (`content.execution`) after validation, with the description
+/// trimmed as the writer stores it, or `None` when it is not well formed.
+#[must_use]
+pub fn parse_script_execution_metadata(value: &Value) -> Option<Value> {
+    let mut value = value.clone();
+    schema::script_execution_metadata(&mut value).ok()?;
+    Some(value)
+}
+
 /// `public-asset:{assetId}|{revision}|{encodeURIComponent(url)}`.
 pub fn public_asset_icon_reference(asset_id: &str, revision: i64, url: &str) -> String {
     format!(
@@ -855,6 +891,58 @@ mod tests {
         let bytes = encode_member_secret(&credential()).unwrap();
         let parsed = parse_member_secret(&bytes).unwrap();
         assert_eq!(*parsed.to_canonical_bytes().unwrap(), *bytes);
+    }
+
+    #[test]
+    fn credential_hosts_compare_as_whatwg_hosts() {
+        for spelling in [
+            "example.com",
+            "EXAMPLE.com",
+            "https://Example.COM:443/login?next=1",
+            "http://user:pass@example.com/",
+            "%65xample.com",
+            " example.com ",
+        ] {
+            assert_eq!(
+                credential_host(spelling).as_deref(),
+                Some("example.com"),
+                "{spelling}"
+            );
+            assert!(
+                same_credential_host(spelling, "https://example.com"),
+                "{spelling}"
+            );
+        }
+        assert_eq!(
+            credential_host("https://Bücher.example/").as_deref(),
+            Some("xn--bcher-kva.example")
+        );
+        assert!(same_credential_host(
+            "bücher.example",
+            "https://xn--bcher-kva.example"
+        ));
+        assert!(same_credential_host(
+            "BU\u{308}CHER.example",
+            "bücher.example"
+        ));
+        assert_eq!(
+            credential_host("http://0x7f.1/").as_deref(),
+            Some("127.0.0.1")
+        );
+        assert_eq!(
+            credential_host("https://[0:0::1]/").as_deref(),
+            Some("[::1]")
+        );
+        // A trailing dot is a different WHATWG host; nothing is guessed.
+        assert!(!same_credential_host("example.com.", "example.com"));
+        assert!(!same_credential_host("example.com", "example.org"));
+        assert!(!same_credential_host("", ""));
+        assert_eq!(credential_host("https://exa mple.com"), None);
+        assert_eq!(
+            credential_host("example.com:8443").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(credential_host("mailto:someone"), None);
     }
 
     #[test]

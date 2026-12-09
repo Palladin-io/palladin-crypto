@@ -1,7 +1,7 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
 import { plaintextError } from './current-vault-plaintext'
-import type { MemberVaultMetadataV1 } from './vault-plaintext'
+import type { MemberVaultMetadataV1 } from './current-vault-plaintext'
 import type { VaultEnvelopeContract } from './vault-envelope'
 import type { KeyWrapperDescriptor, KeyWrapperRecipient } from './key-wrapper/key-wrapper'
 import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
@@ -9,7 +9,7 @@ import { ENVELOPE_PURPOSE } from './envelope'
 import { deriveVaultSubkey } from './hkdf'
 import { wipe } from './sodium'
 import { assertEnvelopeScope, sealVaultEnvelope } from './vault-envelope'
-import { encodeMemberVaultMetadata } from './vault-plaintext'
+import { encodeMemberVaultMetadata } from './current-vault-plaintext'
 import { keyWrapperError } from './key-wrapper/suites/xwing-v1'
 
 export interface MemberVaultKeyEnvelopeContract {

@@ -108,3 +108,63 @@ pub fn plaintext_helper(name: &str, args_json: &str) -> Result<String, JsError> 
     };
     Ok(result.to_string())
 }
+
+/// WHATWG URL host of a credential URL or bare host, or `undefined`.
+#[wasm_bindgen(js_name = credentialHost)]
+#[must_use]
+pub fn credential_host(url_or_host: &str) -> Option<String> {
+    plaintext::credential_host(url_or_host)
+}
+
+#[wasm_bindgen(js_name = signInMethodValueIsValid)]
+#[must_use]
+pub fn sign_in_method_value_is_valid(value_json: &str) -> bool {
+    plaintext::is_sign_in_method_value(&json(value_json))
+}
+
+#[wasm_bindgen(js_name = signInMethodIdIsValid)]
+#[must_use]
+pub fn sign_in_method_id_is_valid(id: &str) -> bool {
+    plaintext::is_sign_in_method_id(id)
+}
+
+#[wasm_bindgen(js_name = signInAllowedAccess)]
+#[must_use]
+pub fn sign_in_allowed_access(entry_type: &str, field_json: &str) -> Vec<String> {
+    plaintext::sign_in_allowed_access(entry_type, &json(field_json))
+        .iter()
+        .map(|mode| (*mode).to_owned())
+        .collect()
+}
+
+/// `[fieldId, canonicalValue]`, or empty when nothing is discoverable.
+#[wasm_bindgen(js_name = signInDiscoveryField)]
+#[must_use]
+pub fn sign_in_discovery_field(
+    entry_type: &str,
+    custom_fields_json: &str,
+    access_json: &str,
+) -> Vec<String> {
+    let fields = json(custom_fields_json);
+    let access = json(access_json);
+    match (fields.as_array(), access.as_object()) {
+        (Some(fields), Some(access)) => {
+            plaintext::sign_in_discovery_field(entry_type, fields, access)
+                .map(|(id, value)| vec![id.to_owned(), value])
+                .unwrap_or_default()
+        }
+        _ => Vec::new(),
+    }
+}
+
+#[wasm_bindgen(js_name = canonicalSignInDiscovery)]
+#[must_use]
+pub fn canonical_sign_in_discovery(value_json: &str) -> Option<String> {
+    plaintext::canonical_sign_in_discovery(&json(value_json))
+}
+
+#[wasm_bindgen(js_name = parseScriptExecutionMetadata)]
+#[must_use]
+pub fn parse_script_execution_metadata(value_json: &str) -> Option<String> {
+    plaintext::parse_script_execution_metadata(&json(value_json)).map(|value| value.to_string())
+}

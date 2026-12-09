@@ -11,10 +11,18 @@ describe('public Protocol 2 API', () => {
     expect(publicApi).toHaveProperty('sealScriptExecutionPackage')
     expect(publicApi).toHaveProperty('openScriptExecutionPackage')
 
-    expect(publicApi).not.toHaveProperty('encodeVaultAad')
-    expect(publicApi).not.toHaveProperty('assertEnvelopeBindings')
-    expect(publicApi).not.toHaveProperty('deriveVaultProjectionKey')
-    expect(publicApi).not.toHaveProperty('decodeBase64Url')
+  })
+
+  it('exposes the Vault protocol 2 helpers the web panel needs and no libsodium or zod surface', () => {
+    for (const name of ['encodeVaultAad', 'assertEnvelopeBindings', 'deriveVaultProjectionKey', 'decodeBase64Url',
+      'canonicalizeVaultJson', 'signVaultObject', 'verifyVaultSignature', 'constantTimeEqual',
+      'isSignInMethodValue', 'parseSignInMethodValue', 'isSignInMethodId', 'parseScriptExecutionMetadata']) {
+      expect(publicApi).toHaveProperty(name)
+    }
+    for (const name of ['loadSodium', 'signInMethodValueSchema', 'signInMethodIdSchema', 'signInMethodsDiscoverySchema',
+      'scriptExecutionMetadataSchema', 'scriptParameterDefinitionSchema']) {
+      expect(publicApi).not.toHaveProperty(name)
+    }
   })
 
   it('exposes the key wrapper only through algorithm-neutral names', () => {

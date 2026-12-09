@@ -178,3 +178,114 @@ pub(super) fn project_sign_in_discovery_field(
     value.push_str(",\"schema\":\"palladin.signin.v1\"}");
     Ok(Some((SIGN_IN_DISCOVERY_FIELD_ID, value)))
 }
+
+/// `isSignInMethodValue`: a well-formed sign-in method value (provider, account, entry).
+#[must_use]
+pub fn is_sign_in_method_value(value: &Value) -> bool {
+    method(value).is_some()
+}
+
+/// `isSignInMethodId`: `custom:` followed by an RFC 9562 UUID (case-insensitive).
+#[must_use]
+pub fn is_sign_in_method_id(id: &str) -> bool {
+    is_method_id(id)
+}
+
+/// The AgentFieldAccess modes a sign-in method field admits in an Entry of `entry_type`.
+#[must_use]
+pub fn sign_in_allowed_access(entry_type: &str, field: &Value) -> &'static [&'static str] {
+    match field["type"].as_str() {
+        Some(SIGN_IN_FIELD_TYPE) => allowed_access(entry_type, field),
+        Some(SIGN_IN_FIELD_TYPE_V2) => v2_allowed_access(entry_type, field),
+        _ => &["never"],
+    }
+}
+
+/// `(discoveryFieldId, canonicalValue)` of the Credential's sign-in methods, or `None`.
+#[must_use]
+pub fn sign_in_discovery_field(
+    entry_type: &str,
+    custom_fields: &[Value],
+    access: &Map<String, Value>,
+) -> Option<(&'static str, String)> {
+    project_sign_in_discovery_field(entry_type, custom_fields, access)
+        .ok()
+        .flatten()
+}
+
+/// Canonical text of a v1 (`palladin.signin.v1`) or v2 (`palladin.signin.v2`) Discovery value,
+/// or `None` when it is not well formed.
+#[must_use]
+pub fn canonical_sign_in_discovery(value: &Value) -> Option<String> {
+    let object = value.as_object()?;
+    let entry = |value: &Value| -> Option<Option<(String, String)>> {
+        match value {
+            Value::Null => Some(None),
+            Value::Object(entry) if only_keys(entry, &["vaultId", "entryId"]) => {
+                let vault_id = entry["vaultId"]
+                    .as_str()
+                    .filter(|id| is_canonical_uuid(id))?;
+                let entry_id = entry["entryId"]
+                    .as_str()
+                    .filter(|id| is_canonical_uuid(id))?;
+                Some(Some((vault_id.to_owned(), entry_id.to_owned())))
+            }
+            _ => None,
+        }
+    };
+    fn provider(value: &Value) -> Option<&str> {
+        value
+            .as_str()
+            .filter(|provider| PROVIDERS.contains(provider))
+    }
+    let mut output = String::new();
+    match object.get("schema").and_then(Value::as_str)? {
+        SIGN_IN_FIELD_TYPE if only_keys(object, &["schema", "provider", "entry"]) => {
+            let provider = provider(&object["provider"])?;
+            let entry = entry(&object["entry"])?;
+            output.push_str("{\"entry\":");
+            write_entry(
+                entry.as_ref().map(|(v, e)| (v.as_str(), e.as_str())),
+                &mut output,
+            );
+            output.push_str(",\"provider\":");
+            write_string(provider, &mut output);
+            output.push_str(",\"schema\":\"palladin.signin.v1\"}");
+        }
+        SIGN_IN_FIELD_TYPE_V2 if only_keys(object, &["schema", "methods"]) => {
+            let methods = object["methods"]
+                .as_array()
+                .filter(|methods| !methods.is_empty())?;
+            let mut previous: Option<&str> = None;
+            output.push_str("{\"methods\":[");
+            for (index, item) in methods.iter().enumerate() {
+                let item = item
+                    .as_object()
+                    .filter(|item| only_keys(item, &["id", "provider", "entry"]))?;
+                let id = item["id"].as_str().filter(|id| is_method_id(id))?;
+                if previous.is_some_and(|previous| !js_compare(previous, id).is_lt()) {
+                    return None;
+                }
+                previous = Some(id);
+                let provider = provider(&item["provider"])?;
+                let entry = entry(&item["entry"])?;
+                if index > 0 {
+                    output.push(',');
+                }
+                output.push_str("{\"entry\":");
+                write_entry(
+                    entry.as_ref().map(|(v, e)| (v.as_str(), e.as_str())),
+                    &mut output,
+                );
+                output.push_str(",\"id\":");
+                write_string(id, &mut output);
+                output.push_str(",\"provider\":");
+                write_string(provider, &mut output);
+                output.push('}');
+            }
+            output.push_str("],\"schema\":\"palladin.signin.v2\"}");
+        }
+        _ => return None,
+    }
+    Some(output)
+}

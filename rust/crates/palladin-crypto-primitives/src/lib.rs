@@ -49,3 +49,10 @@ impl core::error::Error for PrimitiveError {}
 pub(crate) fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], PrimitiveError> {
     bytes.try_into().map_err(|_| PrimitiveError::InvalidLength)
 }
+
+/// Constant-time equality of two byte strings. Lengths are public: different lengths are
+/// unequal without comparing contents.
+#[must_use]
+pub fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
+    left.len() == right.len() && bool::from(subtle::ConstantTimeEq::ct_eq(left, right))
+}
