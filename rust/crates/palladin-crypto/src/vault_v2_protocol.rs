@@ -591,10 +591,7 @@ mod envelope_tests {
             let Some(source) = by_id(&case["sourceVector"]) else {
                 continue;
             };
-            let target = case
-                .get("targetVector")
-                .and_then(&by_id)
-                .unwrap_or(source);
+            let target = case.get("targetVector").and_then(&by_id).unwrap_or(source);
             let key = case["decryptionKeyHex"]
                 .as_str()
                 .unwrap_or_else(|| source["decryptionKeyHex"].as_str().unwrap());

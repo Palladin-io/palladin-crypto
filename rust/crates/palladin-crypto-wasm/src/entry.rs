@@ -207,33 +207,75 @@ pub fn qr_sign_in_offer(session: Vec<String>) -> Result<Vec<u8>, JsError> {
 }
 
 /// `[kemCiphertext, ciphertext]`.
-#[wasm_bindgen(js_name = qrSignInSeal)]
-#[allow(clippy::too_many_arguments)]
-pub fn qr_sign_in_seal(
-    session: Vec<String>,
+fn qr_seal(
+    session: &[String],
     served_challenge: &str,
-    recipient_public_key: Option<Vec<u8>>,
-    member_private_key: Option<Vec<u8>>,
+    recipient_public_key: Option<&[u8]>,
+    member_private_key: Option<&[u8]>,
     member_key_version: f64,
-    member_key_suite_id: Option<String>,
+    member_key_suite_id: Option<&str>,
     account_secret: Option<Vec<u8>>,
 ) -> Result<Vec<String>, JsError> {
-    let member_private_key = member_private_key.map(Zeroizing::new);
     let account_secret = account_secret.map(Zeroizing::new);
     let material = QrSignInMaterial {
-        member_private_key: member_private_key.as_deref().map(Vec::as_slice),
+        member_private_key,
         member_key_version,
-        member_key_suite_id: member_key_suite_id.as_deref(),
+        member_key_suite_id,
         account_secret: account_secret.as_deref().map(Vec::as_slice),
     };
     qr_sign_in::seal(
-        &qr_session(&session),
+        &qr_session(session),
         served_challenge,
-        recipient_public_key.as_deref(),
+        recipient_public_key,
         &material,
     )
     .map(|(kem, ciphertext)| vec![kem, ciphertext])
     .map_err(core_error)
+}
+
+/// Seals the Member private key (a handle) and the Secret Key to the browser's one-time key.
+#[wasm_bindgen(js_name = qrSignInSeal)]
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+pub fn qr_sign_in_seal(
+    session: Vec<String>,
+    served_challenge: &str,
+    recipient_public_key: Option<Vec<u8>>,
+    member_private_key: &SecretKeyHandle,
+    member_key_version: f64,
+    member_key_suite_id: Option<String>,
+    account_secret: Option<Vec<u8>>,
+) -> Result<Vec<String>, JsError> {
+    qr_seal(
+        &session,
+        served_challenge,
+        recipient_public_key.as_deref(),
+        Some(member_private_key.bytes(&[KeyKind::MemberPrivateKey, KeyKind::AccountPrivateKey])?),
+        member_key_version,
+        member_key_suite_id.as_deref(),
+        account_secret,
+    )
+}
+
+/// The same seal when the caller has no Member private key; the core rejects what needs one.
+#[wasm_bindgen(js_name = qrSignInSealWithoutMemberKey)]
+#[allow(clippy::needless_pass_by_value)]
+pub fn qr_sign_in_seal_without_member_key(
+    session: Vec<String>,
+    served_challenge: &str,
+    recipient_public_key: Option<Vec<u8>>,
+    member_key_version: f64,
+    member_key_suite_id: Option<String>,
+    account_secret: Option<Vec<u8>>,
+) -> Result<Vec<String>, JsError> {
+    qr_seal(
+        &session,
+        served_challenge,
+        recipient_public_key.as_deref(),
+        None,
+        member_key_version,
+        member_key_suite_id.as_deref(),
+        account_secret,
+    )
 }
 
 #[wasm_bindgen(js_name = qrSignInOpen)]

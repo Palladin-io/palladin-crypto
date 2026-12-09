@@ -122,6 +122,7 @@ export type {
   QrSignInEnvelope,
   QrSignInApprovedClaim,
   QrSignInMaterial,
+  QrSignInSealMaterial,
   QrSignInAccountMemberKey,
   QrSignInBrowserSession,
   SealQrSignInInput,
