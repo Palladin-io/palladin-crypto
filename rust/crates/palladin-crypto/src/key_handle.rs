@@ -21,6 +21,10 @@ pub enum KeyKind {
     MemberPrivateKey,
     /// A signature-suite private key (Ed25519 seed, or Ed25519 and ML-DSA-65 seeds).
     SigningPrivateKey,
+    /// The Vault Agent Message private key: the recipient of a ReasonDEK only.
+    VaultAgentMessagePrivateKey,
+    /// The DEK of one encrypted Agent access reason.
+    ReasonKey,
 }
 
 impl KeyKind {
@@ -35,6 +39,8 @@ impl KeyKind {
             Self::AccountPrivateKey => "account-private-key",
             Self::MemberPrivateKey => "member-private-key",
             Self::SigningPrivateKey => "signing-private-key",
+            Self::VaultAgentMessagePrivateKey => "vault-agent-message-private-key",
+            Self::ReasonKey => "reason-key",
         }
     }
 
@@ -49,6 +55,8 @@ impl KeyKind {
             Self::AccountPrivateKey,
             Self::MemberPrivateKey,
             Self::SigningPrivateKey,
+            Self::VaultAgentMessagePrivateKey,
+            Self::ReasonKey,
         ]
         .into_iter()
         .find(|kind| kind.name() == name)

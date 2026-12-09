@@ -43,7 +43,7 @@ export interface RecipientKeyPair {
   privateKey: Uint8Array
 }
 
-export type WrappedKeyKind = 'master-key' | 'vault-key' | 'vault-discovery-key' | 'entry-key'
+export type WrappedKeyKind = 'master-key' | 'vault-key' | 'vault-discovery-key' | 'entry-key' | 'signing-private-key' | 'reason-key'
 
 const wrapperOrHandleError = (kind: string, detail: string): Error | undefined =>
   keyWrapperError(kind, detail) ?? keyHandleError(kind, detail)

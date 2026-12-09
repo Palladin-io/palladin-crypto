@@ -68,7 +68,11 @@ pub fn key_wrapper_seal(
     .map_err(wrapper_error)
 }
 
-/// Opens the package into a handle of `kind` (one of the wrapped kinds).
+/// Key-wrapper purpose of a ReasonDEK, the only key the Vault Agent Message key may open.
+const REASON_DEK_PURPOSE: u64 = 3;
+
+/// Opens the package into a handle of `kind`. A Member or account private key opens the
+/// wrapped kinds; the Vault Agent Message private key opens only a ReasonDEK (`reason-key`).
 #[wasm_bindgen(js_name = keyWrapperOpen)]
 pub fn key_wrapper_open(
     descriptor_json: &str,
@@ -78,20 +82,31 @@ pub fn key_wrapper_open(
     private_key: &SecretKeyHandle,
     kind: &str,
 ) -> Result<SecretKeyHandle, JsError> {
+    let descriptor = json(descriptor_json);
+    let message_key = private_key.kind() == KeyKind::VaultAgentMessagePrivateKey.name();
     let kind = KeyKind::from_name(kind)
-        .filter(|kind| WRAPPED_KINDS.contains(kind))
+        .filter(|kind| {
+            if message_key {
+                *kind == KeyKind::ReasonKey
+                    && descriptor
+                        .get("purpose")
+                        .and_then(serde_json::Value::as_u64)
+                        == Some(REASON_DEK_PURPOSE)
+            } else {
+                WRAPPED_KINDS.contains(kind)
+            }
+        })
         .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;
-    let recipient = publication(
-        recipient_json,
-        public_key,
-        Some(recipient_key(private_key)?),
-    );
-    let key = key_wrapper_api::open_key(
-        &json(descriptor_json),
-        &json(package_json),
-        recipient.as_ref(),
-    )
-    .map_err(wrapper_error)?;
+    let private_bytes = if message_key {
+        private_key
+            .bytes(&[KeyKind::VaultAgentMessagePrivateKey])?
+            .to_vec()
+    } else {
+        recipient_key(private_key)?
+    };
+    let recipient = publication(recipient_json, public_key, Some(private_bytes));
+    let key = key_wrapper_api::open_key(&descriptor, &json(package_json), recipient.as_ref())
+        .map_err(wrapper_error)?;
     SecretKeyHandle::wrap(kind, Zeroizing::new(key.to_vec()))
 }
 
@@ -364,4 +379,24 @@ pub fn encrypt_vault_envelope(
     )
     .map(|(nonce, ciphertext)| vec![nonce, ciphertext])
     .map_err(vault_protocol_error)
+}
+
+/// The Vault Agent Message private key opened under the Vault key, as a handle. `expected_json`
+/// holds `organizationId`, `vaultId` and `keyVersion` from authenticated state.
+#[wasm_bindgen(js_name = openVaultAgentMessagePrivateKey)]
+pub fn open_vault_agent_message_private_key(
+    envelope_json: &str,
+    vault_key: &SecretKeyHandle,
+    expected_json: &str,
+) -> Result<SecretKeyHandle, JsError> {
+    let expected = json(expected_json);
+    let key = palladin_crypto::reason_open::open_agent_message_private_key(
+        &json(envelope_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &expected["organizationId"],
+        &expected["vaultId"],
+        &expected["keyVersion"],
+    )
+    .map_err(vault_protocol_error)?;
+    SecretKeyHandle::wrap(KeyKind::VaultAgentMessagePrivateKey, key)
 }

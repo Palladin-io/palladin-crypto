@@ -11,6 +11,7 @@ export { SecretKeyHandle }
 export type SecretKeyKind =
   | 'master-key' | 'recovery-key' | 'vault-key' | 'vault-discovery-key' | 'entry-key'
   | 'account-private-key' | 'member-private-key' | 'signing-private-key'
+  | 'vault-agent-message-private-key' | 'reason-key'
 
 /** A key as a handle or, until consumers migrate (decision 34), as bytes. */
 export type KeyInput = Uint8Array | SecretKeyHandle

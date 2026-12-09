@@ -1,6 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { keyHandleError, withKey, type KeyInput } from './key-handle'
+import { keyHandleError, withKey, type KeyInput, type SecretKeyHandle } from './key-handle'
 import type { VaultEnvelopeContract } from './vault-envelope'
 import type { KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
 import { keyWrapperError } from './key-wrapper/suites/xwing-v1'
@@ -96,5 +96,20 @@ export async function openEncryptedReason(
 ): Promise<string> {
   return withKey('vault-key', vaultKey, (key) => call((core) => core.openEncryptedReason(
     toCoreJson(envelope), toCoreJson(privateKeys), key, toCoreJson(agentSigning), toCoreJson(expected),
+  ), (kind, detail) => coreError(kind, detail) ?? keyHandleError(kind, detail)))
+}
+
+/**
+ * The Vault Agent Message private key under the Vault key, as a handle that can open only a
+ * ReasonDEK (`openKeyHandle(…, 'reason-key')`). `expected` comes from authenticated state: the
+ * reason wrapper's `recipientKeyVersion` and the Vault's organization and ID.
+ */
+export function openVaultAgentMessagePrivateKeyHandle(
+  privateEnvelope: VaultPrivateKeyEnvelopeContract,
+  vaultKey: KeyInput,
+  expected: { organizationId: string; vaultId: string; keyVersion: number },
+): SecretKeyHandle {
+  return withKey('vault-key', vaultKey, (key) => call((core) => core.openVaultAgentMessagePrivateKey(
+    toCoreJson(privateEnvelope), key, toCoreJson(expected),
   ), (kind, detail) => coreError(kind, detail) ?? keyHandleError(kind, detail)))
 }
