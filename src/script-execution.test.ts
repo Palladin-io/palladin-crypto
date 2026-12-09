@@ -222,8 +222,10 @@ describe('Script execution package', () => {
         expect(sealed.grantId).toBe(input.grantId)
       }
       opened = await openScriptExecutionPackage(sealed, recipient, expectedContext(signer.publicKey, sealed, sealed.scriptRevision))
-      const user = parseGrantPayload(opened.entries.find((entry) => entry.entryId === userEntryId)!.encodedGrantPayload)
-      expect(user.fields).toEqual([{ id: 'credential.username', kind: 'text', mode: 'value', value: credential.content.username }])
+      // A discovery field is runtime-only in a Script reference (script-execution v1 modeBinding),
+      // which the closed per-field GrantPayload v1 parser does not admit.
+      const user = JSON.parse(new TextDecoder().decode(opened.entries.find((entry) => entry.entryId === userEntryId)!.encodedGrantPayload))
+      expect(user.fields).toEqual([{ id: 'credential.username', kind: 'text', mode: 'runtime', value: credential.content.username }])
       const password = parseGrantPayload(opened.entries.find((entry) => entry.entryId === passwordEntryId)!.encodedGrantPayload)
       expect(password.fields.map((field) => field.id)).toEqual(['credential.password', 'credential.totp'])
       expect(password.fields[1].value).toMatchObject({ code: expect.stringMatching(/^\d{8}$/), expiresIn: expect.any(Number) })
