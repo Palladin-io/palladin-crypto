@@ -321,3 +321,47 @@ pub fn derive_vault_projection_key(
         .map(|key| key.expose_for_crypto_operation().to_vec())
         .map_err(vault_protocol_error)
 }
+
+/// Keys a per-envelope Vault protocol 2 ciphertext is sealed under.
+const ENVELOPE_KEY_KINDS: [KeyKind; 3] = [
+    KeyKind::VaultKey,
+    KeyKind::VaultDiscoveryKey,
+    KeyKind::EntryKey,
+];
+
+#[wasm_bindgen(js_name = decryptVaultEnvelope)]
+pub fn decrypt_vault_envelope(
+    profile: &str,
+    envelope_json: &str,
+    key: &SecretKeyHandle,
+    expected_context_json: &str,
+    minimum_generation_json: &str,
+) -> Result<Vec<u8>, JsError> {
+    palladin_crypto::vault_v2_protocol::decrypt_vault_envelope(
+        profile,
+        &json(envelope_json),
+        key.bytes(&ENVELOPE_KEY_KINDS)?,
+        &json(expected_context_json),
+        &json(minimum_generation_json),
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(vault_protocol_error)
+}
+
+/// `[nonce, ciphertext]` as unpadded base64url under a fresh nonce.
+#[wasm_bindgen(js_name = encryptVaultEnvelope)]
+pub fn encrypt_vault_envelope(
+    profile: &str,
+    context_json: &str,
+    plaintext: &[u8],
+    key: &SecretKeyHandle,
+) -> Result<Vec<String>, JsError> {
+    palladin_crypto::vault_v2_protocol::encrypt_vault_envelope(
+        profile,
+        &json(context_json),
+        plaintext,
+        key.bytes(&ENVELOPE_KEY_KINDS)?,
+    )
+    .map(|(nonce, ciphertext)| vec![nonce, ciphertext])
+    .map_err(vault_protocol_error)
+}
