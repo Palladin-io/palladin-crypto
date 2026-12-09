@@ -206,3 +206,29 @@ pub fn vault_public_key_fingerprint(key_kind: u16, public_key: Vec<u8>) -> Crypt
         .map(|fingerprint| fingerprint.to_vec())
         .map_err(vault_v2_error)
 }
+
+/// `encodeVaultAad` of one Vault protocol 2 AAD profile over its context object.
+#[frb(sync)]
+pub fn encode_vault_aad(profile: String, context_json: String) -> CryptoResult<Vec<u8>> {
+    palladin_crypto::vault_v2_protocol::encode_vault_aad(&profile, &json(&context_json))
+        .map_err(core_error)
+}
+
+/// `assertEnvelopeBindings`: the envelope context against its profile's binding rules.
+#[frb(sync)]
+pub fn assert_vault_envelope_bindings(profile: String, context_json: String) -> CryptoResult<()> {
+    palladin_crypto::vault_v2_protocol::assert_envelope_bindings(&profile, &json(&context_json))
+        .map_err(core_error)
+}
+
+/// `deriveVaultProjectionKey` of vault-v2-kdf.ts over its params object.
+#[frb(sync)]
+pub fn derive_vault_protocol_projection_key(
+    base_key: Vec<u8>,
+    params_json: String,
+) -> CryptoResult<Vec<u8>> {
+    let base_key = Zeroizing::new(base_key);
+    palladin_crypto::vault_v2_protocol::derive_vault_projection_key(&base_key, &json(&params_json))
+        .map(|key| key.expose_for_crypto_operation().to_vec())
+        .map_err(core_error)
+}

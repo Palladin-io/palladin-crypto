@@ -139,3 +139,30 @@ Uint8List vaultPublicKeyFingerprint({
   keyKind: keyKind,
   publicKey: publicKey,
 );
+
+/// `encodeVaultAad` of one Vault protocol 2 AAD profile over its context object.
+Uint8List encodeVaultAad({
+  required String profile,
+  required String contextJson,
+}) => RustLib.instance.api.crateApiVaultEncodeVaultAad(
+  profile: profile,
+  contextJson: contextJson,
+);
+
+/// `assertEnvelopeBindings`: the envelope context against its profile's binding rules.
+void assertVaultEnvelopeBindings({
+  required String profile,
+  required String contextJson,
+}) => RustLib.instance.api.crateApiVaultAssertVaultEnvelopeBindings(
+  profile: profile,
+  contextJson: contextJson,
+);
+
+/// `deriveVaultProjectionKey` of vault-v2-kdf.ts over its params object.
+Uint8List deriveVaultProtocolProjectionKey({
+  required List<int> baseKey,
+  required String paramsJson,
+}) => RustLib.instance.api.crateApiVaultDeriveVaultProtocolProjectionKey(
+  baseKey: baseKey,
+  paramsJson: paramsJson,
+);

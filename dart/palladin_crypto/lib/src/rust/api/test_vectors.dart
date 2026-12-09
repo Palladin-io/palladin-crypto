@@ -129,3 +129,27 @@ Uint8List vaultXchachaSealForVectors({
   aad: aad,
   nonce: nonce,
 );
+
+Uint8List sealAccountPrivateKeyForVectors({
+  required List<int> privateKey,
+  required List<int> wrappingKey,
+  required List<int> nonce,
+}) => RustLib.instance.api.crateApiTestVectorsSealAccountPrivateKeyForVectors(
+  privateKey: privateKey,
+  wrappingKey: wrappingKey,
+  nonce: nonce,
+);
+
+Uint8List sealPresentationAssetForVectors({
+  required List<int> plaintext,
+  required String mime,
+  required String scopeJson,
+  required List<int> baseKey,
+  required List<int> nonce,
+}) => RustLib.instance.api.crateApiTestVectorsSealPresentationAssetForVectors(
+  plaintext: plaintext,
+  mime: mime,
+  scopeJson: scopeJson,
+  baseKey: baseKey,
+  nonce: nonce,
+);

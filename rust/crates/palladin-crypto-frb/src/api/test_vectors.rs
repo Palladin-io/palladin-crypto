@@ -259,3 +259,50 @@ pub fn vault_xchacha_seal_for_vectors(
     #[cfg(not(feature = "test-vectors"))]
     unavailable()
 }
+
+#[frb(sync)]
+pub fn seal_account_private_key_for_vectors(
+    private_key: Vec<u8>,
+    wrapping_key: Vec<u8>,
+    nonce: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let private_key = Zeroizing::new(private_key);
+        let wrapping_key = Zeroizing::new(wrapping_key);
+        let nonce = fixed::<24>(nonce, "secretbox nonce")?;
+        palladin_crypto::account_private_key::seal_account_private_key_with_nonce(
+            &private_key,
+            &wrapping_key,
+            &nonce,
+        )
+        .map_err(|error_value| PalladinCryptoException::new("AccountPrivateKeyError", error_value))
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[frb(sync)]
+pub fn seal_presentation_asset_for_vectors(
+    plaintext: Vec<u8>,
+    mime: String,
+    scope_json: String,
+    base_key: Vec<u8>,
+    nonce: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        use palladin_crypto::presentation_asset::{self as asset, AssetMediaType, AssetScope};
+        let base_key = Zeroizing::new(base_key);
+        let nonce = fixed::<24>(nonce, "XChaCha20 nonce")?;
+        let failure = |code: &str| PalladinCryptoException::new("PresentationAssetError", code);
+        let media =
+            AssetMediaType::from_mime(&mime).ok_or_else(|| failure("unsupported-format"))?;
+        let scope = AssetScope::from_json(&protocol::json(&scope_json))
+            .map_err(|error_value| failure(error_value.code()))?;
+        asset::seal_presentation_asset_with_nonce(&plaintext, media, &scope, &base_key, &nonce)
+            .map_err(|error_value| failure(error_value.code()))
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
