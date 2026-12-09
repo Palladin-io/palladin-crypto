@@ -175,3 +175,55 @@ pub fn encrypted_reason_transcript(
         signing,
     )
 }
+
+/// Canonical lowercase RFC 9562 text (versions 1–8, RFC variant), as the TS facade accepts.
+fn canonical_uuid(value: &str) -> CryptoResult<uuid::Uuid> {
+    let parsed = uuid::Uuid::try_parse(value)
+        .ok()
+        .filter(|id| id.hyphenated().to_string() == value)
+        .filter(|id| matches!(id.get_version_num(), 1..=8))
+        .filter(|id| id.get_variant() == uuid::Variant::RFC4122);
+    parsed.ok_or_else(|| {
+        PalladinCryptoException::new("Error", "UUID must be canonical lowercase RFC 4122 text")
+    })
+}
+
+fn vault_v2_error(error_value: palladin_crypto::CryptoError) -> PalladinCryptoException {
+    PalladinCryptoException::new("Error", error_value)
+}
+
+/// Vault protocol 2 projection key (`PLDNV2HK` salt, `palladin:vault-v2:` info).
+#[frb(sync)]
+#[allow(clippy::too_many_arguments)]
+pub fn derive_vault_projection_key(
+    base_key: Vec<u8>,
+    resource_kind: u16,
+    organization_id: String,
+    vault_id: String,
+    entry_id: Option<String>,
+    key_version: u32,
+    member_key_generation: u32,
+    purpose_id: u16,
+) -> CryptoResult<Vec<u8>> {
+    let base_key = Zeroizing::new(base_key);
+    let context = palladin_crypto::HkdfContext {
+        resource_kind,
+        organization_id: canonical_uuid(&organization_id)?,
+        vault_id: canonical_uuid(&vault_id)?,
+        entry_id: entry_id.as_deref().map(canonical_uuid).transpose()?,
+        key_version,
+        member_key_generation,
+        purpose_id,
+    };
+    palladin_crypto::derive_projection_key(&base_key, context)
+        .map(|key| key.expose_for_crypto_operation().to_vec())
+        .map_err(vault_v2_error)
+}
+
+/// `SHA-256(PLDNV2FP || u16 2 || u16 kind || raw 32-byte key)`.
+#[frb(sync)]
+pub fn vault_public_key_fingerprint(key_kind: u16, public_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    palladin_crypto::key_fingerprint(key_kind, &public_key)
+        .map(|fingerprint| fingerprint.to_vec())
+        .map_err(vault_v2_error)
+}

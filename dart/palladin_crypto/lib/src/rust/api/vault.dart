@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `core_error`, `json`, `payload_error`, `suite_key`
+// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `core_error`, `json`, `payload_error`, `suite_key`, `vault_v2_error`
 
 /// Canonical `PLDNENV2` AAD of a descriptor model and its purpose extension.
 Uint8List encodeEnvelopeAad({
@@ -111,4 +111,34 @@ Uint8List encryptedReasonTranscript({
   encodedSealedKeyPackage: encodedSealedKeyPackage,
   signingSuiteId: signingSuiteId,
   signingKeyVersion: signingKeyVersion,
+);
+
+/// Vault protocol 2 projection key (`PLDNV2HK` salt, `palladin:vault-v2:` info).
+Uint8List deriveVaultProjectionKey({
+  required List<int> baseKey,
+  required int resourceKind,
+  required String organizationId,
+  required String vaultId,
+  String? entryId,
+  required int keyVersion,
+  required int memberKeyGeneration,
+  required int purposeId,
+}) => RustLib.instance.api.crateApiVaultDeriveVaultProjectionKey(
+  baseKey: baseKey,
+  resourceKind: resourceKind,
+  organizationId: organizationId,
+  vaultId: vaultId,
+  entryId: entryId,
+  keyVersion: keyVersion,
+  memberKeyGeneration: memberKeyGeneration,
+  purposeId: purposeId,
+);
+
+/// `SHA-256(PLDNV2FP || u16 2 || u16 kind || raw 32-byte key)`.
+Uint8List vaultPublicKeyFingerprint({
+  required int keyKind,
+  required List<int> publicKey,
+}) => RustLib.instance.api.crateApiVaultVaultPublicKeyFingerprint(
+  keyKind: keyKind,
+  publicKey: publicKey,
 );

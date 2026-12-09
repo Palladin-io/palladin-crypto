@@ -20,6 +20,7 @@ palladin-crypto-primitives = { workspace = true, features = ["std"] }
 palladin-mldsa.workspace = true
 secrecy.workspace = true
 serde_json.workspace = true
+uuid.workspace = true
 zeroize.workspace = true
 
 [lints.rust]
