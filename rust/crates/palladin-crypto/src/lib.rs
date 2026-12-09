@@ -38,6 +38,7 @@ pub mod vault_object;
 pub mod vault_plaintext;
 mod vault_signing;
 mod vault_v2;
+pub mod vault_v2_protocol;
 mod xwing;
 
 pub use envelope::{
