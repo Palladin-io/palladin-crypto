@@ -25,9 +25,11 @@ MCP-agent clients can decrypt it.
   (`palladin-mldsa`, `palladin-crypto-primitives`, `palladin-crypto`). The npm
   package is a TypeScript facade over `palladin-crypto-wasm`; do not add
   JavaScript crypto implementations or call crypto libraries from `src/`.
-- **No remote code.** The core is embedded as base64 (`npm run build:wasm`) and
-  instantiated synchronously; nothing is fetched at run time, as the extension's
-  MV3 CSP requires. `libsodium-wrappers`, `hash-wasm`, `@noble/*` and
+- **No remote code.** The core ships as the packaged asset
+  `dist/palladin_crypto_wasm_bg.wasm` (`npm run build:wasm`), loaded once by
+  `init()` from `new URL(…, import.meta.url)` or from bytes the caller passes;
+  nothing is fetched from another origin, as the extension's MV3 CSP requires.
+  Synchronous APIs throw until `init()` has resolved. `libsodium-wrappers`, `hash-wasm`, `@noble/*` and
   `@scure/*` are dev-only, as independent references in tests and the
   differential gate (`src/testing/`, `differential/`).
 - **Removal gate.** A TypeScript implementation is replaced only after

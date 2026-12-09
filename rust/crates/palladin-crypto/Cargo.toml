@@ -24,6 +24,7 @@ getrandom.workspace = true
 hex = { workspace = true, features = ["std"] }
 hkdf.workspace = true
 hmac.workspace = true
+icu_normalizer.workspace = true
 palladin-crypto-primitives = { workspace = true, features = ["std"] }
 palladin-mldsa.workspace = true
 salsa20.workspace = true
@@ -37,7 +38,6 @@ sha3.workspace = true
 subtle = { workspace = true, features = ["std"] }
 thiserror.workspace = true
 time.workspace = true
-unicode-normalization.workspace = true
 url.workspace = true
 uuid.workspace = true
 x25519-dalek.workspace = true

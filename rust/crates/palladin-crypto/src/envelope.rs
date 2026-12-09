@@ -1042,7 +1042,7 @@ pub fn is_valid_grant_field_label(schema: &str, field_id: &str, label: Option<&s
     ) {
         (true, Some(label)) => {
             let length = label.encode_utf16().count();
-            (1..=128).contains(&length) && unicode_normalization::is_nfc(label)
+            (1..=128).contains(&length) && crate::vault_plaintext::js::is_nfc(label)
         }
         (false, None) => true,
         _ => false,

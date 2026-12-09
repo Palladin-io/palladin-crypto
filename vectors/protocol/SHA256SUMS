@@ -32,7 +32,7 @@ a404e632895f299a0388bd8b1dd3c66fb61906aa2ed7990731adc3d44d4375aa  ./key-wrapper/
 46a3bc0290eee472214fbbaf1a31a23ad51a5556d0f69d1b42ee39aae073c2cc  ./qr-sign-in/v1/contract.json
 e2a28a046db0f023310b6e871cef677115a2190506dded3324bdb0a332b25f81  ./qr-sign-in/v1/vectors.json
 fb118c15e734b3728089c9f7a9a2b8f89550fa400951cb64d1a8fd96b148c1d0  ./script-execution/v1/contract.json
-ec180ef3d3e44bea85f1a4c50a7c9ebd26e6c3efe766f21218aaf9901d8971d9  ./script-execution/v1/fixtures.json
+07c00ee8b31219a7d07357a351461c51a4f606422150110418c10508a9413881  ./script-execution/v1/fixtures.json
 271e8db853d6974e58cc2d9c52df38331cd9a067d575b1b52d2534a6544b8cda  ./script-execution/v1/wire-fixture.json
 8f212176c1d48bf7b611c1551abc056f145ebf71679f187d47e30534a632604c  ./shared-unlock/v2/contract.json
 46e825d31b7cf27d2c011761bc0156ce6822a6eec08c249a0726fcaba23d9cf4  ./shared-unlock/v2/fixtures.json

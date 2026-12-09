@@ -65,6 +65,19 @@ const ALLOWED: Record<string, string[]> = {
   'creditCard.cvv': ['never'], 'creditCard.expiryMonth': ['never', 'onGrantRuntime'], 'creditCard.expiryYear': ['never', 'onGrantRuntime'],
   'creditCard.billingAddress': ['never', 'onGrantRuntime'],
 }
+/**
+ * Intended divergence: the reference projected a discovery field of a Credential, Key or custom
+ * Entry as `value`; the script-execution v1 contract makes it runtime-only.
+ */
+function contractScriptReference(secret: any, payload: any): any {
+  return {
+    ...payload,
+    fields: payload.fields.map((field: any) => field.mode === 'value' && secret.agentFieldAccess[field.id] === 'discovery'
+      ? { ...field, mode: 'runtime' }
+      : field),
+  }
+}
+
 const MODES = ['never', 'discovery', 'onGrantValue', 'onGrantDerived', 'onGrantRuntime']
 
 const customField = fc.oneof(
@@ -180,7 +193,7 @@ describe('MemberSecret (deterministic)', () => {
       const unique = [...new Set(grantable)]
       same(await outcomeAsync(() => current.projectGrantPayload(valid, unique, now)), await outcomeAsync(() => reference.projectGrantPayload(valid, unique, now)))
       same(await outcomeAsync(() => current.projectGrantPayloadV2(valid, unique)), await outcomeAsync(() => reference.projectGrantPayloadV2(valid, unique)))
-      same(await outcomeAsync(() => current.projectScriptReferencePayload(valid, unique, now)), await outcomeAsync(() => reference.projectScriptReferencePayload(valid, unique, now)))
+      same(await outcomeAsync(() => current.projectScriptReferencePayload(valid, unique, now)), await outcomeAsync(async () => contractScriptReference(valid, await reference.projectScriptReferencePayload(valid, unique, now))))
       const payload = await outcomeAsync(() => reference.projectGrantPayloadV2(valid, unique))
       if (payload.ok) {
         const bytes = reference.encodeGrantPayloadV2(await reference.projectGrantPayloadV2(valid, unique))

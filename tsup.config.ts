@@ -1,9 +1,10 @@
+import { copyFileSync } from 'node:fs'
 import { defineConfig } from 'tsup'
 
 /**
- * Library build. The Rust core is bundled as embedded base64 WASM, so nothing
- * is fetched as remote code (a hard requirement for the MV3 browser
- * extension). Runtime dependencies stay external for the consumer to bundle.
+ * Library build. The Rust core ships as dist/palladin_crypto_wasm_bg.wasm, loaded by `init()`
+ * from `new URL(…, import.meta.url)`: a packaged asset, never remote code (MV3 extension CSP).
+ * Runtime dependencies stay external for the consumer to bundle.
  */
 export default defineConfig({
   entry: ['src/index.ts'],
@@ -12,4 +13,7 @@ export default defineConfig({
   clean: true,
   sourcemap: true,
   target: 'es2022',
+  onSuccess: async () => {
+    copyFileSync('src/core/generated/palladin_crypto_wasm_bg.wasm', 'dist/palladin_crypto_wasm_bg.wasm')
+  },
 })

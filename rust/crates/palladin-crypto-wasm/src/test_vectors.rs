@@ -200,3 +200,20 @@ pub fn shared_unlock_seal_with_nonce(
     )
     .map_err(|code| error("SharedUnlockError", code))
 }
+
+/// NFC of each string of a JSON array, for the differential check against V8's ICU.
+#[wasm_bindgen(js_name = nfcNormalizeAll)]
+#[must_use]
+pub fn nfc_normalize_all(strings_json: &str) -> String {
+    let strings: Vec<String> = serde_json::from_str(strings_json).unwrap_or_default();
+    let output: Vec<(bool, String)> = strings
+        .iter()
+        .map(|text| {
+            (
+                palladin_crypto::unicode::is_nfc(text),
+                palladin_crypto::unicode::to_nfc(text).into_owned(),
+            )
+        })
+        .collect();
+    serde_json::to_string(&output).unwrap_or_default()
+}

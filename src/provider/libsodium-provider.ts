@@ -1,4 +1,4 @@
-import { assertWellFormedText, call, core } from '../core/wasm'
+import { assertWellFormedText, call, init } from '../core/wasm'
 import type { Argon2Params, CryptoProvider, KeyPair } from './crypto-provider'
 
 /**
@@ -12,7 +12,7 @@ export class LibsodiumProvider implements CryptoProvider {
   private isReady = false
 
   async ready(): Promise<void> {
-    core()
+    await init()
     this.isReady = true
   }
 

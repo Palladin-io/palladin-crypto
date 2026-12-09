@@ -5,7 +5,6 @@ use secrecy::ExposeSecret;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Number, Value};
 use sha2::{Digest, Sha256};
-use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -1177,7 +1176,7 @@ fn js_length(value: &str) -> usize {
 }
 
 fn is_nfc(value: &str) -> bool {
-    value.nfc().eq(value.chars())
+    crate::vault_plaintext::js::is_nfc(value)
 }
 
 fn zeroize_json(value: &mut Value) {

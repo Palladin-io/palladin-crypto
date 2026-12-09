@@ -4,7 +4,7 @@
 import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 
-if (!existsSync(new URL('../src/core/generated/wasm-bytes.ts', import.meta.url))
+if (!existsSync(new URL('../src/core/generated/palladin_crypto_wasm_bg.wasm', import.meta.url))
   || !existsSync(new URL('../src/core/generated-test/wasm-bytes.ts', import.meta.url))) {
   execFileSync(process.execPath, [new URL('./build-wasm.mjs', import.meta.url).pathname], { stdio: 'inherit' })
 }

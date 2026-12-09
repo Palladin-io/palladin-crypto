@@ -8,7 +8,6 @@
 use std::cmp::Ordering;
 
 use serde_json::Value;
-use unicode_normalization::{IsNormalized, is_nfc_quick};
 use zeroize::Zeroize;
 
 use super::PlaintextError;
@@ -255,13 +254,14 @@ pub(crate) fn js_length(value: &str) -> usize {
     value.encode_utf16().count()
 }
 
-/// `value === value.normalize('NFC')`.
-pub(crate) fn is_nfc(value: &str) -> bool {
-    match is_nfc_quick(value.chars()) {
-        IsNormalized::Yes => true,
-        IsNormalized::No => false,
-        IsNormalized::Maybe => unicode_normalization::is_nfc(value),
-    }
+/// `value === value.normalize('NFC')`, with ICU4X data (the tables `url`/`idna` already ship).
+pub fn is_nfc(value: &str) -> bool {
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc().is_normalized(value)
+}
+
+/// `value.normalize('NFC')`.
+pub fn to_nfc(value: &str) -> std::borrow::Cow<'_, str> {
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc().normalize(value)
 }
 
 /// JavaScript `<` on strings: UTF-16 code unit order.
@@ -526,7 +526,6 @@ mod tests {
 
     #[test]
     fn nfc_uses_current_unicode_tables() {
-        assert!(unicode_normalization::UNICODE_VERSION >= (18, 0, 0));
         // Canonical compositions added in Unicode 16: Tulu-Tigalari, Kirat Rai, Gurung Khema.
         for (composed, decomposed) in [
             ("\u{11383}", "\u{11382}\u{113C9}"),

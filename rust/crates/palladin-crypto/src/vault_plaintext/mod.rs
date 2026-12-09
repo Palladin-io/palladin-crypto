@@ -434,7 +434,8 @@ pub fn project_grant_payload_v2(
     project_payload(secret, field_ids, false, PayloadVersion::V2)
 }
 
-/// Exact Script refs may project discovery fields, but only as runtime-only values.
+/// Exact Script refs may project discovery fields, only as runtime values (TOTP as a derived
+/// code), per the script-execution v1 contract.
 pub fn project_script_reference_payload(
     secret: &MemberSecret,
     field_ids: &[String],
@@ -486,13 +487,11 @@ fn project_payload(
             Some("onGrantValue") => Some("value"),
             Some("onGrantDerived") => Some("derived"),
             Some("onGrantRuntime") => Some("runtime"),
-            Some("discovery") if allow_discovery_runtime => Some(if kind == "totp" {
-                "derived"
-            } else if matches!(entry_type, "script" | "creditCard") {
-                "runtime"
-            } else {
-                "value"
-            }),
+            // palladin-protocol script-execution/v1 modeBinding: discovery is runtime-only for
+            // an explicit exact Script reference; a TOTP stays a derived code.
+            Some("discovery") if allow_discovery_runtime => {
+                Some(if kind == "totp" { "derived" } else { "runtime" })
+            }
             _ => None,
         };
         let (Some(mode), Some(value)) = (mode, value) else {
@@ -871,11 +870,10 @@ fn normalize_glyph(icon: Option<&mut Value>) {
 }
 
 fn normalize_text(value: Option<&mut Value>) {
-    use unicode_normalization::UnicodeNormalization;
     if let Some(Value::String(text)) = value
         && !js::is_nfc(text)
     {
-        let mut normalized: String = text.nfc().collect();
+        let mut normalized = js::to_nfc(text).into_owned();
         std::mem::swap(text, &mut normalized);
         normalized.zeroize();
     }
@@ -901,6 +899,29 @@ mod tests {
                 "totp": null, "notes": null, "customFields": []
             }
         })
+    }
+
+    #[test]
+    fn script_reference_modes_follow_the_script_execution_contract() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../vectors/protocol/script-execution/v1/fixtures.json"
+        ))
+        .unwrap();
+        for case in fixture["referenceModeCases"].as_array().unwrap() {
+            let secret = validated_member_secret(&case["memberSecret"]).unwrap();
+            let ids: Vec<String> = serde_json::from_value(case["fieldIds"].clone()).unwrap();
+            let projected = project_script_reference_payload(&secret, &ids, 0.0);
+            if case["rejected"] == true {
+                assert!(projected.is_err(), "{}", case["name"]);
+            } else {
+                assert_eq!(
+                    projected.unwrap().as_value()["fields"],
+                    case["fields"],
+                    "{}",
+                    case["name"]
+                );
+            }
+        }
     }
 
     #[test]

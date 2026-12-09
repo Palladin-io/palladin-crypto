@@ -37,6 +37,10 @@ mod submission;
 mod suite;
 pub mod totp;
 pub mod totp_uri;
+/// Unicode NFC as JavaScript's `String.prototype.normalize('NFC')` computes it.
+pub mod unicode {
+    pub use crate::vault_plaintext::js::{is_nfc, to_nfc};
+}
 pub mod vault_entry;
 pub mod vault_object;
 pub mod vault_plaintext;
