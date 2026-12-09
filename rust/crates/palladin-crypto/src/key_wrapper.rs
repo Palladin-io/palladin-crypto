@@ -482,18 +482,25 @@ impl WrapperContext {
         key: &SecretBox<[u8; KEY_BYTES]>,
         recipient: &RecipientPublicKey,
     ) -> Result<SealedWrappedKey, WrapperError> {
-        let mut randomness = Zeroizing::new([0_u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES]);
-        getrandom::fill(randomness.as_mut()).map_err(|_| WrapperError::OpenFailed)?;
-        self.seal_with_randomness(key, recipient, &randomness)
+        self.seal_inner(key, recipient, None)
     }
 
     /// `seal` with explicit encapsulation randomness, only to reproduce shared vectors.
-    #[doc(hidden)]
+    #[cfg(feature = "test-vectors")]
     pub fn seal_with_randomness(
         &self,
         key: &SecretBox<[u8; KEY_BYTES]>,
         recipient: &RecipientPublicKey,
         randomness: &[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES],
+    ) -> Result<SealedWrappedKey, WrapperError> {
+        self.seal_inner(key, recipient, Some(crate::Fixed(randomness)))
+    }
+
+    pub(crate) fn seal_inner(
+        &self,
+        key: &SecretBox<[u8; KEY_BYTES]>,
+        recipient: &RecipientPublicKey,
+        randomness: Option<crate::Fixed<'_, { xwing::ENCAPSULATION_RANDOMNESS_BYTES }>>,
     ) -> Result<SealedWrappedKey, WrapperError> {
         let suite = self.resolve(true)?;
         self.bind_recipient(suite, recipient.suite, &recipient.bytes)?;
@@ -570,13 +577,13 @@ pub(crate) fn seal_xwing(
     key: &SecretBox<[u8; KEY_BYTES]>,
     public_key: &[u8],
     context_hash: &[u8; 32],
-    randomness: &[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES],
+    randomness: Option<crate::Fixed<'_, { xwing::ENCAPSULATION_RANDOMNESS_BYTES }>>,
 ) -> Result<Vec<u8>, WrapperError> {
     let public_key: &[u8; xwing::PUBLIC_KEY_BYTES] = public_key
         .try_into()
         .map_err(|_| WrapperError::RecipientMismatch)?;
     let (kem_ciphertext, shared) =
-        xwing::encapsulate(public_key, randomness).ok_or(WrapperError::RecipientMismatch)?;
+        xwing::encapsulate(public_key, randomness).map_err(|_| WrapperError::RecipientMismatch)?;
     let aead_key = xwing_aead_key(&shared, context_hash, public_key, &kem_ciphertext);
     // A zero nonce is safe only because every encapsulation yields a fresh single-use key.
     let sealed = XChaCha20Poly1305::new(aead_key.as_ref().into())
@@ -697,11 +704,11 @@ pub fn seal_to_self(
                 .as_slice()
                 .try_into()
                 .map_err(|_| CryptoError::InvalidLength)?;
-            let mut randomness = Zeroizing::new([0_u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES]);
-            getrandom::fill(randomness.as_mut())
-                .map_err(|_| CryptoError::RandomGenerationFailed)?;
             let (kem_ciphertext, shared) =
-                xwing::encapsulate(public_key, &randomness).ok_or(CryptoError::InvalidEncoding)?;
+                xwing::encapsulate(public_key, None).map_err(|error| match error {
+                    PrimitiveError::RandomGenerationFailed => CryptoError::RandomGenerationFailed,
+                    _ => CryptoError::InvalidEncoding,
+                })?;
             let key = self_seal_key(&shared, public_key, &kem_ciphertext);
             let sealed = XChaCha20Poly1305::new(key.as_ref().into())
                 .encrypt(&XNonce::default(), plaintext)
@@ -1070,6 +1077,7 @@ impl AgentEncryptionKeys {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "test-vectors")]
     fn hex32(value: &str) -> [u8; 32] {
         hex::decode(value)
             .expect("hex")
@@ -1079,6 +1087,7 @@ mod tests {
 
     /// Reproduces every shared X-Wing package byte for byte from its published randomness, so a
     /// package sealed here opens in every other implementation that opens the same vectors.
+    #[cfg(feature = "test-vectors")]
     #[test]
     fn xwing_seal_reproduces_the_shared_vectors() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
@@ -1106,7 +1115,13 @@ mod tests {
                 .expect("hex")
                 .try_into()
                 .expect("64 bytes");
-            let package = seal_xwing(&key, &public_key, &context_hash, &randomness).expect("seal");
+            let package = seal_xwing(
+                &key,
+                &public_key,
+                &context_hash,
+                Some(crate::Fixed(&randomness)),
+            )
+            .expect("seal");
             assert_eq!(
                 base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, package),
                 vector["encodedSealedKeyPackage"].as_str().expect("package"),
@@ -1118,6 +1133,7 @@ mod tests {
         assert_eq!(checked, 11);
     }
 
+    #[cfg(feature = "test-vectors")]
     #[test]
     fn xwing_matches_the_draft_10_known_answer() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
@@ -1138,7 +1154,8 @@ mod tests {
             .try_into()
             .expect("64 bytes");
         let (ciphertext, shared) =
-            xwing::encapsulate(key.public_key(), &randomness).expect("valid key");
+            xwing::encapsulate(key.public_key(), Some(crate::Fixed(&randomness)))
+                .expect("valid key");
         assert_eq!(
             hex::encode(Sha256::digest(ciphertext)),
             field("ciphertextSha256Hex")

@@ -5,7 +5,7 @@ mod common;
 
 use common::{hex, load};
 use palladin_crypto_primitives::argon2id::{self, Argon2idParams};
-use palladin_crypto_primitives::{aead, ed25519, hash, kdf, sealed_box, secretbox, x25519, xwing};
+use palladin_crypto_primitives::{aead, ed25519, hash, kdf, sealed_box, secretbox, x25519};
 use serde_json::Value;
 
 fn cases<'a>(document: &'a Value, name: &str) -> &'a Vec<Value> {
@@ -125,8 +125,10 @@ fn hkdf_hashes_and_hmac_match_noble() {
     }
 }
 
+#[cfg(feature = "test-vectors")]
 #[test]
 fn xwing_matches_noble() {
+    use palladin_crypto_primitives::xwing;
     let document = load("primitives/javascript-reference.json");
     for case in cases(&document, "xwing") {
         let pair = xwing::XWingKeyPair::from_seed(&hex(case, "seed")).unwrap();

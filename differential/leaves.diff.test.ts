@@ -9,6 +9,7 @@ import * as current from '../src/index'
 import * as currentKem from '../src/key-wrapper/suites/xwing-kem'
 import * as currentXWing from '../src/key-wrapper/suites/xwing-v1'
 import * as currentComposite from '../src/signature-suite/suites/ed25519-mldsa65-v1'
+import * as currentVectors from '../src/test-vectors'
 import { requireCryptoSuite as currentSuite } from '../src/crypto-suite'
 import { accountSecretPasswordPrehash as currentPrehash, deriveAccountSecretOutputsFromRoot as currentV2Root } from '../src/identity-account-secret'
 import * as reference from './reference/src/index'
@@ -92,7 +93,7 @@ describe('X-Wing and single-use AEAD', () => {
       const publicKey = referenceKem.xwingPublicKey(seed)
       same(outcome(() => currentKem.xwingPublicKey(seed)), outcome(() => publicKey))
       const encapsulated = referenceKem.xwingEncapsulateWithRandomness(publicKey, randomness)
-      same(outcome(() => currentKem.xwingEncapsulateWithRandomness(publicKey, randomness)), outcome(() => encapsulated))
+      same(outcome(() => currentVectors.xwingEncapsulateWithRandomness(publicKey, randomness)), outcome(() => encapsulated))
       same(outcome(() => currentKem.xwingDecapsulate(encapsulated.kemCiphertext, seed)), outcome(() => encapsulated.sharedSecret))
       const sealed = referenceKem.sealWithSingleUseKey(encapsulated.sharedSecret, aad, plaintext)
       same(outcome(() => currentKem.sealWithSingleUseKey(encapsulated.sharedSecret, aad, plaintext)), outcome(() => sealed))
@@ -102,7 +103,7 @@ describe('X-Wing and single-use AEAD', () => {
 
   it('rejects malformed X-Wing keys the same way (negative)', () => {
     fc.assert(fc.property(bytes(1200, 1230), exact(64), (publicKey, randomness) => {
-      same(outcome(() => currentKem.xwingEncapsulateWithRandomness(publicKey, randomness)).ok,
+      same(outcome(() => currentVectors.xwingEncapsulateWithRandomness(publicKey, randomness)).ok,
         outcome(() => referenceKem.xwingEncapsulateWithRandomness(publicKey, randomness)).ok)
     }), settings(2_000))
   })
@@ -160,7 +161,7 @@ describe('key-wrapper v1', () => {
     await fc.assert(fc.asyncProperty(exact(32), exact(64), descriptorArbitrary, fc.boolean(), async (key, randomness, mutation, mutate) => {
       const contextHash = reference.sha256Digest(new Uint8Array([...new TextEncoder().encode('PLDNX2CTX'), ...reference.encodeKeyWrapperContext(base)]))
       const sealed = referenceXWing.sealXWingPackageWithRandomness(key, publicKey, contextHash, randomness)
-      same(outcome(() => currentXWing.sealXWingPackageWithRandomness(key, publicKey, contextHash, randomness)), outcome(() => sealed))
+      same(outcome(() => currentVectors.sealXWingPackageWithRandomness(key, publicKey, contextHash, randomness)), outcome(() => sealed))
       const descriptor = mutate ? { ...base, ...mutation, scope: base.scope } : base
       const encoded = reference.toBase64Url(sealed)
       same(await outcomeAsync(() => current.openKey(descriptor as never, encoded, recipient)), await outcomeAsync(() => reference.openKey(descriptor as never, encoded, recipient)))
@@ -194,6 +195,11 @@ describe('key-wrapper v1', () => {
     for (const vector of all) {
       const recipient = recipientOf(vector.recipient) as never
       const open = await outcomeAsync(() => current.openKey(vector.descriptor, vector.encodedSealedKeyPackage, recipient))
+      if (discriminatorIsAbsentOrMistyped(vector.descriptor)) {
+        // Intended change (decision 21): presence and type are checked before the suite value.
+        expect(open).toEqual({ ok: false, error: 'KeyWrapperError:malformed-descriptor' })
+        continue
+      }
       same(open, await outcomeAsync(() => reference.openKey(vector.descriptor, vector.encodedSealedKeyPackage, recipient)))
       if (vector.operation === 'seal') {
         const key = hex(vector.wrappedKeyHex) ?? new Uint8Array(32)
@@ -201,7 +207,7 @@ describe('key-wrapper v1', () => {
           (await outcomeAsync(() => reference.sealKey(vector.descriptor, key, recipient))).ok ? 'sealed' : (await outcomeAsync(() => reference.sealKey(vector.descriptor, key, recipient))))
       }
     }
-    expect(all.length).toBe(58)
+    expect(all.length).toBe(74)
   })
 })
 
@@ -212,12 +218,16 @@ const publicationArbitrary = (publicKeys: string[]) => fc.record({
   publicKey: fc.oneof(fc.constantFrom(...publicKeys), fc.string({ maxLength: 20 })),
 }, { requiredKeys: ['signatureSuiteId', 'keyKind', 'keyVersion', 'publicKey'] })
 
+function discriminatorIsAbsentOrMistyped(descriptor: Record<string, unknown>): boolean {
+  return typeof descriptor.wrapperSuiteId !== 'string' || !Number.isSafeInteger(descriptor.purpose)
+}
+
 describe('signature-suite v1', () => {
   it('Ed25519 and composite deterministic signatures agree byte for byte', async () => {
     await fc.assert(fc.asyncProperty(exact(64), bytes(0, 120), fc.stringMatching(/^[\x21-\x7e]{1,12}$/), async (privateKey, body, context) => {
       const message = new Uint8Array([...new TextEncoder().encode(context), ...body])
       const zero = new Uint8Array(32)
-      same(await outcomeAsync(() => currentComposite.compositeSign(privateKey, message, new Uint8Array(0), zero)),
+      same(await outcomeAsync(() => currentVectors.compositeSignWithRandomness(privateKey, message, new Uint8Array(0), zero)),
         await outcomeAsync(() => referenceComposite.compositeSign(privateKey, message, new Uint8Array(0), zero)))
       same(await outcomeAsync(() => current.signWithSuite('palladin-ed25519-v1', privateKey.slice(0, 32), context, message)),
         await outcomeAsync(() => reference.signWithSuite('palladin-ed25519-v1', privateKey.slice(0, 32), context, message)))

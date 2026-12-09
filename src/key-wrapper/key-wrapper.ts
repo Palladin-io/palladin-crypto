@@ -81,7 +81,7 @@ export async function sealKey(
 ): Promise<string> {
   const key = wrappedKey instanceof Uint8Array ? wrappedKey : new Uint8Array(0)
   const publicKey = isObject(recipient) ? bytesOrUndefined(recipient.publicKey) : undefined
-  return call((core) => core.keyWrapperSeal(json(descriptor), key, publication(recipient), publicKey, undefined), keyWrapperError)
+  return call((core) => core.keyWrapperSeal(json(descriptor), key, publication(recipient), publicKey), keyWrapperError)
 }
 
 /**

@@ -29,7 +29,7 @@ import {
 } from './registry'
 import { wrapperContextHash } from './context'
 import { xwingDecapsulate } from './suites/xwing-kem'
-import { sealXWingPackageWithRandomness } from './suites/xwing-v1'
+import { sealXWingPackageWithRandomness } from '../test-vectors'
 import { toBase64Url } from '../encoding'
 
 type VectorRecipient = (typeof vectors.positive)[number]['recipient']

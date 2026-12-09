@@ -19,6 +19,7 @@ const kem = vi.hoisted(() => ({
 // Test-only deterministic X-Wing inputs reproduce the protocol fixtures; production uses fresh randomness.
 vi.mock('./key-wrapper/suites/xwing-kem', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./key-wrapper/suites/xwing-kem')>()
+  const { xwingEncapsulateWithRandomness } = await import('./test-vectors')
   return {
     ...actual,
     generateXWingSeed: async () => {
@@ -31,7 +32,7 @@ vi.mock('./key-wrapper/suites/xwing-kem', async (importOriginal) => {
       const randomness = kem.randomness
       kem.randomness = null
       const result = randomness
-        ? actual.xwingEncapsulateWithRandomness(publicKey, randomness)
+        ? xwingEncapsulateWithRandomness(publicKey, randomness)
         : await actual.xwingEncapsulate(publicKey)
       kem.lastSharedSecret = result.sharedSecret
       return result

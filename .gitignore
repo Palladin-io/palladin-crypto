@@ -4,3 +4,4 @@ dist/
 coverage/
 .DS_Store
 src/core/generated/
+src/core/generated-test/

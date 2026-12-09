@@ -10,6 +10,11 @@ publish.workspace = true
 links = "palladin_mldsa65"
 include = ["src", "build.rs", "native", "third_party", "Cargo.toml"]
 
+[features]
+# Exposes signing with explicit randomness, only to reproduce vectors. Never enabled in
+# production builds.
+test-vectors = []
+
 [dependencies]
 getrandom.workspace = true
 zeroize.workspace = true

@@ -1,7 +1,8 @@
 //! qr-sign-in v1 protocol vector: a deterministic seal reproduces the envelope byte for byte.
+#![cfg(feature = "test-vectors")]
 
 use palladin_crypto::encoding::from_base64_url;
-use palladin_crypto::qr_sign_in::{QrSignInMaterial, QrSignInSession, seal};
+use palladin_crypto::qr_sign_in::{QrSignInMaterial, QrSignInSession, seal_with_randomness};
 use serde_json::Value;
 
 #[test]
@@ -34,12 +35,12 @@ fn deterministic_seal_reproduces_the_protocol_vector() {
         .unwrap()
         .try_into()
         .unwrap();
-    let (kem_ciphertext, ciphertext) = seal(
+    let (kem_ciphertext, ciphertext) = seal_with_randomness(
         &session,
         text("challengeBase64url"),
         Some(&recipient_public_key),
         &material,
-        Some(&randomness),
+        &randomness,
     )
     .unwrap();
     assert_eq!(

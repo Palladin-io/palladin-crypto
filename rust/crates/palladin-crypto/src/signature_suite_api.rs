@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 use crate::encoding::{from_base64_url, to_base64_url};
 use crate::signature_suite::{
     SIGNING_KEY_KINDS, SignatureSuite, SignatureSuiteError, composite_public_key,
-    composite_sign_with_randomness, ed25519_sign, ed25519_signing_key,
+    composite_sign_inner, ed25519_sign, ed25519_signing_key,
 };
 use crate::vault_plaintext::js::safe_integer;
 
@@ -126,12 +126,40 @@ pub fn derive_signing_public_key(
     public_key_of(suite, private_key)
 }
 
+/// Hedged signature with the suite's private key.
 pub fn sign_with_suite(
     suite_id: &Value,
     private_key: &[u8],
     context: &Value,
     message: &[u8],
-    mldsa_randomness: Option<&[u8; 32]>,
+) -> Result<String, SignatureSuiteError> {
+    sign_with_suite_inner(suite_id, private_key, context, message, None)
+}
+
+/// `sign_with_suite` with explicit ML-DSA randomness, only to reproduce shared vectors.
+#[cfg(feature = "test-vectors")]
+pub fn sign_with_suite_with_randomness(
+    suite_id: &Value,
+    private_key: &[u8],
+    context: &Value,
+    message: &[u8],
+    mldsa_randomness: &[u8; 32],
+) -> Result<String, SignatureSuiteError> {
+    sign_with_suite_inner(
+        suite_id,
+        private_key,
+        context,
+        message,
+        Some(crate::Fixed(mldsa_randomness)),
+    )
+}
+
+fn sign_with_suite_inner(
+    suite_id: &Value,
+    private_key: &[u8],
+    context: &Value,
+    message: &[u8],
+    mldsa_randomness: Option<crate::Fixed<'_, 32>>,
 ) -> Result<String, SignatureSuiteError> {
     let suite = suite_for(suite_id)?;
     if private_key.len() != suite.private_key_bytes() {
@@ -141,7 +169,7 @@ pub fn sign_with_suite(
     let signature = match suite {
         SignatureSuite::Ed25519V1 => ed25519_sign(private_key, message).to_vec(),
         SignatureSuite::Ed25519MlDsa65V1 => {
-            composite_sign_with_randomness(private_key, message, context, mldsa_randomness)?
+            composite_sign_inner(private_key, message, context, mldsa_randomness)?
         }
     };
     Ok(to_base64_url(&signature))
@@ -218,12 +246,36 @@ pub fn composite_sign(
     private_key: &[u8],
     message: &[u8],
     context: &[u8],
-    mldsa_randomness: Option<&[u8; 32]>,
+) -> Result<Vec<u8>, SignatureSuiteError> {
+    composite_sign_checked(private_key, message, context, None)
+}
+
+/// `composite_sign` with explicit ML-DSA randomness, only to reproduce shared vectors.
+#[cfg(feature = "test-vectors")]
+pub fn composite_sign_with_randomness(
+    private_key: &[u8],
+    message: &[u8],
+    context: &[u8],
+    mldsa_randomness: &[u8; 32],
+) -> Result<Vec<u8>, SignatureSuiteError> {
+    composite_sign_checked(
+        private_key,
+        message,
+        context,
+        Some(crate::Fixed(mldsa_randomness)),
+    )
+}
+
+fn composite_sign_checked(
+    private_key: &[u8],
+    message: &[u8],
+    context: &[u8],
+    mldsa_randomness: Option<crate::Fixed<'_, 32>>,
 ) -> Result<Vec<u8>, SignatureSuiteError> {
     if private_key.len() != 64 {
         return Err(SignatureSuiteError::MalformedPublication);
     }
-    composite_sign_with_randomness(private_key, message, context, mldsa_randomness)
+    composite_sign_inner(private_key, message, context, mldsa_randomness)
 }
 
 #[must_use]

@@ -132,12 +132,19 @@ pub fn encapsulate(
     public_key: &[u8],
 ) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), PrimitiveError> {
     let randomness = rng::array::<ENCAPSULATION_RANDOMNESS_BYTES>()?;
-    encapsulate_deterministic(public_key, &randomness)
+    encapsulate_with(public_key, &randomness)
 }
 
 /// `encapsulate` with explicit randomness, only to reproduce vectors.
-#[doc(hidden)]
+#[cfg(feature = "test-vectors")]
 pub fn encapsulate_deterministic(
+    public_key: &[u8],
+    randomness: &[u8; ENCAPSULATION_RANDOMNESS_BYTES],
+) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), PrimitiveError> {
+    encapsulate_with(public_key, randomness)
+}
+
+fn encapsulate_with(
     public_key: &[u8],
     randomness: &[u8; ENCAPSULATION_RANDOMNESS_BYTES],
 ) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), PrimitiveError> {

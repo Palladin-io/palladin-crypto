@@ -120,7 +120,31 @@ pub fn seal_account_secret(
     session: &PairingSession<'_>,
     recipient_public_key: &[u8],
     account_secret: &[u8],
-    randomness: Option<&[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES]>,
+) -> Result<(String, String), JsError> {
+    seal_account_secret_inner(session, recipient_public_key, account_secret, None)
+}
+
+/// `seal_account_secret` with explicit encapsulation randomness, only to reproduce vectors.
+#[cfg(feature = "test-vectors")]
+pub fn seal_account_secret_with_randomness(
+    session: &PairingSession<'_>,
+    recipient_public_key: &[u8],
+    account_secret: &[u8],
+    randomness: &[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES],
+) -> Result<(String, String), JsError> {
+    seal_account_secret_inner(
+        session,
+        recipient_public_key,
+        account_secret,
+        Some(crate::Fixed(randomness)),
+    )
+}
+
+fn seal_account_secret_inner(
+    session: &PairingSession<'_>,
+    recipient_public_key: &[u8],
+    account_secret: &[u8],
+    randomness: Option<crate::Fixed<'_, { xwing::ENCAPSULATION_RANDOMNESS_BYTES }>>,
 ) -> Result<(String, String), JsError> {
     if account_secret.len() != ACCOUNT_SECRET_BYTES {
         return Err(JsError {
@@ -129,14 +153,11 @@ pub fn seal_account_secret(
         });
     }
     session_bytes(session, recipient_public_key)?;
-    let (kem_ciphertext, shared) = match randomness {
-        Some(randomness) => xwing::encapsulate_deterministic(recipient_public_key, randomness),
-        None => xwing::encapsulate(recipient_public_key),
-    }
-    .map_err(|_| JsError {
-        kind: "Error",
-        message: "cryptographic key is invalid".into(),
-    })?;
+    let (kem_ciphertext, shared) = crate::xwing::encapsulate(recipient_public_key, randomness)
+        .map_err(|_| JsError {
+            kind: "Error",
+            message: "cryptographic key is invalid".into(),
+        })?;
     let transcript = transcript_hash(session, recipient_public_key, &kem_ciphertext)?;
     let kek = key_encryption_key(shared.as_slice(), &transcript)?;
     let ciphertext =
@@ -184,8 +205,7 @@ mod tests {
             transfer_id: &to_base64_url(&[1; 16]),
             challenge: &to_base64_url(&[2; 32]),
         };
-        let (kem, ciphertext) =
-            seal_account_secret(&session, pair.public_key(), &[9; 32], None).unwrap();
+        let (kem, ciphertext) = seal_account_secret(&session, pair.public_key(), &[9; 32]).unwrap();
         assert_eq!(
             open_envelope(&session, &[4; 32], &kem, &ciphertext)
                 .unwrap()

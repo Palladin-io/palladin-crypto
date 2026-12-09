@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn mk_round_trips_only_under_the_same_transcript() {
         let pair = xwing::XWingKeyPair::from_seed(&[9; 32]).unwrap();
-        let (kem, shared) = xwing::encapsulate_deterministic(pair.public_key(), &[3; 64]).unwrap();
+        let (kem, shared) = xwing::encapsulate(pair.public_key()).unwrap();
         let transcript = b"transcript";
         let sealed = seal(
             shared.as_slice(),

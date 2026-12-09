@@ -12,6 +12,8 @@ mod identity;
 mod plaintext;
 mod primitives;
 mod protocol;
+#[cfg(feature = "test-vectors")]
+mod test_vectors;
 
 use wasm_bindgen::prelude::*;
 

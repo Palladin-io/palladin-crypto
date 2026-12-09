@@ -388,13 +388,36 @@ fn prepare(
     Ok((context, public_key))
 }
 
-/// Seals a 32-byte key and returns the canonical base64url package. `randomness` (64 bytes)
-/// exists only to reproduce shared vectors.
+/// Seals a 32-byte key and returns the canonical base64url package.
 pub fn seal_key(
     descriptor: &Value,
     wrapped_key: &[u8],
     recipient: Option<&RecipientPublication>,
-    randomness: Option<&[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES]>,
+) -> Result<String, KeyWrapperCode> {
+    seal_key_inner(descriptor, wrapped_key, recipient, None)
+}
+
+/// `seal_key` with explicit encapsulation randomness, only to reproduce shared vectors.
+#[cfg(feature = "test-vectors")]
+pub fn seal_key_with_randomness(
+    descriptor: &Value,
+    wrapped_key: &[u8],
+    recipient: Option<&RecipientPublication>,
+    randomness: &[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES],
+) -> Result<String, KeyWrapperCode> {
+    seal_key_inner(
+        descriptor,
+        wrapped_key,
+        recipient,
+        Some(crate::Fixed(randomness)),
+    )
+}
+
+fn seal_key_inner(
+    descriptor: &Value,
+    wrapped_key: &[u8],
+    recipient: Option<&RecipientPublication>,
+    randomness: Option<crate::Fixed<'_, { xwing::ENCAPSULATION_RANDOMNESS_BYTES }>>,
 ) -> Result<String, KeyWrapperCode> {
     let (context, public_key) = prepare(descriptor, recipient, Operation::Seal)?;
     let key: [u8; 32] = wrapped_key
@@ -402,10 +425,7 @@ pub fn seal_key(
         .map_err(|_| KeyWrapperCode::MalformedDescriptor)?;
     let key = SecretBox::new(Box::new(key));
     let recipient_key = RecipientPublicKey::new(&context.wrapper_suite_id, public_key)?;
-    let sealed = match randomness {
-        None => context.seal(&key, &recipient_key)?,
-        Some(randomness) => context.seal_with_randomness(&key, &recipient_key, randomness)?,
-    };
+    let sealed = context.seal_inner(&key, &recipient_key, randomness)?;
     Ok(to_base64_url(sealed.as_bytes()))
 }
 
@@ -469,13 +489,40 @@ pub fn derive_recipient_public_key(
 
 const X25519_PACKAGE_MAGIC: &[u8; 8] = b"PLDNX2K1";
 
-/// Suite-level seal with an already computed context hash (tests and shared vectors).
+/// Suite-level seal with an already computed context hash.
 pub fn suite_seal(
     suite_id: &str,
     wrapped_key: &[u8],
     public_key: &[u8],
     context_hash: &[u8],
-    randomness: Option<&[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES]>,
+) -> Result<Vec<u8>, KeyWrapperCode> {
+    suite_seal_inner(suite_id, wrapped_key, public_key, context_hash, None)
+}
+
+/// `suite_seal` with explicit encapsulation randomness, only to reproduce shared vectors.
+#[cfg(feature = "test-vectors")]
+pub fn suite_seal_with_randomness(
+    suite_id: &str,
+    wrapped_key: &[u8],
+    public_key: &[u8],
+    context_hash: &[u8],
+    randomness: &[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES],
+) -> Result<Vec<u8>, KeyWrapperCode> {
+    suite_seal_inner(
+        suite_id,
+        wrapped_key,
+        public_key,
+        context_hash,
+        Some(crate::Fixed(randomness)),
+    )
+}
+
+fn suite_seal_inner(
+    suite_id: &str,
+    wrapped_key: &[u8],
+    public_key: &[u8],
+    context_hash: &[u8],
+    randomness: Option<crate::Fixed<'_, { xwing::ENCAPSULATION_RANDOMNESS_BYTES }>>,
 ) -> Result<Vec<u8>, KeyWrapperCode> {
     let suite = WrapperSuite::from_id(suite_id).map_err(|_| KeyWrapperCode::UnsupportedSuite)?;
     let context_hash: [u8; 32] = context_hash
@@ -495,17 +542,6 @@ pub fn suite_seal(
                 .try_into()
                 .map_err(|_| KeyWrapperCode::MalformedDescriptor)?;
             let key = SecretBox::new(Box::new(key));
-            let fresh;
-            let randomness = match randomness {
-                Some(randomness) => randomness,
-                None => {
-                    fresh = palladin_crypto_primitives::rng::array::<
-                        { xwing::ENCAPSULATION_RANDOMNESS_BYTES },
-                    >()
-                    .map_err(|_| KeyWrapperCode::RecipientMismatch)?;
-                    &*fresh
-                }
-            };
             crate::key_wrapper::seal_xwing(&key, public_key, &context_hash, randomness)
                 .map_err(Into::into)
         }

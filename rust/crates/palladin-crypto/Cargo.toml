@@ -8,6 +8,11 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Exposes seals and signatures with explicit randomness or nonces, only to reproduce shared
+# vectors. Never enabled in production builds (wasm package, Flutter plugin, agent).
+test-vectors = ["palladin-crypto-primitives/test-vectors", "palladin-mldsa/test-vectors"]
+
 [dependencies]
 base64 = { workspace = true, features = ["std"] }
 blake2.workspace = true

@@ -33,17 +33,8 @@ fn wrapper_error(code: KeyWrapperCode) -> JsError {
 }
 
 fn plaintext_error(error_value: vault_plaintext::PlaintextError) -> JsError {
-    use vault_plaintext::PlaintextError;
-    let kind = match error_value {
-        PlaintextError::Schema => "PlaintextSchemaError",
-        PlaintextError::InvalidJson | PlaintextError::DuplicateProperty(_) => "SyntaxError",
-        PlaintextError::InvalidUtf8
-        | PlaintextError::NonCanonicalNumber
-        | PlaintextError::UnsupportedCanonical => "TypeError",
-        _ => "Error",
-    };
     JsError {
-        kind,
+        kind: error_value.js_kind(),
         message: error_value.to_string(),
     }
 }
@@ -262,7 +253,7 @@ pub fn build_grant_envelope(
         private_key: None,
     };
     let encoded_package =
-        key_wrapper_api::seal_key(&wrapper_descriptor, dek.as_slice(), Some(&recipient), None)
+        key_wrapper_api::seal_key(&wrapper_descriptor, dek.as_slice(), Some(&recipient))
             .map_err(wrapper_error)?;
     Ok(json!({
         "descriptor": descriptor,

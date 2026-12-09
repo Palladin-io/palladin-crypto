@@ -29,17 +29,8 @@ fn error(message: impl Into<String>) -> JsError {
 }
 
 fn plaintext_error(error_value: vault_plaintext::PlaintextError) -> JsError {
-    use vault_plaintext::PlaintextError;
-    let kind = match error_value {
-        PlaintextError::Schema => "PlaintextSchemaError",
-        PlaintextError::InvalidJson | PlaintextError::DuplicateProperty(_) => "SyntaxError",
-        PlaintextError::InvalidUtf8
-        | PlaintextError::NonCanonicalNumber
-        | PlaintextError::UnsupportedCanonical => "TypeError",
-        _ => "Error",
-    };
     JsError {
-        kind,
+        kind: error_value.js_kind(),
         message: error_value.to_string(),
     }
 }
@@ -158,6 +149,37 @@ pub fn seal_vault_envelope(
     let payload = XChaChaVaultSuite::seal(&secret_key(key)?, plaintext, &aad)
         .map_err(|_| range_error("Encoded suite payload must be between 40 and 1048576 bytes"))?;
     Ok(json!({ "descriptor": contract, "encodedSuitePayload": to_base64_url(payload.as_bytes()) }))
+}
+
+/// `seal_vault_envelope` with an explicit nonce (`vault_xchacha_seal_with_nonce`), only to
+/// reproduce shared vectors.
+#[cfg(feature = "test-vectors")]
+pub fn seal_vault_envelope_with_nonce(
+    contract: &Value,
+    plaintext: &[u8],
+    key: &[u8],
+    extension: Option<&Value>,
+    nonce: &[u8; 24],
+) -> Result<Value, JsError> {
+    let descriptor = to_descriptor(contract)?;
+    let aad = canonical_aad::encode_envelope_aad(&descriptor, extension)?;
+    let payload = XChaChaVaultSuite::seal_with_nonce(&secret_key(key)?, plaintext, &aad, *nonce)
+        .map_err(|_| range_error("Encoded suite payload must be between 40 and 1048576 bytes"))?;
+    Ok(json!({ "descriptor": contract, "encodedSuitePayload": to_base64_url(payload.as_bytes()) }))
+}
+
+/// Vault XChaCha20-Poly1305 suite payload (`nonce || ciphertext`) under an explicit nonce and
+/// canonical AAD, only to reproduce shared vectors.
+#[cfg(feature = "test-vectors")]
+pub fn vault_xchacha_seal_with_nonce(
+    key: &[u8],
+    plaintext: &[u8],
+    canonical_aad: &[u8],
+    nonce: &[u8; 24],
+) -> Result<Vec<u8>, JsError> {
+    XChaChaVaultSuite::seal_with_nonce(&secret_key(key)?, plaintext, canonical_aad, *nonce)
+        .map(|payload| payload.as_bytes().to_vec())
+        .map_err(|_| range_error("Encoded suite payload must be between 40 and 1048576 bytes"))
 }
 
 /// `openVaultEnvelope`: authenticates the payload under the descriptor's canonical AAD.

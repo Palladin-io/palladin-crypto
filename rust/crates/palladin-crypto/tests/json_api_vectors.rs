@@ -50,13 +50,14 @@ fn key_wrapper_vectors() {
             key_wrapper_api::encode_context(&vector["descriptor"]).unwrap(),
             hex(&vector["expectedContextHex"]).unwrap()
         );
+        #[cfg(feature = "test-vectors")]
         if let Some(randomness) = hex(&vector["encapsulationRandomnessHex"]) {
             let randomness: [u8; 64] = randomness.try_into().unwrap();
-            let sealed = key_wrapper_api::seal_key(
+            let sealed = key_wrapper_api::seal_key_with_randomness(
                 &vector["descriptor"],
                 &hex(&vector["wrappedKeyHex"]).unwrap(),
                 Some(&publication),
-                Some(&randomness),
+                &randomness,
             )
             .unwrap();
             assert_eq!(
@@ -71,8 +72,7 @@ fn key_wrapper_vectors() {
     for vector in vectors["negative"].as_array().unwrap() {
         let publication = recipient(&vector["recipient"]);
         let code = if vector["operation"] == "seal" {
-            key_wrapper_api::seal_key(&vector["descriptor"], &[7; 32], Some(&publication), None)
-                .err()
+            key_wrapper_api::seal_key(&vector["descriptor"], &[7; 32], Some(&publication)).err()
         } else {
             key_wrapper_api::open_key(
                 &vector["descriptor"],
@@ -108,13 +108,26 @@ fn signature_suite_vectors() {
         let private_key = hex(&vector["privateKeyHex"]).unwrap();
         let randomness: Option<[u8; 32]> =
             hex(&vector["mldsaRandomnessHex"]).map(|bytes| bytes.try_into().unwrap());
-        let signature = signature_suite_api::sign_with_suite(
-            &vector["publication"]["signatureSuiteId"],
-            &private_key,
-            &vector["context"],
-            &message,
-            randomness.as_ref(),
-        )
+        let suite = &vector["publication"]["signatureSuiteId"];
+        let signature = match randomness {
+            None => signature_suite_api::sign_with_suite(
+                suite,
+                &private_key,
+                &vector["context"],
+                &message,
+            ),
+            #[cfg(feature = "test-vectors")]
+            Some(randomness) => signature_suite_api::sign_with_suite_with_randomness(
+                suite,
+                &private_key,
+                &vector["context"],
+                &message,
+                &randomness,
+            ),
+            // Hedged ML-DSA signatures cannot reproduce the vector bytes without the feature.
+            #[cfg(not(feature = "test-vectors"))]
+            Some(_) => continue,
+        }
         .unwrap();
         assert_eq!(
             Value::String(signature),
@@ -131,7 +144,6 @@ fn signature_suite_vectors() {
                 &[0_u8; 64][..vector["privateKeyBytes"].as_u64().unwrap_or(32) as usize],
                 &vector["context"],
                 &message,
-                None,
             )
             .map(drop)
         } else {

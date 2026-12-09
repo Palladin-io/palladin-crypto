@@ -37,7 +37,7 @@ fn encapsulation_rejects_a_valid_ml_kem_key_with_a_low_order_x25519_component() 
         let mut public_key = *pair.public_key();
         public_key[ML_KEM_PUBLIC_KEY_BYTES..].copy_from_slice(&point(low_order));
         assert_eq!(
-            xwing::encapsulate_deterministic(&public_key, &[9; 64]).unwrap_err(),
+            xwing::encapsulate(&public_key).unwrap_err(),
             PrimitiveError::InvalidKey,
             "{low_order}"
         );
@@ -47,7 +47,7 @@ fn encapsulation_rejects_a_valid_ml_kem_key_with_a_low_order_x25519_component() 
 #[test]
 fn decapsulation_rejects_a_low_order_x25519_ciphertext_component() {
     let pair = xwing::XWingKeyPair::from_seed(&[7; 32]).unwrap();
-    let (ciphertext, _) = xwing::encapsulate_deterministic(pair.public_key(), &[9; 64]).unwrap();
+    let (ciphertext, _) = xwing::encapsulate(pair.public_key()).unwrap();
     assert!(pair.decapsulate(&ciphertext).is_ok());
     for low_order in LOW_ORDER_POINTS {
         let mut forged = ciphertext;

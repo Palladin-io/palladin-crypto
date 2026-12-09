@@ -25,17 +25,13 @@ export async function compositePublicKey(privateKey: Uint8Array): Promise<Uint8A
   return call((core) => core.compositePublicKey(privateKey), signatureSuiteError)
 }
 
-/**
- * Omitting `mldsaRandomness` signs hedged with fresh CSPRNG bytes (production).
- * 32 zero bytes is the FIPS 204 deterministic variant used only to reproduce vectors.
- */
+/** Hedged composite signature with fresh CSPRNG bytes for the ML-DSA component. */
 export async function compositeSign(
   privateKey: Uint8Array,
   message: Uint8Array,
   context: Uint8Array,
-  mldsaRandomness?: Uint8Array,
 ): Promise<Uint8Array> {
-  return call((core) => core.compositeSign(privateKey, message, context, mldsaRandomness), signatureSuiteError)
+  return call((core) => core.compositeSign(privateKey, message, context), signatureSuiteError)
 }
 
 /** Accepts only when both the ML-DSA-65 and the Ed25519 component verify. */
