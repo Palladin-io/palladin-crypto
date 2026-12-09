@@ -108,3 +108,10 @@ pub fn plaintext_helper(name: &str, args_json: &str) -> Result<String, JsError> 
     };
     Ok(result.to_string())
 }
+
+/// WHATWG URL host of a credential URL or bare host, or `undefined`.
+#[wasm_bindgen(js_name = credentialHost)]
+#[must_use]
+pub fn credential_host(url_or_host: &str) -> Option<String> {
+    plaintext::credential_host(url_or_host)
+}
