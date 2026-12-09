@@ -47,6 +47,7 @@ pub mod vault_entry;
 pub mod vault_object;
 pub mod vault_plaintext;
 mod vault_signing;
+pub mod vault_signing_key;
 mod vault_v2;
 pub mod vault_v2_protocol;
 mod xwing;

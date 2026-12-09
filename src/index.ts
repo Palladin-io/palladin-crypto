@@ -155,6 +155,7 @@ export {
   sealKey,
   openKey,
   openKeyHandle,
+  generateRecipientKeyPairHandle,
   encodeKeyWrapperContext,
   computeRecipientFingerprint,
   generateRecipientKeyPair,
@@ -237,6 +238,7 @@ export type { CoreSource } from './core/wasm'
 export * from './account-private-key'
 export * from './vault-v2-envelope'
 export * from './recovery-phrase'
+export * from './vault-signing-key'
 export { SecretKeyHandle, KeyHandleError, exportMasterKeyForDeviceEnvelope, importMasterKeyFromDeviceEnvelope } from './key-handle'
 export type { KeyInput, SecretKeyKind } from './key-handle'
 export * from './presentation-asset'

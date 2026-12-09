@@ -43,7 +43,7 @@ export interface RecipientKeyPair {
   privateKey: Uint8Array
 }
 
-export type WrappedKeyKind = 'master-key' | 'vault-key' | 'vault-discovery-key' | 'entry-key'
+export type WrappedKeyKind = 'master-key' | 'vault-key' | 'vault-discovery-key' | 'entry-key' | 'signing-private-key' | 'reason-key'
 
 const wrapperOrHandleError = (kind: string, detail: string): Error | undefined =>
   keyWrapperError(kind, detail) ?? keyHandleError(kind, detail)
@@ -142,8 +142,20 @@ export async function generateRecipientKeyPair(): Promise<RecipientKeyPair> {
   return { keySuiteId, privateKey, publicKey: await deriveRecipientPublicKey(keySuiteId, privateKey) }
 }
 
+/** A new active-suite Member recipient key pair whose private key stays in the core. */
+export async function generateRecipientKeyPairHandle(): Promise<{ keySuiteId: KeyWrapperSuiteId, publicKey: Uint8Array, privateKey: SecretKeyHandle }> {
+  const keySuiteId = KEY_WRAPPER_SUITE.active
+  await getCryptoProvider().ready()
+  const pair = call((core) => core.generateMemberKeyPair(keySuiteId), keyWrapperError)
+  try {
+    return { keySuiteId, publicKey: pair.publicKey, privateKey: pair.takePrivateKey() }
+  } finally {
+    pair.free()
+  }
+}
+
 /** Recomputes the public key of a stored private key so callers can compare it with the key directory. */
-export async function deriveRecipientPublicKey(suiteId: string, privateKey: Uint8Array): Promise<Uint8Array> {
-  const key = privateKey instanceof Uint8Array ? privateKey : new Uint8Array(0)
-  return call((core) => core.keyWrapperPublicKey(String(suiteId), key), keyWrapperError)
+export async function deriveRecipientPublicKey(suiteId: string, privateKey: KeyInput): Promise<Uint8Array> {
+  return withKey('member-private-key', privateKey, (key) =>
+    call((core) => core.keyWrapperPublicKey(String(suiteId), key), wrapperOrHandleError))
 }

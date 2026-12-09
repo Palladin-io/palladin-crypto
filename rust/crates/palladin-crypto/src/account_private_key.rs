@@ -13,6 +13,19 @@ const PRIVATE_KEY_BYTES: usize = 32;
 /// Nonce, 16-byte Poly1305 tag and the 32-byte private key.
 pub const SEALED_BYTES: usize = NONCE_BYTES + 16 + PRIVATE_KEY_BYTES;
 
+/// A new account X25519 key pair: the public key and the private key handle (registration).
+pub fn generate_account_key_pair() -> Result<([u8; 32], crate::key_handle::SecretKey), CryptoError>
+{
+    let (private_key, public_key) = palladin_crypto_primitives::x25519::generate()
+        .map_err(|_| CryptoError::RandomGenerationFailed)?;
+    let handle = crate::key_handle::SecretKey::new(
+        crate::key_handle::KeyKind::AccountPrivateKey,
+        Zeroizing::new(private_key.to_vec()),
+    )
+    .map_err(|_| CryptoError::InvalidLength)?;
+    Ok((public_key, handle))
+}
+
 /// Wraps a 32-byte account private key under the MK or RK with a fresh nonce.
 pub fn seal_account_private_key(
     private_key: &[u8],

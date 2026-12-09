@@ -68,7 +68,11 @@ pub fn key_wrapper_seal(
     .map_err(wrapper_error)
 }
 
-/// Opens the package into a handle of `kind` (one of the wrapped kinds).
+/// Key-wrapper purpose of a ReasonDEK, the only key the Vault Agent Message key may open.
+const REASON_DEK_PURPOSE: u64 = 3;
+
+/// Opens the package into a handle of `kind`. A Member or account private key opens the
+/// wrapped kinds; the Vault Agent Message private key opens only a ReasonDEK (`reason-key`).
 #[wasm_bindgen(js_name = keyWrapperOpen)]
 pub fn key_wrapper_open(
     descriptor_json: &str,
@@ -78,20 +82,31 @@ pub fn key_wrapper_open(
     private_key: &SecretKeyHandle,
     kind: &str,
 ) -> Result<SecretKeyHandle, JsError> {
+    let descriptor = json(descriptor_json);
+    let message_key = private_key.kind() == KeyKind::VaultAgentMessagePrivateKey.name();
     let kind = KeyKind::from_name(kind)
-        .filter(|kind| WRAPPED_KINDS.contains(kind))
+        .filter(|kind| {
+            if message_key {
+                *kind == KeyKind::ReasonKey
+                    && descriptor
+                        .get("purpose")
+                        .and_then(serde_json::Value::as_u64)
+                        == Some(REASON_DEK_PURPOSE)
+            } else {
+                WRAPPED_KINDS.contains(kind)
+            }
+        })
         .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;
-    let recipient = publication(
-        recipient_json,
-        public_key,
-        Some(recipient_key(private_key)?),
-    );
-    let key = key_wrapper_api::open_key(
-        &json(descriptor_json),
-        &json(package_json),
-        recipient.as_ref(),
-    )
-    .map_err(wrapper_error)?;
+    let private_bytes = if message_key {
+        private_key
+            .bytes(&[KeyKind::VaultAgentMessagePrivateKey])?
+            .to_vec()
+    } else {
+        recipient_key(private_key)?
+    };
+    let recipient = publication(recipient_json, public_key, Some(private_bytes));
+    let key = key_wrapper_api::open_key(&descriptor, &json(package_json), recipient.as_ref())
+        .map_err(wrapper_error)?;
     SecretKeyHandle::wrap(kind, Zeroizing::new(key.to_vec()))
 }
 
@@ -119,8 +134,26 @@ pub fn key_wrapper_sealing_suite(suite_json: &str) -> Result<String, JsError> {
 }
 
 #[wasm_bindgen(js_name = keyWrapperPublicKey)]
-pub fn key_wrapper_public_key(suite_id: &str, private_key: &[u8]) -> Result<Vec<u8>, JsError> {
-    key_wrapper_api::derive_recipient_public_key(suite_id, private_key).map_err(wrapper_error)
+pub fn key_wrapper_public_key(
+    suite_id: &str,
+    private_key: &SecretKeyHandle,
+) -> Result<Vec<u8>, JsError> {
+    key_wrapper_api::derive_recipient_public_key(
+        suite_id,
+        &Zeroizing::new(recipient_key(private_key)?),
+    )
+    .map_err(wrapper_error)
+}
+
+/// A new Member recipient key pair of `suite_id` (registration, Member key rotation).
+#[wasm_bindgen(js_name = generateMemberKeyPair)]
+pub fn generate_member_key_pair(suite_id: &str) -> Result<KeyPairHandle, JsError> {
+    let (public_key, private_key) =
+        key_wrapper_api::generate_recipient_key_pair(suite_id).map_err(wrapper_error)?;
+    Ok(KeyPairHandle::new(
+        public_key,
+        SecretKeyHandle::from_key(private_key),
+    ))
 }
 
 #[wasm_bindgen(js_name = signingKeyFingerprint)]
@@ -363,5 +396,88 @@ pub fn encrypt_vault_envelope(
         key.bytes(&ENVELOPE_KEY_KINDS)?,
     )
     .map(|(nonce, ciphertext)| vec![nonce, ciphertext])
+    .map_err(vault_protocol_error)
+}
+
+/// The Vault Agent Message private key opened under the Vault key, as a handle. `expected_json`
+/// holds `organizationId`, `vaultId` and `keyVersion` from authenticated state.
+#[wasm_bindgen(js_name = openVaultAgentMessagePrivateKey)]
+pub fn open_vault_agent_message_private_key(
+    envelope_json: &str,
+    vault_key: &SecretKeyHandle,
+    expected_json: &str,
+) -> Result<SecretKeyHandle, JsError> {
+    let expected = json(expected_json);
+    let key = palladin_crypto::reason_open::open_agent_message_private_key(
+        &json(envelope_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &expected["organizationId"],
+        &expected["vaultId"],
+        &expected["keyVersion"],
+    )
+    .map_err(vault_protocol_error)?;
+    SecretKeyHandle::wrap(KeyKind::VaultAgentMessagePrivateKey, key)
+}
+
+use palladin_crypto::vault_signing_key;
+
+/// The opened `manifestPrivateByVk` plaintext bound to its publication, as a handle.
+#[wasm_bindgen(js_name = openedVaultSigningKey)]
+pub fn opened_vault_signing_key(
+    publication_json: &str,
+    plaintext: &[u8],
+) -> Result<SecretKeyHandle, JsError> {
+    vault_signing_key::opened_vault_signing_key(&json(publication_json), plaintext)
+        .map(SecretKeyHandle::from_key)
+        .map_err(vault_protocol_error)
+}
+
+#[wasm_bindgen(js_name = signVaultObjectWithKey)]
+pub fn sign_vault_object_with_key(
+    publication_json: &str,
+    private_key: &SecretKeyHandle,
+    domain_prefix_json: &str,
+    unsigned_object_json: &str,
+) -> Result<String, JsError> {
+    vault_signing_key::sign_vault_object(
+        &json(publication_json),
+        private_key.bytes(&[KeyKind::SigningPrivateKey])?,
+        &json(domain_prefix_json),
+        &json(unsigned_object_json),
+    )
+    .map_err(vault_protocol_error)
+}
+
+#[wasm_bindgen(js_name = signVaultSigningKeyContinuity)]
+pub fn sign_vault_signing_key_continuity(
+    scope_json: &str,
+    previous_json: &str,
+    previous_key: &SecretKeyHandle,
+    next_json: &str,
+) -> Result<String, JsError> {
+    vault_signing_key::sign_vault_signing_key_continuity(
+        &json(scope_json),
+        &json(previous_json),
+        previous_key.bytes(&[KeyKind::SigningPrivateKey])?,
+        &json(next_json),
+    )
+    .map_err(vault_protocol_error)
+}
+
+/// `frozen_unsigned_json` is the frozen transcript form of the unsigned object, if any.
+#[wasm_bindgen(js_name = verifyProducerSignature)]
+pub fn verify_producer_signature(
+    publication_json: &str,
+    domain_prefix_json: &str,
+    object_json: &str,
+    frozen_unsigned_json: Option<String>,
+) -> Result<(), JsError> {
+    let frozen = frozen_unsigned_json.map(|text| json(&text));
+    vault_signing_key::verify_producer_signature(
+        &json(publication_json),
+        &json(domain_prefix_json),
+        &json(object_json),
+        frozen.as_ref(),
+    )
     .map_err(vault_protocol_error)
 }

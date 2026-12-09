@@ -715,8 +715,10 @@ pub fn open_account_recovery_challenge(
     version: u8,
     challenge: &str,
     user_id: &str,
-    private_key: &[u8],
+    private_key: &SecretKeyHandle,
 ) -> Result<Vec<u8>, JsError> {
+    let private_key = Zeroizing::new(recipient_key(private_key)?);
+    let private_key = private_key.as_slice();
     let opened = if version == 1 {
         account_recovery::open_v1(challenge, user_id, private_key)
     } else {

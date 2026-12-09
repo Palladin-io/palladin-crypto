@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ENVELOPE_PURPOSE } from './envelope'
-import { openEncryptedReason, verifyEncryptedReasonSignature, type EncryptedReasonContract } from './reason-protocol'
+import { openEncryptedReason, openVaultAgentMessagePrivateKeyHandle, verifyEncryptedReasonSignature, type EncryptedReasonContract } from './reason-protocol'
 import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
-import { computeRecipientFingerprint, encodeKeyWrapperContext, generateRecipientKeyPair, sealKey, type KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
+import { computeRecipientFingerprint, encodeKeyWrapperContext, generateRecipientKeyPair, openKeyHandle, sealKey, type KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
 import { wrapperContextHash } from './key-wrapper/context'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
 import { x25519SealedBoxV1 } from './key-wrapper/suites/x25519-sealed-box-v1'
@@ -152,7 +152,7 @@ async function signedReasonFixture(plaintext = '{"reason":"Synthetic request"}',
   const privateEnvelope = await sealVaultEnvelope(privateDescriptor, recipient.privateKey, wrappingKey, { wrappingVkVersion: 1 })
   const identity = { publicKey: toBase64(signing.publicKey), keyVersion: 1, keyFingerprint: toBase64Url(fingerprint32ByteKey(signing.publicKey, SIGNING_KEY_KIND.agentSigning)) }
   wipe(recipient.privateKey); wipe(signing.privateKey); wipe(payloadKey); wipe(wrappingKey); wipe(dek)
-  return { envelope, privateEnvelope, identity, expected, vaultKey }
+  return { envelope, privateEnvelope, identity, expected, vaultKey, messagePublicKey: recipient.publicKey }
 }
 
 it.each([KEY_WRAPPER_SUITE.active, KEY_WRAPPER_SUITE.legacy])('opens a reason wrapped with %s without SubtleCrypto', async (suite) => {
@@ -193,4 +193,24 @@ it.each(['payload', 'wrapper', 'signature', 'publicKey'] as const)('rejects over
     )).rejects.toThrow()
     expect(decode.mock.calls.some(([value]) => value.startsWith(oversized))).toBe(false)
   } finally { decode.mockRestore() }
+})
+
+it('opens the ReasonDEK through an Agent Message key handle restricted to that purpose', async () => {
+  const f = await signedReasonFixture()
+  const messageKey = openVaultAgentMessagePrivateKeyHandle(f.privateEnvelope, f.vaultKey,
+    { organizationId: f.expected.organizationId, vaultId: f.expected.vaultId, keyVersion: 1 })
+  try {
+    expect(messageKey.kind).toBe('vault-agent-message-private-key')
+    const wrapper = f.envelope.wrappedReasonDek
+    const recipient = { keySuiteId: KEY_WRAPPER_SUITE.active, keyKind: 4, keyVersion: 1, publicKey: f.messagePublicKey, privateKey: messageKey }
+    const dek = await openKeyHandle(wrapper.descriptor, wrapper.encodedSealedKeyPackage, recipient, 'reason-key')
+    expect(dek.kind).toBe('reason-key')
+    dek.free()
+    await expect(openKeyHandle(wrapper.descriptor, wrapper.encodedSealedKeyPackage, recipient, 'vault-key'))
+      .rejects.toThrow(expect.objectContaining({ code: 'key-kind' }))
+    await expect(openKeyHandle({ ...wrapper.descriptor, purpose: 1 }, wrapper.encodedSealedKeyPackage, recipient, 'reason-key'))
+      .rejects.toThrow(expect.objectContaining({ code: 'key-kind' }))
+    expect(() => openVaultAgentMessagePrivateKeyHandle(f.privateEnvelope, f.vaultKey,
+      { organizationId: f.expected.organizationId, vaultId: f.expected.vaultId, keyVersion: 2 })).toThrow('unavailable')
+  } finally { messageKey.free(); wipe(f.vaultKey) }
 })

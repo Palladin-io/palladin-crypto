@@ -183,6 +183,32 @@ fn context_without_revision(contract: &Value) -> Result<Value, JsError> {
     Ok(model)
 }
 
+/// The Vault Agent Message private key (Vault private-key envelope, purpose 3) under the Vault
+/// key. Organization, Vault and key version come from the caller's authenticated state (the
+/// reason wrapper's recipient version), never from the envelope being opened.
+pub fn open_agent_message_private_key(
+    private_envelope: &Value,
+    vault_key: &[u8],
+    organization_id: &Value,
+    vault_id: &Value,
+    key_version: &Value,
+) -> Result<Zeroizing<Vec<u8>>, JsError> {
+    let descriptor = private_envelope.get("descriptor").unwrap_or(&Value::Null);
+    assert_envelope_scope(
+        descriptor,
+        &json!({ "purpose": 3, "organizationId": organization_id, "vaultId": vault_id }),
+    )?;
+    if !strict_equal(descriptor.get("keyVersion"), Some(key_version)) {
+        return Err(error(
+            "Matching Vault Agent Message private key is unavailable",
+        ));
+    }
+    let wrapping_key = derive_vault_subkey(vault_key, &context_without_revision(descriptor)?)?;
+    let wrapping =
+        json!({ "wrappingVkVersion": descriptor.pointer("/binding/wrappingVaultKeyVersion") });
+    open_vault_envelope(private_envelope, wrapping_key.as_slice(), Some(&wrapping))
+}
+
 /// `openEncryptedReason`: the reason text after every binding and the signature verify.
 pub fn open(
     envelope: &Value,
@@ -317,11 +343,13 @@ pub fn open(
         agent_signing,
         signing_key.as_ref(),
     )?;
-    let wrapping_key =
-        derive_vault_subkey(vault_key, &context_without_revision(private_descriptor)?)?;
-    let wrapping = json!({ "wrappingVkVersion": private_descriptor.pointer("/binding/wrappingVaultKeyVersion") });
-    let message_private_key =
-        open_vault_envelope(private_envelope, wrapping_key.as_slice(), Some(&wrapping))?;
+    let message_private_key = open_agent_message_private_key(
+        private_envelope,
+        vault_key,
+        &expect("organizationId"),
+        &expect("vaultId"),
+        wrapper.get("recipientKeyVersion").unwrap_or(&Value::Null),
+    )?;
     let message_public_key =
         key_wrapper_api::derive_recipient_public_key(&suite_text, &message_private_key).map_err(
             |code| JsError {
