@@ -239,7 +239,8 @@ function assertPolicy(secret: MemberSecretV1): void {
         : custom.type === 'text' || custom.type === 'multiline' || custom.type === 'concealed'
           ? secret.entryType === 'script' || secret.entryType === 'creditCard'
             ? ['never', 'onGrantRuntime']
-            : ['never', 'discovery', 'onGrantValue']
+            // Agent Discovery is org-wide; a concealed value never reaches it.
+            : custom.type === 'concealed' ? ['never', 'onGrantValue'] : ['never', 'discovery', 'onGrantValue']
           : ['never']
       : ALLOWED_ACCESS[field]
     if (!allowed?.includes(access)) throw new Error(`Unsafe AgentFieldAccess for ${field}`)

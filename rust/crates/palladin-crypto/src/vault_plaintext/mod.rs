@@ -792,6 +792,45 @@ mod tests {
     }
 
     #[test]
+    fn a_concealed_custom_value_never_reaches_agent_discovery() {
+        let id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
+        let policy = format!("custom:{id}");
+        for (entry_type, allowed) in [("credential", "onGrantValue"), ("key", "onGrantValue")] {
+            let mut secret = credential();
+            if entry_type == "key" {
+                secret["entryType"] = json!("key");
+                secret["agentFieldAccess"] = json!({
+                    "memberLabel": "never", "agentLabel": "discovery", "description": "never",
+                    "icon": "never", "color": "never", "entryType": "discovery",
+                    "key.value": "onGrantValue", "key.url": "never", "notes": "never"
+                });
+                secret["content"] = json!({ "value": "synthetic-key", "url": null, "notes": null });
+            }
+            secret["agentLabel"] = json!("Synthetic");
+            secret["discoverable"] = json!(true);
+            secret["agentFieldAccess"]["agentLabel"] = json!("discovery");
+            secret["agentFieldAccess"]["entryType"] = json!("discovery");
+            secret["content"]["customFields"] =
+                json!([{ "id": policy, "label": "PIN", "type": "concealed", "value": "1234" }]);
+            secret["agentFieldAccess"][&policy] = json!("discovery");
+            assert_eq!(
+                encode_member_secret(&secret).unwrap_err(),
+                PlaintextError::UnsafeAccess(policy.clone()),
+                "{entry_type}"
+            );
+            let forged = serde_json::to_vec(&secret).unwrap();
+            assert!(parse_member_secret(&forged).is_err(), "{entry_type}");
+            secret["agentFieldAccess"][&policy] = json!(allowed);
+            let accepted = validated_member_secret(&secret).unwrap();
+            let discovery = project_agent_discovery(&accepted).unwrap().unwrap();
+            assert!(
+                !discovery.as_value().to_string().contains("1234"),
+                "{entry_type}"
+            );
+        }
+    }
+
+    #[test]
     fn legacy_mobile_custom_fields_are_normalized_on_read_only() {
         let id = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
         let mut secret = credential();

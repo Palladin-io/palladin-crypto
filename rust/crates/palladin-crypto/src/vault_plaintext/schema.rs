@@ -687,7 +687,10 @@ fn assert_policy(secret: &Value) -> Checked {
                 {
                     &["never", "onGrantRuntime"]
                 }
-                "text" | "multiline" | "concealed" => &["never", "discovery", "onGrantValue"],
+                // Agent Discovery is readable by every Agent in the organization, so a concealed
+                // value never reaches it (agent-visibility-policy v1: never|on-grant-value).
+                "concealed" => &["never", "onGrantValue"],
+                "text" | "multiline" => &["never", "discovery", "onGrantValue"],
                 _ => &["never"],
             }),
             None => allowed_builtin_access(field),

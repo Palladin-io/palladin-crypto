@@ -134,12 +134,24 @@ const mutation = fc.oneof(
   { weight: 1, arbitrary: fc.constant((secret: any) => ({ ...secret, discoverable: !secret.discoverable })) },
 )
 
+function concealedInDiscovery(secret: any): boolean {
+  const fields = Array.isArray(secret?.content?.customFields) ? secret.content.customFields : []
+  return fields.some((field: any) => field?.type === 'concealed' && secret?.agentFieldAccess?.[field.id] === 'discovery')
+}
+
 describe('MemberSecret (deterministic)', () => {
   it('encode, parse and every projection agree', async () => {
     await fc.assert(fc.asyncProperty(memberSecret, mutation, fc.array(fc.constantFrom(...Object.keys(ALLOWED)), { maxLength: 4 }), fc.integer({ min: 0, max: 4_102_444_800_000 }), async (generated, mutate, ids, now) => {
       const secret = mutate(generated)
-      same(outcome(() => current.encodeMemberSecret(secret)), outcome(() => reference.encodeMemberSecret(secret)))
       const raw = new TextEncoder().encode(JSON.stringify(secret))
+      if (concealedInDiscovery(secret)) {
+        // Intended change (decision 30): the frozen reference let a concealed value into the
+        // organization-wide Agent Discovery; the core rejects it on write and read.
+        expect(outcome(() => current.encodeMemberSecret(secret)).ok).toBe(false)
+        expect(outcome(() => current.parseMemberSecret(raw)).ok).toBe(false)
+        return
+      }
+      same(outcome(() => current.encodeMemberSecret(secret)), outcome(() => reference.encodeMemberSecret(secret)))
       same(outcome(() => current.parseMemberSecret(raw)), outcome(() => reference.parseMemberSecret(raw)))
       const duplicated = new TextEncoder().encode(JSON.stringify(secret).replace('{', '{"schema":"x",'))
       same(outcome(() => current.parseMemberSecret(duplicated)), outcome(() => reference.parseMemberSecret(duplicated)))
