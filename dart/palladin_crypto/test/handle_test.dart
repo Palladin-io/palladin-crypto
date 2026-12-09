@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:palladin_crypto/palladin_crypto.dart';
+import 'package:palladin_crypto/test_vectors.dart';
 
 void main() {
   test('only the Master Key leaves as device-envelope bytes', () {
@@ -39,7 +40,7 @@ void main() {
     expect(sealed, hasLength(72));
     final opened = openAccountPrivateKey(sealed: sealed, wrappingKey: master);
     expect(opened.kind, 'account-private-key');
-    expect(opened.exportBytes(), privateKey.exportBytes());
+    expect(exportKeyBytes(key: opened), exportKeyBytes(key: privateKey));
     // A key of the wrong kind is refused before any cryptography.
     expect(
       () => openAccountPrivateKey(sealed: sealed, wrappingKey: privateKey),
@@ -175,9 +176,9 @@ void main() {
     final subkey = deriveSuiteSubkey(root: root, info: info);
     expect(subkey.kind, 'vault-key');
     expect(
-      subkey.exportBytes(),
+      exportKeyBytes(key: subkey),
       hkdfSha256(
-        ikm: root.exportBytes(),
+        ikm: exportKeyBytes(key: root),
         salt: Uint8List(32),
         info: info,
         length: 32,

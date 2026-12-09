@@ -1,8 +1,5 @@
 use flutter_rust_bridge::frb;
-use palladin_crypto_primitives::argon2id::{self, Argon2idParams};
-use palladin_crypto_primitives::{
-    aead, ed25519, hash, kdf, rng, sealed_box, secretbox, x25519, xwing, PrimitiveError,
-};
+use palladin_crypto_primitives::{ed25519, hash, kdf, rng, x25519, xwing, PrimitiveError};
 use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
@@ -11,6 +8,7 @@ pub(crate) fn primitive_error(error_value: PrimitiveError) -> PalladinCryptoExce
     PalladinCryptoException::new("Error", error_value)
 }
 
+#[cfg_attr(not(feature = "test-vectors"), allow(dead_code))]
 pub(crate) fn mldsa_error(error_value: palladin_mldsa::MlDsaError) -> PalladinCryptoException {
     PalladinCryptoException::new("Error", error_value)
 }
@@ -59,134 +57,12 @@ pub fn hkdf_sha256(
         .map_err(primitive_error)
 }
 
-#[frb(sync)]
-pub fn hmac_sha256(key: Vec<u8>, message: Vec<u8>) -> Vec<u8> {
-    let key = Zeroizing::new(key);
-    let message = Zeroizing::new(message);
-    kdf::hmac_sha256(&key, &message).to_vec()
-}
-
-/// libsodium `crypto_secretbox_easy` (XSalsa20-Poly1305).
-#[frb(sync)]
-pub fn secretbox_seal(plaintext: Vec<u8>, nonce: Vec<u8>, key: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let plaintext = Zeroizing::new(plaintext);
-    let key = Zeroizing::new(key);
-    secretbox::seal(&key, &nonce, &plaintext).map_err(primitive_error)
-}
-
-/// libsodium `crypto_secretbox_open_easy`; every failure has libsodium's message.
-#[frb(sync)]
-pub fn secretbox_open(ciphertext: Vec<u8>, nonce: Vec<u8>, key: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let key = Zeroizing::new(key);
-    secretbox::open(&key, &nonce, &ciphertext).map_err(|_| {
-        PalladinCryptoException::new("Error", "wrong secret key for the given ciphertext")
-    })
-}
-
-/// libsodium `crypto_aead_xchacha20poly1305_ietf_encrypt`: `ciphertext || tag(16)`.
-#[frb(sync)]
-pub fn xchacha_seal(
-    plaintext: Vec<u8>,
-    aad: Vec<u8>,
-    nonce: Vec<u8>,
-    key: Vec<u8>,
-) -> CryptoResult<Vec<u8>> {
-    let plaintext = Zeroizing::new(plaintext);
-    let key = Zeroizing::new(key);
-    aead::xchacha20poly1305_seal(&key, &nonce, &plaintext, &aad).map_err(primitive_error)
-}
-
-#[frb(sync)]
-pub fn xchacha_open(
-    ciphertext: Vec<u8>,
-    aad: Vec<u8>,
-    nonce: Vec<u8>,
-    key: Vec<u8>,
-) -> CryptoResult<Vec<u8>> {
-    let key = Zeroizing::new(key);
-    aead::xchacha20poly1305_open(&key, &nonce, &ciphertext, &aad).map_err(|_| {
-        PalladinCryptoException::new("Error", "ciphertext cannot be decrypted using that key")
-    })
-}
-
-/// libsodium `crypto_box_seal`.
-#[frb(sync)]
-pub fn box_seal(plaintext: Vec<u8>, recipient_public_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let plaintext = Zeroizing::new(plaintext);
-    sealed_box::seal(&plaintext, &recipient_public_key).map_err(primitive_error)
-}
-
-/// libsodium `crypto_box_seal_open`.
-#[frb(sync)]
-pub fn box_seal_open(
-    sealed: Vec<u8>,
-    public_key: Vec<u8>,
-    private_key: Vec<u8>,
-) -> CryptoResult<Vec<u8>> {
-    let private_key = Zeroizing::new(private_key);
-    sealed_box::open(&sealed, &public_key, &private_key)
-        .map(|plaintext| plaintext.to_vec())
-        .map_err(|_| {
-            PalladinCryptoException::new("Error", "incorrect key pair for the given ciphertext")
-        })
-}
-
-#[frb(sync)]
-pub fn box_keypair() -> CryptoResult<KeyPairBytes> {
-    let (private_key, public_key) = x25519::generate().map_err(primitive_error)?;
-    Ok(KeyPairBytes {
-        public_key: public_key.to_vec(),
-        private_key: private_key.to_vec(),
-    })
-}
-
 /// libsodium `crypto_scalarmult_base`.
 #[frb(sync)]
 pub fn scalar_mult_base(private_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
     let private_key = Zeroizing::new(private_key);
     x25519::public_key(&private_key)
         .map(|key| key.to_vec())
-        .map_err(primitive_error)
-}
-
-/// Argon2id raw hash, byte-identical to libsodium `crypto_pwhash` (ALG_ARGON2ID13).
-/// Runs on a worker thread, never on the Dart UI isolate.
-pub fn argon2id(
-    password: Vec<u8>,
-    salt: Vec<u8>,
-    memory_kib: u32,
-    iterations: u32,
-    parallelism: u32,
-    output_bytes: u32,
-) -> CryptoResult<Vec<u8>> {
-    let password = Zeroizing::new(password);
-    let params = Argon2idParams {
-        memory_kib,
-        iterations,
-        parallelism,
-        output_bytes: output_bytes as usize,
-    };
-    argon2id::derive(&password, &salt, params)
-        .map(|output| output.to_vec())
-        .map_err(primitive_error)
-}
-
-/// Ed25519 key pair from a 32-byte seed. `private_key` is the seed.
-#[frb(sync)]
-pub fn ed25519_seed_keypair(seed: Vec<u8>) -> CryptoResult<KeyPairBytes> {
-    let seed = Zeroizing::new(seed);
-    let public_key = ed25519::public_key(&seed).map_err(primitive_error)?;
-    Ok(KeyPairBytes {
-        public_key: public_key.to_vec(),
-        private_key: seed.to_vec(),
-    })
-}
-
-#[frb(sync)]
-pub fn ed25519_sign(seed: Vec<u8>, message: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let seed = Zeroizing::new(seed);
-    ed25519::sign(&seed, &message)
-        .map(|signature| signature.to_vec())
         .map_err(primitive_error)
 }
 
@@ -223,25 +99,6 @@ pub fn xwing_decapsulate(ciphertext: Vec<u8>, seed: Vec<u8>) -> CryptoResult<Vec
         .and_then(|pair| pair.decapsulate(&ciphertext))
         .map(|shared| shared.to_vec())
         .map_err(primitive_error)
-}
-
-/// ML-DSA-65 public key from a 32-byte seed (mldsa-native).
-#[frb(sync)]
-pub fn mldsa65_public_key(seed: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let seed = Zeroizing::new(seed);
-    palladin_mldsa::SigningKey::from_seed(&seed)
-        .and_then(|key| key.public_key())
-        .map(|key| key.to_vec())
-        .map_err(mldsa_error)
-}
-
-/// Hedged ML-DSA-65 signing.
-#[frb(sync)]
-pub fn mldsa65_sign(seed: Vec<u8>, message: Vec<u8>, context: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let seed = Zeroizing::new(seed);
-    palladin_mldsa::SigningKey::from_seed(&seed)
-        .and_then(|key| key.sign(&message, &context))
-        .map_err(mldsa_error)
 }
 
 #[frb(sync)]

@@ -86,10 +86,9 @@ impl SecretKeyHandle {
         )))
     }
 
-    /// Transitional (decision 34): the bytes for a consumer that still takes them. Removed
-    /// with the byte APIs after the second consumer round.
-    #[frb(sync)]
-    pub fn export_bytes(&self) -> Vec<u8> {
+    /// The bytes for test assertions only; see `test_vectors::export_key_bytes`.
+    #[cfg(feature = "test-vectors")]
+    pub(crate) fn bytes_for_tests(&self) -> Vec<u8> {
         self.0
             .require(&[self.0.kind()])
             .map(<[u8]>::to_vec)

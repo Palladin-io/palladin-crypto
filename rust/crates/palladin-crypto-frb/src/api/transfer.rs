@@ -145,27 +145,6 @@ pub fn qr_sign_in_seal(
     .map_err(core_error)
 }
 
-#[frb(sync)]
-pub fn qr_sign_in_open(
-    account_id: String,
-    sign_in_id: String,
-    challenge: String,
-    seed: Vec<u8>,
-    kem_ciphertext: String,
-    ciphertext: String,
-) -> CryptoResult<Vec<u8>> {
-    let seed = Zeroizing::new(seed);
-    let session = QrSignInSession {
-        account_id: &account_id,
-        sign_in_id: &sign_in_id,
-        challenge: &challenge,
-        recipient_public_key_digest: "",
-    };
-    qr_sign_in::open(&session, &seed, &kem_ciphertext, &ciphertext)
-        .map(|plaintext| plaintext.to_vec())
-        .map_err(core_error)
-}
-
 /// Opens a one-time recovery challenge (version 1 sealed box, version 2 X-Wing) and returns
 /// the proof.
 #[frb(sync)]

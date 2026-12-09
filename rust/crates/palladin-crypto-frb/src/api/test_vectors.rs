@@ -7,16 +7,26 @@
 use flutter_rust_bridge::frb;
 
 use super::error::{CryptoResult, PalladinCryptoException};
-use super::primitives::EncapsulationBytes;
+use super::identity::IdentityKeyMaterial;
+use super::primitives::{EncapsulationBytes, KeyPairBytes};
+use super::script::OpenedScriptPackage;
 use super::transfer::TransferEnvelope;
 
 #[cfg(feature = "test-vectors")]
 use {
+    super::identity::outputs,
+    super::primitives::{mldsa_error, primitive_error},
+    super::protocol::json,
+    super::script::ScriptReferenceSecret,
+    super::transfer::core_error,
     super::{primitives, protocol, transfer},
+    palladin_crypto::account_kdf,
     palladin_crypto::device_pairing::{self, PairingSession},
     palladin_crypto::qr_sign_in::{self, QrSignInMaterial, QrSignInSession},
+    palladin_crypto::script_execution_producer as producer,
     palladin_crypto::{key_wrapper_api, signature_suite_api, vault_entry},
-    palladin_crypto_primitives::xwing,
+    palladin_crypto_primitives::argon2id::{self, Argon2idParams},
+    palladin_crypto_primitives::{aead, ed25519, kdf, sealed_box, secretbox, x25519, xwing},
     serde_json::Value,
     zeroize::Zeroizing,
 };
@@ -327,6 +337,351 @@ pub fn encrypt_vault_envelope_for_vectors(
         )
         .map(|(nonce, ciphertext)| super::vault::VaultEnvelopeCiphertext { nonce, ciphertext })
         .map_err(transfer::core_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+// Byte-key primitives and KDF stages kept only to build test inputs (decision 34).
+
+#[frb(sync)]
+pub fn hmac_sha256(key: Vec<u8>, message: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let key = Zeroizing::new(key);
+        let message = Zeroizing::new(message);
+        Ok(kdf::hmac_sha256(&key, &message).to_vec())
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// libsodium `crypto_secretbox_easy` (XSalsa20-Poly1305).
+#[frb(sync)]
+pub fn secretbox_seal(plaintext: Vec<u8>, nonce: Vec<u8>, key: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let plaintext = Zeroizing::new(plaintext);
+        let key = Zeroizing::new(key);
+        secretbox::seal(&key, &nonce, &plaintext).map_err(primitive_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// libsodium `crypto_secretbox_open_easy`; every failure has libsodium's message.
+#[frb(sync)]
+pub fn secretbox_open(ciphertext: Vec<u8>, nonce: Vec<u8>, key: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let key = Zeroizing::new(key);
+        secretbox::open(&key, &nonce, &ciphertext).map_err(|_| {
+            PalladinCryptoException::new("Error", "wrong secret key for the given ciphertext")
+        })
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// libsodium `crypto_aead_xchacha20poly1305_ietf_encrypt`: `ciphertext || tag(16)`.
+#[frb(sync)]
+pub fn xchacha_seal(
+    plaintext: Vec<u8>,
+    aad: Vec<u8>,
+    nonce: Vec<u8>,
+    key: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let plaintext = Zeroizing::new(plaintext);
+        let key = Zeroizing::new(key);
+        aead::xchacha20poly1305_seal(&key, &nonce, &plaintext, &aad).map_err(primitive_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[frb(sync)]
+pub fn xchacha_open(
+    ciphertext: Vec<u8>,
+    aad: Vec<u8>,
+    nonce: Vec<u8>,
+    key: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let key = Zeroizing::new(key);
+        aead::xchacha20poly1305_open(&key, &nonce, &ciphertext, &aad).map_err(|_| {
+            PalladinCryptoException::new("Error", "ciphertext cannot be decrypted using that key")
+        })
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// libsodium `crypto_box_seal`.
+#[frb(sync)]
+pub fn box_seal(plaintext: Vec<u8>, recipient_public_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let plaintext = Zeroizing::new(plaintext);
+        sealed_box::seal(&plaintext, &recipient_public_key).map_err(primitive_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// libsodium `crypto_box_seal_open`.
+#[frb(sync)]
+pub fn box_seal_open(
+    sealed: Vec<u8>,
+    public_key: Vec<u8>,
+    private_key: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let private_key = Zeroizing::new(private_key);
+        sealed_box::open(&sealed, &public_key, &private_key)
+            .map(|plaintext| plaintext.to_vec())
+            .map_err(|_| {
+                PalladinCryptoException::new("Error", "incorrect key pair for the given ciphertext")
+            })
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[frb(sync)]
+pub fn box_keypair() -> CryptoResult<KeyPairBytes> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let (private_key, public_key) = x25519::generate().map_err(primitive_error)?;
+        Ok(KeyPairBytes {
+            public_key: public_key.to_vec(),
+            private_key: private_key.to_vec(),
+        })
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// Argon2id raw hash, byte-identical to libsodium `crypto_pwhash` (ALG_ARGON2ID13).
+/// Runs on a worker thread, never on the Dart UI isolate.
+pub fn argon2id(
+    password: Vec<u8>,
+    salt: Vec<u8>,
+    memory_kib: u32,
+    iterations: u32,
+    parallelism: u32,
+    output_bytes: u32,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let password = Zeroizing::new(password);
+        let params = Argon2idParams {
+            memory_kib,
+            iterations,
+            parallelism,
+            output_bytes: output_bytes as usize,
+        };
+        argon2id::derive(&password, &salt, params)
+            .map(|output| output.to_vec())
+            .map_err(primitive_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// Ed25519 key pair from a 32-byte seed. `private_key` is the seed.
+#[frb(sync)]
+pub fn ed25519_seed_keypair(seed: Vec<u8>) -> CryptoResult<KeyPairBytes> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let seed = Zeroizing::new(seed);
+        let public_key = ed25519::public_key(&seed).map_err(primitive_error)?;
+        Ok(KeyPairBytes {
+            public_key: public_key.to_vec(),
+            private_key: seed.to_vec(),
+        })
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[frb(sync)]
+pub fn ed25519_sign(seed: Vec<u8>, message: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let seed = Zeroizing::new(seed);
+        ed25519::sign(&seed, &message)
+            .map(|signature| signature.to_vec())
+            .map_err(primitive_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// ML-DSA-65 public key from a 32-byte seed (mldsa-native).
+#[frb(sync)]
+pub fn mldsa65_public_key(seed: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let seed = Zeroizing::new(seed);
+        palladin_mldsa::SigningKey::from_seed(&seed)
+            .and_then(|key| key.public_key())
+            .map(|key| key.to_vec())
+            .map_err(mldsa_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// Hedged ML-DSA-65 signing.
+#[frb(sync)]
+pub fn mldsa65_sign(seed: Vec<u8>, message: Vec<u8>, context: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let seed = Zeroizing::new(seed);
+        palladin_mldsa::SigningKey::from_seed(&seed)
+            .and_then(|key| key.sign(&message, &context))
+            .map_err(mldsa_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[frb(sync)]
+pub fn identity_v1_outputs_from_root(
+    root: Vec<u8>,
+    account_id: String,
+    salt: Vec<u8>,
+) -> CryptoResult<IdentityKeyMaterial> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let root = Zeroizing::new(root);
+        account_kdf::derive_v1_outputs_from_root(&root, &account_id, &salt)
+            .map_err(|_| {
+                PalladinCryptoException::new(
+                    "TypeError",
+                    "Identity account ID must be an RFC 4122 UUID",
+                )
+            })
+            .and_then(outputs)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[frb(sync)]
+pub fn identity_v2_prehash(password: Vec<u8>, account_secret: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let password = Zeroizing::new(password);
+        let account_secret = Zeroizing::new(account_secret);
+        account_kdf::account_secret_password_prehash(&password, &account_secret)
+            .map(|prehash| prehash.to_vec())
+            .map_err(|error_value| PalladinCryptoException::new("Error", error_value))
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[frb(sync)]
+pub fn identity_v2_outputs_from_root(
+    root: Vec<u8>,
+    account_id: String,
+    salt: Vec<u8>,
+) -> CryptoResult<IdentityKeyMaterial> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let root = Zeroizing::new(root);
+        account_kdf::derive_v2_outputs_from_root(&root, &account_id, &salt)
+            .map_err(|_| {
+                PalladinCryptoException::new(
+                    "Error",
+                    "UUID must be canonical lowercase RFC 4122 text",
+                )
+            })
+            .and_then(outputs)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[frb(sync)]
+pub fn qr_sign_in_open(
+    account_id: String,
+    sign_in_id: String,
+    challenge: String,
+    seed: Vec<u8>,
+    kem_ciphertext: String,
+    ciphertext: String,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let seed = Zeroizing::new(seed);
+        let session = QrSignInSession {
+            account_id: &account_id,
+            sign_in_id: &sign_in_id,
+            challenge: &challenge,
+            recipient_public_key_digest: "",
+        };
+        qr_sign_in::open(&session, &seed, &kem_ciphertext, &ciphertext)
+            .map(|plaintext| plaintext.to_vec())
+            .map_err(core_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// `openScriptExecutionPackage` against the expected context from authenticated state.
+#[frb(sync)]
+pub fn script_open_package(
+    package_json: String,
+    recipient_key_suite_id: String,
+    recipient_private_key: Vec<u8>,
+    expected_json: String,
+) -> CryptoResult<OpenedScriptPackage> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let private_key = Zeroizing::new(recipient_private_key);
+        let opened = producer::open_package(
+            &json(&package_json),
+            &recipient_key_suite_id,
+            &private_key,
+            &json(&expected_json),
+        )
+        .map_err(core_error)?;
+        Ok(OpenedScriptPackage {
+            binding_and_manifest_json: serde_json::json!({
+                "binding": opened.binding,
+                "manifest": opened.manifest,
+            })
+            .to_string(),
+            entries: opened
+                .entries
+                .into_iter()
+                .map(
+                    |(entry_id, entry_revision, payload)| ScriptReferenceSecret {
+                        entry_id,
+                        entry_revision,
+                        encoded_member_secret: payload.to_vec(),
+                    },
+                )
+                .collect(),
+        })
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// The bytes of a key handle, only to compare a test result with a vector. Production builds
+/// have no byte export apart from the Master Key device envelope (decision 27).
+#[frb(sync)]
+pub fn export_key_bytes(key: &super::handle::SecretKeyHandle) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        Ok(key.bytes_for_tests())
     }
     #[cfg(not(feature = "test-vectors"))]
     unavailable()

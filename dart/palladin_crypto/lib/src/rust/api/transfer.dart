@@ -96,22 +96,6 @@ TransferEnvelope qrSignInSeal({
   accountSecret: accountSecret,
 );
 
-Uint8List qrSignInOpen({
-  required String accountId,
-  required String signInId,
-  required String challenge,
-  required List<int> seed,
-  required String kemCiphertext,
-  required String ciphertext,
-}) => RustLib.instance.api.crateApiTransferQrSignInOpen(
-  accountId: accountId,
-  signInId: signInId,
-  challenge: challenge,
-  seed: seed,
-  kemCiphertext: kemCiphertext,
-  ciphertext: ciphertext,
-);
-
 /// Opens a one-time recovery challenge (version 1 sealed box, version 2 X-Wing) and returns
 /// the proof.
 Uint8List openAccountRecoveryChallenge({

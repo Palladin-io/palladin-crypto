@@ -34,34 +34,6 @@ Future<IdentityKeyMaterial> identityV2Derive({
   kdfSalt: kdfSalt,
 );
 
-IdentityKeyMaterial identityV1OutputsFromRoot({
-  required List<int> root,
-  required String accountId,
-  required List<int> salt,
-}) => RustLib.instance.api.crateApiIdentityIdentityV1OutputsFromRoot(
-  root: root,
-  accountId: accountId,
-  salt: salt,
-);
-
-Uint8List identityV2Prehash({
-  required List<int> password,
-  required List<int> accountSecret,
-}) => RustLib.instance.api.crateApiIdentityIdentityV2Prehash(
-  password: password,
-  accountSecret: accountSecret,
-);
-
-IdentityKeyMaterial identityV2OutputsFromRoot({
-  required List<int> root,
-  required String accountId,
-  required List<int> salt,
-}) => RustLib.instance.api.crateApiIdentityIdentityV2OutputsFromRoot(
-  root: root,
-  accountId: accountId,
-  salt: salt,
-);
-
 String formatSecretKey({
   required String accountId,
   required List<int> accountSecret,

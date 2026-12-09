@@ -28,7 +28,7 @@ impl IdentityKeyMaterial {
     }
 }
 
-fn outputs(value: IdentityOutputs) -> CryptoResult<IdentityKeyMaterial> {
+pub(crate) fn outputs(value: IdentityOutputs) -> CryptoResult<IdentityKeyMaterial> {
     Ok(IdentityKeyMaterial {
         auth_credential: value.auth_credential.to_vec(),
         master_key: Some(SecretKeyHandle::wrap(
@@ -65,46 +65,6 @@ pub fn identity_v2_derive(
     let account_secret = Zeroizing::new(account_secret);
     account_kdf::derive_v2(&password, &account_secret, &account_id, &kdf_salt)
         .map_err(|error_value| PalladinCryptoException::new("Error", error_value))
-        .and_then(outputs)
-}
-
-#[frb(sync)]
-pub fn identity_v1_outputs_from_root(
-    root: Vec<u8>,
-    account_id: String,
-    salt: Vec<u8>,
-) -> CryptoResult<IdentityKeyMaterial> {
-    let root = Zeroizing::new(root);
-    account_kdf::derive_v1_outputs_from_root(&root, &account_id, &salt)
-        .map_err(|_| {
-            PalladinCryptoException::new(
-                "TypeError",
-                "Identity account ID must be an RFC 4122 UUID",
-            )
-        })
-        .and_then(outputs)
-}
-
-#[frb(sync)]
-pub fn identity_v2_prehash(password: Vec<u8>, account_secret: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let password = Zeroizing::new(password);
-    let account_secret = Zeroizing::new(account_secret);
-    account_kdf::account_secret_password_prehash(&password, &account_secret)
-        .map(|prehash| prehash.to_vec())
-        .map_err(|error_value| PalladinCryptoException::new("Error", error_value))
-}
-
-#[frb(sync)]
-pub fn identity_v2_outputs_from_root(
-    root: Vec<u8>,
-    account_id: String,
-    salt: Vec<u8>,
-) -> CryptoResult<IdentityKeyMaterial> {
-    let root = Zeroizing::new(root);
-    account_kdf::derive_v2_outputs_from_root(&root, &account_id, &salt)
-        .map_err(|_| {
-            PalladinCryptoException::new("Error", "UUID must be canonical lowercase RFC 4122 text")
-        })
         .and_then(outputs)
 }
 

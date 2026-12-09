@@ -8,7 +8,7 @@ import 'error.dart';
 import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `carried_kind`, `core_error`, `json`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
+// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `carried_kind`, `core_error`, `envelope_key`, `json`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
 
 /// Canonical `PLDNENV2` AAD of a descriptor model and its purpose extension.
 Uint8List encodeEnvelopeAad({

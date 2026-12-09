@@ -53,19 +53,6 @@ String scriptSealPackage({
   refreshOfJson: refreshOfJson,
 );
 
-/// `openScriptExecutionPackage` against the expected context from authenticated state.
-OpenedScriptPackage scriptOpenPackage({
-  required String packageJson,
-  required String recipientKeySuiteId,
-  required List<int> recipientPrivateKey,
-  required String expectedJson,
-}) => RustLib.instance.api.crateApiScriptScriptOpenPackage(
-  packageJson: packageJson,
-  recipientKeySuiteId: recipientKeySuiteId,
-  recipientPrivateKey: recipientPrivateKey,
-  expectedJson: expectedJson,
-);
-
 /// Opened package: `{binding, manifest}` JSON plus each entry's grant payload bytes.
 class OpenedScriptPackage {
   final String bindingAndManifestJson;

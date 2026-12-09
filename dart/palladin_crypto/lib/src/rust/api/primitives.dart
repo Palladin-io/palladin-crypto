@@ -31,115 +31,11 @@ Uint8List hkdfSha256({
   length: length,
 );
 
-Uint8List hmacSha256({required List<int> key, required List<int> message}) =>
-    RustLib.instance.api.crateApiPrimitivesHmacSha256(
-      key: key,
-      message: message,
-    );
-
-/// libsodium `crypto_secretbox_easy` (XSalsa20-Poly1305).
-Uint8List secretboxSeal({
-  required List<int> plaintext,
-  required List<int> nonce,
-  required List<int> key,
-}) => RustLib.instance.api.crateApiPrimitivesSecretboxSeal(
-  plaintext: plaintext,
-  nonce: nonce,
-  key: key,
-);
-
-/// libsodium `crypto_secretbox_open_easy`; every failure has libsodium's message.
-Uint8List secretboxOpen({
-  required List<int> ciphertext,
-  required List<int> nonce,
-  required List<int> key,
-}) => RustLib.instance.api.crateApiPrimitivesSecretboxOpen(
-  ciphertext: ciphertext,
-  nonce: nonce,
-  key: key,
-);
-
-/// libsodium `crypto_aead_xchacha20poly1305_ietf_encrypt`: `ciphertext || tag(16)`.
-Uint8List xchachaSeal({
-  required List<int> plaintext,
-  required List<int> aad,
-  required List<int> nonce,
-  required List<int> key,
-}) => RustLib.instance.api.crateApiPrimitivesXchachaSeal(
-  plaintext: plaintext,
-  aad: aad,
-  nonce: nonce,
-  key: key,
-);
-
-Uint8List xchachaOpen({
-  required List<int> ciphertext,
-  required List<int> aad,
-  required List<int> nonce,
-  required List<int> key,
-}) => RustLib.instance.api.crateApiPrimitivesXchachaOpen(
-  ciphertext: ciphertext,
-  aad: aad,
-  nonce: nonce,
-  key: key,
-);
-
-/// libsodium `crypto_box_seal`.
-Uint8List boxSeal({
-  required List<int> plaintext,
-  required List<int> recipientPublicKey,
-}) => RustLib.instance.api.crateApiPrimitivesBoxSeal(
-  plaintext: plaintext,
-  recipientPublicKey: recipientPublicKey,
-);
-
-/// libsodium `crypto_box_seal_open`.
-Uint8List boxSealOpen({
-  required List<int> sealed,
-  required List<int> publicKey,
-  required List<int> privateKey,
-}) => RustLib.instance.api.crateApiPrimitivesBoxSealOpen(
-  sealed: sealed,
-  publicKey: publicKey,
-  privateKey: privateKey,
-);
-
-KeyPairBytes boxKeypair() =>
-    RustLib.instance.api.crateApiPrimitivesBoxKeypair();
-
 /// libsodium `crypto_scalarmult_base`.
 Uint8List scalarMultBase({required List<int> privateKey}) => RustLib
     .instance
     .api
     .crateApiPrimitivesScalarMultBase(privateKey: privateKey);
-
-/// Argon2id raw hash, byte-identical to libsodium `crypto_pwhash` (ALG_ARGON2ID13).
-/// Runs on a worker thread, never on the Dart UI isolate.
-Future<Uint8List> argon2Id({
-  required List<int> password,
-  required List<int> salt,
-  required int memoryKib,
-  required int iterations,
-  required int parallelism,
-  required int outputBytes,
-}) => RustLib.instance.api.crateApiPrimitivesArgon2Id(
-  password: password,
-  salt: salt,
-  memoryKib: memoryKib,
-  iterations: iterations,
-  parallelism: parallelism,
-  outputBytes: outputBytes,
-);
-
-/// Ed25519 key pair from a 32-byte seed. `private_key` is the seed.
-KeyPairBytes ed25519SeedKeypair({required List<int> seed}) =>
-    RustLib.instance.api.crateApiPrimitivesEd25519SeedKeypair(seed: seed);
-
-Uint8List ed25519Sign({required List<int> seed, required List<int> message}) =>
-    RustLib.instance.api.crateApiPrimitivesEd25519Sign(
-      seed: seed,
-      message: message,
-    );
 
 bool ed25519Verify({
   required List<int> publicKey,
@@ -167,21 +63,6 @@ Uint8List xwingDecapsulate({
 }) => RustLib.instance.api.crateApiPrimitivesXwingDecapsulate(
   ciphertext: ciphertext,
   seed: seed,
-);
-
-/// ML-DSA-65 public key from a 32-byte seed (mldsa-native).
-Uint8List mldsa65PublicKey({required List<int> seed}) =>
-    RustLib.instance.api.crateApiPrimitivesMldsa65PublicKey(seed: seed);
-
-/// Hedged ML-DSA-65 signing.
-Uint8List mldsa65Sign({
-  required List<int> seed,
-  required List<int> message,
-  required List<int> context,
-}) => RustLib.instance.api.crateApiPrimitivesMldsa65Sign(
-  seed: seed,
-  message: message,
-  context: context,
 );
 
 bool mldsa65Verify({

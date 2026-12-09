@@ -119,39 +119,3 @@ pub struct OpenedScriptPackage {
     pub binding_and_manifest_json: String,
     pub entries: Vec<ScriptReferenceSecret>,
 }
-
-/// `openScriptExecutionPackage` against the expected context from authenticated state.
-#[frb(sync)]
-pub fn script_open_package(
-    package_json: String,
-    recipient_key_suite_id: String,
-    recipient_private_key: Vec<u8>,
-    expected_json: String,
-) -> CryptoResult<OpenedScriptPackage> {
-    let private_key = Zeroizing::new(recipient_private_key);
-    let opened = producer::open_package(
-        &json(&package_json),
-        &recipient_key_suite_id,
-        &private_key,
-        &json(&expected_json),
-    )
-    .map_err(core_error)?;
-    Ok(OpenedScriptPackage {
-        binding_and_manifest_json: serde_json::json!({
-            "binding": opened.binding,
-            "manifest": opened.manifest,
-        })
-        .to_string(),
-        entries: opened
-            .entries
-            .into_iter()
-            .map(
-                |(entry_id, entry_revision, payload)| ScriptReferenceSecret {
-                    entry_id,
-                    entry_revision,
-                    encoded_member_secret: payload.to_vec(),
-                },
-            )
-            .collect(),
-    })
-}

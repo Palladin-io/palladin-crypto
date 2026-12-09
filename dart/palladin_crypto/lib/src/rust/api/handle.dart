@@ -11,10 +11,6 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>>
 abstract class SecretKeyHandle implements RustOpaqueInterface {
-  /// Transitional (decision 34): the bytes for a consumer that still takes them. Removed
-  /// with the byte APIs after the second consumer round.
-  Uint8List exportBytes();
-
   /// The Master Key for the native biometric device envelope only (decision 27).
   Uint8List exportForDeviceEnvelope();
 

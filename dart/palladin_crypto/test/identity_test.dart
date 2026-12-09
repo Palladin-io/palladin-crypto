@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:palladin_crypto/palladin_crypto.dart';
+import 'package:palladin_crypto/test_vectors.dart';
 
 import 'vectors.dart';
 
@@ -24,7 +25,7 @@ void main() {
     );
     expect(outputs.authCredential, b64url(expected['authCredentialBase64url']));
     expect(
-      outputs.takeMasterKey().exportBytes(),
+      exportKeyBytes(key: outputs.takeMasterKey()),
       b64url(expected['masterKeyBase64url']),
     );
   });
@@ -73,9 +74,12 @@ void main() {
     final second = await derive();
     final firstKey = first.takeMasterKey();
     expect(firstKey.kind, 'master-key');
-    expect(firstKey.exportBytes(), hasLength(32));
-    expect(firstKey.exportBytes(), second.takeMasterKey().exportBytes());
-    expect(first.authCredential, isNot(firstKey.exportBytes()));
+    expect(exportKeyBytes(key: firstKey), hasLength(32));
+    expect(
+      exportKeyBytes(key: firstKey),
+      exportKeyBytes(key: second.takeMasterKey()),
+    );
+    expect(first.authCredential, isNot(exportKeyBytes(key: firstKey)));
     // The Master Key is taken once.
     expect(first.takeMasterKey, throwsA(isA<PalladinCryptoException>()));
   });
@@ -89,7 +93,7 @@ void main() {
       accountId: v7,
       salt: salt,
     );
-    expect(outputs.takeMasterKey().exportBytes(), hasLength(32));
+    expect(exportKeyBytes(key: outputs.takeMasterKey()), hasLength(32));
     expect(
       () => identityV2OutputsFromRoot(
         root: root,

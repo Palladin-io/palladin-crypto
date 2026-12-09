@@ -5,8 +5,11 @@
 
 import '../frb_generated.dart';
 import 'error.dart';
+import 'handle.dart';
+import 'identity.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'primitives.dart';
+import 'script.dart';
 import 'transfer.dart';
 import 'vault.dart';
 
@@ -169,3 +172,184 @@ VaultEnvelopeCiphertext encryptVaultEnvelopeForVectors({
   key: key,
   nonce: nonce,
 );
+
+Uint8List hmacSha256({required List<int> key, required List<int> message}) =>
+    RustLib.instance.api.crateApiTestVectorsHmacSha256(
+      key: key,
+      message: message,
+    );
+
+/// libsodium `crypto_secretbox_easy` (XSalsa20-Poly1305).
+Uint8List secretboxSeal({
+  required List<int> plaintext,
+  required List<int> nonce,
+  required List<int> key,
+}) => RustLib.instance.api.crateApiTestVectorsSecretboxSeal(
+  plaintext: plaintext,
+  nonce: nonce,
+  key: key,
+);
+
+/// libsodium `crypto_secretbox_open_easy`; every failure has libsodium's message.
+Uint8List secretboxOpen({
+  required List<int> ciphertext,
+  required List<int> nonce,
+  required List<int> key,
+}) => RustLib.instance.api.crateApiTestVectorsSecretboxOpen(
+  ciphertext: ciphertext,
+  nonce: nonce,
+  key: key,
+);
+
+/// libsodium `crypto_aead_xchacha20poly1305_ietf_encrypt`: `ciphertext || tag(16)`.
+Uint8List xchachaSeal({
+  required List<int> plaintext,
+  required List<int> aad,
+  required List<int> nonce,
+  required List<int> key,
+}) => RustLib.instance.api.crateApiTestVectorsXchachaSeal(
+  plaintext: plaintext,
+  aad: aad,
+  nonce: nonce,
+  key: key,
+);
+
+Uint8List xchachaOpen({
+  required List<int> ciphertext,
+  required List<int> aad,
+  required List<int> nonce,
+  required List<int> key,
+}) => RustLib.instance.api.crateApiTestVectorsXchachaOpen(
+  ciphertext: ciphertext,
+  aad: aad,
+  nonce: nonce,
+  key: key,
+);
+
+/// libsodium `crypto_box_seal`.
+Uint8List boxSeal({
+  required List<int> plaintext,
+  required List<int> recipientPublicKey,
+}) => RustLib.instance.api.crateApiTestVectorsBoxSeal(
+  plaintext: plaintext,
+  recipientPublicKey: recipientPublicKey,
+);
+
+/// libsodium `crypto_box_seal_open`.
+Uint8List boxSealOpen({
+  required List<int> sealed,
+  required List<int> publicKey,
+  required List<int> privateKey,
+}) => RustLib.instance.api.crateApiTestVectorsBoxSealOpen(
+  sealed: sealed,
+  publicKey: publicKey,
+  privateKey: privateKey,
+);
+
+KeyPairBytes boxKeypair() =>
+    RustLib.instance.api.crateApiTestVectorsBoxKeypair();
+
+/// Argon2id raw hash, byte-identical to libsodium `crypto_pwhash` (ALG_ARGON2ID13).
+/// Runs on a worker thread, never on the Dart UI isolate.
+Future<Uint8List> argon2Id({
+  required List<int> password,
+  required List<int> salt,
+  required int memoryKib,
+  required int iterations,
+  required int parallelism,
+  required int outputBytes,
+}) => RustLib.instance.api.crateApiTestVectorsArgon2Id(
+  password: password,
+  salt: salt,
+  memoryKib: memoryKib,
+  iterations: iterations,
+  parallelism: parallelism,
+  outputBytes: outputBytes,
+);
+
+/// Ed25519 key pair from a 32-byte seed. `private_key` is the seed.
+KeyPairBytes ed25519SeedKeypair({required List<int> seed}) =>
+    RustLib.instance.api.crateApiTestVectorsEd25519SeedKeypair(seed: seed);
+
+Uint8List ed25519Sign({required List<int> seed, required List<int> message}) =>
+    RustLib.instance.api.crateApiTestVectorsEd25519Sign(
+      seed: seed,
+      message: message,
+    );
+
+/// ML-DSA-65 public key from a 32-byte seed (mldsa-native).
+Uint8List mldsa65PublicKey({required List<int> seed}) =>
+    RustLib.instance.api.crateApiTestVectorsMldsa65PublicKey(seed: seed);
+
+/// Hedged ML-DSA-65 signing.
+Uint8List mldsa65Sign({
+  required List<int> seed,
+  required List<int> message,
+  required List<int> context,
+}) => RustLib.instance.api.crateApiTestVectorsMldsa65Sign(
+  seed: seed,
+  message: message,
+  context: context,
+);
+
+IdentityKeyMaterial identityV1OutputsFromRoot({
+  required List<int> root,
+  required String accountId,
+  required List<int> salt,
+}) => RustLib.instance.api.crateApiTestVectorsIdentityV1OutputsFromRoot(
+  root: root,
+  accountId: accountId,
+  salt: salt,
+);
+
+Uint8List identityV2Prehash({
+  required List<int> password,
+  required List<int> accountSecret,
+}) => RustLib.instance.api.crateApiTestVectorsIdentityV2Prehash(
+  password: password,
+  accountSecret: accountSecret,
+);
+
+IdentityKeyMaterial identityV2OutputsFromRoot({
+  required List<int> root,
+  required String accountId,
+  required List<int> salt,
+}) => RustLib.instance.api.crateApiTestVectorsIdentityV2OutputsFromRoot(
+  root: root,
+  accountId: accountId,
+  salt: salt,
+);
+
+Uint8List qrSignInOpen({
+  required String accountId,
+  required String signInId,
+  required String challenge,
+  required List<int> seed,
+  required String kemCiphertext,
+  required String ciphertext,
+}) => RustLib.instance.api.crateApiTestVectorsQrSignInOpen(
+  accountId: accountId,
+  signInId: signInId,
+  challenge: challenge,
+  seed: seed,
+  kemCiphertext: kemCiphertext,
+  ciphertext: ciphertext,
+);
+
+/// `openScriptExecutionPackage` against the expected context from authenticated state.
+OpenedScriptPackage scriptOpenPackage({
+  required String packageJson,
+  required String recipientKeySuiteId,
+  required List<int> recipientPrivateKey,
+  required String expectedJson,
+}) => RustLib.instance.api.crateApiTestVectorsScriptOpenPackage(
+  packageJson: packageJson,
+  recipientKeySuiteId: recipientKeySuiteId,
+  recipientPrivateKey: recipientPrivateKey,
+  expectedJson: expectedJson,
+);
+
+/// The bytes of a key handle, only to compare a test result with a vector. Production builds
+/// have no byte export apart from the Master Key device envelope (decision 27).
+Uint8List exportKeyBytes({required SecretKeyHandle key}) =>
+    RustLib.instance.api.crateApiTestVectorsExportKeyBytes(key: key);
