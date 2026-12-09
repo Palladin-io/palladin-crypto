@@ -400,7 +400,10 @@ fn maximum_ciphertext_bytes(profile_name: &str) -> Option<usize> {
 }
 
 /// `decodeBase64Url(value, maximumBytes)` of the TypeScript client, error for error.
-fn decode_base64_url_js(value: Option<&Value>, maximum: Option<usize>) -> Result<Vec<u8>, JsError> {
+pub(crate) fn decode_base64_url_js(
+    value: Option<&Value>,
+    maximum: Option<usize>,
+) -> Result<Vec<u8>, JsError> {
     let type_error = || JsError {
         kind: "TypeError",
         message: "base64url value must be a string".into(),

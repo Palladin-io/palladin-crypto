@@ -44,6 +44,7 @@ pub mod unicode {
     pub use crate::vault_plaintext::js::{is_nfc, to_nfc};
 }
 pub mod vault_entry;
+pub mod vault_key_wrapping;
 pub mod vault_object;
 pub mod vault_plaintext;
 mod vault_signing;
