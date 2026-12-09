@@ -5,6 +5,7 @@
 //! `Kind` names the TypeScript error class or contract code the facade rethrows. No error ever
 //! carries key material or plaintext.
 
+mod asset;
 mod encoding;
 mod entry;
 mod generators;

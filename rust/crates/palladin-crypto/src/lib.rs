@@ -20,7 +20,9 @@ pub mod js_value;
 mod key_wrapper;
 pub mod key_wrapper_api;
 mod manifest;
+pub mod member_search_index;
 mod pairing;
+pub mod presentation_asset;
 pub mod qr_sign_in;
 mod reason;
 pub mod reason_open;
@@ -291,6 +293,11 @@ impl<const N: usize> Fixed<'_, N> {
 #[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
 #[cfg_attr(feature = "test-vectors", doc = "```no_run")]
 #[doc = "let _ = palladin_crypto::account_private_key::seal_account_private_key_with_nonce;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::presentation_asset::seal_presentation_asset_with_nonce;"]
 #[doc = "```"]
 #[doc(hidden)]
 pub mod test_vectors_gate {}

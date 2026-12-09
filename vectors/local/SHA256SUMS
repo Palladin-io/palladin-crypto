@@ -4,3 +4,5 @@ f6512e00fcf5c508138cbf51776aaa72b21b1a6d3f3e1d5d50bebeba8440d327  ./account-reco
 a5c219fd38acf08f060cd04487c9e88f666c039800ebb2753074587c8445cf41  ./entry-share-v1.json
 c0925e4280e77fc1553aa8f4ec6fa70f02c24efafcebf1c4ae2f00379e836c5b  ./envelope-xchacha-hkdf.json
 5137f157ab8b71af770b068d3f9909ac5dce5a0d720c5bab32eb7091f1ace995  ./jcs-fraction-numbers.json
+caaba38e70cba4be8e983a0e57daaba9f9460810d0cbe810fb1913a7e4122d73  ./member-search-index-v1/vectors.json
+495ba55d6b9fd93ce2943b3efd2712770dfaed915c22a49860e9710971c909cd  ./presentation-asset-v1/vectors.json
