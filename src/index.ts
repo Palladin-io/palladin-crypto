@@ -35,6 +35,7 @@ export {
   RECOVERY_KEY_SALT_BYTES,
   AUTH_SALT_BYTES,
   deriveKey,
+  deriveRecoveryKeyHandle,
 } from './argon2'
 
 // --- Identity password KDF v1 (Argon2id account root + HKDF domains) ---

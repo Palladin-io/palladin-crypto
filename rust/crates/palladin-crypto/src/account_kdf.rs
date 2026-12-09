@@ -77,6 +77,30 @@ pub fn canonical_uuid_bytes(account_id: &str) -> Result<[u8; 16], CryptoError> {
     uuid_bytes_any_case(account_id)
 }
 
+/// The Recovery Key profile (web `deriveKey`, Dart `deriveRecoveryKey`): Argon2id with
+/// m = 19 456 KiB, t = 2, p = 1 and a 32-byte output.
+pub const RECOVERY_KEY_ARGON2_PARAMS: Argon2idParams = Argon2idParams {
+    memory_kib: 19_456,
+    iterations: 2,
+    parallelism: 1,
+    output_bytes: 32,
+};
+
+/// The Recovery Key from the recovery phrase exactly as entered (UTF-8, no normalization) and
+/// its salt, as a handle; the key never leaves the core.
+pub fn derive_recovery_key(
+    mnemonic: &str,
+    salt: &[u8],
+) -> Result<crate::key_handle::SecretKey, CryptoError> {
+    let key = argon2id::derive(mnemonic.as_bytes(), salt, RECOVERY_KEY_ARGON2_PARAMS)
+        .map_err(|_| CryptoError::InvalidLength)?;
+    crate::key_handle::SecretKey::new(
+        crate::key_handle::KeyKind::RecoveryKey,
+        Zeroizing::new(key.to_vec()),
+    )
+    .map_err(|_| CryptoError::InvalidLength)
+}
+
 pub fn derive_v1_outputs_from_root(
     account_root: &[u8],
     account_id: &str,
@@ -317,6 +341,41 @@ pub fn parse_emergency_kit_qr(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn recovery_key_matches_the_independent_argon2id_vectors() {
+        use crate::key_handle::{KeyKind, SecretKey};
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        let document: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../vectors/local/recovery-key-v1/vectors.json"
+        ))
+        .unwrap();
+        let bytes =
+            |value: &serde_json::Value| URL_SAFE_NO_PAD.decode(value.as_str().unwrap()).unwrap();
+        for vector in document["positive"].as_array().unwrap() {
+            let key =
+                derive_recovery_key(vector["phrase"].as_str().unwrap(), &bytes(&vector["salt"]))
+                    .unwrap();
+            let expected = SecretKey::new(
+                KeyKind::RecoveryKey,
+                Zeroizing::new(bytes(&vector["recoveryKey"])),
+            )
+            .unwrap();
+            assert!(key.matches(&expected), "{}", vector["name"]);
+            let opened = crate::account_private_key::open_account_private_key(
+                &bytes(&vector["sealedPrivateKey"]),
+                key.require(&[KeyKind::RecoveryKey]).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(*opened, bytes(&vector["privateKey"]));
+        }
+        for vector in document["negative"].as_array().unwrap() {
+            assert!(
+                derive_recovery_key(vector["phrase"].as_str().unwrap(), &bytes(&vector["salt"]))
+                    .is_err()
+            );
+        }
+    }
     use super::*;
 
     const ACCOUNT: &str = "11111111-1111-4111-8111-111111111111";

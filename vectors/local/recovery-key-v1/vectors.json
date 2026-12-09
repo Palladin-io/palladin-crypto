@@ -1,0 +1,50 @@
+{
+  "contract": "palladin.recovery-key.v1",
+  "warning": "Generated synthetic test material. Never use in production.",
+  "generator": "scripts/generate-recovery-key-vectors.mjs",
+  "profile": {
+    "algorithm": "argon2id",
+    "memoryKiB": 19456,
+    "iterations": 2,
+    "parallelism": 1,
+    "outputBytes": 32
+  },
+  "positive": [
+    {
+      "name": "twenty-four-words",
+      "phrase": "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual",
+      "salt": "EREREREREREREREREREREQ",
+      "recoveryKey": "_RbeqTOH3fw-v1Iehndjs1e-eXj4KI8I0GlOXJew5xQ",
+      "privateKey": "ERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzA",
+      "sealedPrivateKey": "ERERERERERERERERERERERERERERERERD9WljyxMOwfJJ1P60slmqkPiCg0uf8f4cnjosHvs-1T1TUhMvGUaLsei_INhePJI"
+    },
+    {
+      "name": "phrase-is-not-normalized",
+      "phrase": "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual ",
+      "salt": "IiIiIiIiIiIiIiIiIiIiIg",
+      "recoveryKey": "3mO4rbFz5ZWZdLz0eIDXu0F2JGNBU2AUnjlrmIDkTWA",
+      "privateKey": "IiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QEE",
+      "sealedPrivateKey": "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiob447n1fftrgPBFi9VBj0uZ-adyhaoAfpf_-DrH53LadPJ_FZMmhcTkqehAN_MZg"
+    },
+    {
+      "name": "non-ascii-is-hashed-as-utf8",
+      "phrase": "zażółć gęślą jaźń",
+      "salt": "MzMzMzMzMzMzMzMzMzMzMw",
+      "recoveryKey": "r44kS9rpnhzg9u3uVFeGekgv5QUN_VcMzzEWxf9f1tY",
+      "privateKey": "MzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVI",
+      "sealedPrivateKey": "MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzBYK9J3QuQ8RGiPhddq7PoMJh3mtnwQA3H0_6RXRwRwLZRx1V_ddiLoi0KwmdpD4t"
+    }
+  ],
+  "negative": [
+    {
+      "name": "empty-phrase",
+      "phrase": "",
+      "salt": "AQEBAQEBAQEBAQEBAQEBAQ"
+    },
+    {
+      "name": "short-salt",
+      "phrase": "abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid acoustic acquire across act action actor actress actual",
+      "salt": "AQEBAQEBAQ"
+    }
+  ]
+}

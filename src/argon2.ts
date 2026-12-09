@@ -1,3 +1,5 @@
+import { call } from './core/wasm'
+import type { SecretKeyHandle } from './key-handle'
 import { getCryptoProvider } from './provider/active-provider'
 
 /**
@@ -43,4 +45,13 @@ export async function deriveKey(
   const provider = getCryptoProvider()
   await provider.ready()
   return provider.deriveKey(password, salt, ARGON2_PARAMS)
+}
+
+/**
+ * The Recovery Key ({@link ARGON2_PARAMS} over the UTF-8 recovery phrase exactly as given) as a
+ * handle: it never reaches JavaScript.
+ */
+export async function deriveRecoveryKeyHandle(phrase: string, salt: Uint8Array): Promise<SecretKeyHandle> {
+  await getCryptoProvider().ready()
+  return call((core) => core.deriveRecoveryKey(phrase, salt))
 }

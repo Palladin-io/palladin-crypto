@@ -184,3 +184,11 @@ pub fn derive_identity_v2_keys(
         .map_err(|_| error("TypeError", "Invalid Identity KDF input"))
         .and_then(identity_keys)
 }
+
+/// The Recovery Key from the recovery phrase (UTF-8, as entered) and its salt, as a handle.
+#[wasm_bindgen(js_name = deriveRecoveryKey)]
+pub fn derive_recovery_key(phrase: &str, salt: &[u8]) -> Result<SecretKeyHandle, JsError> {
+    account_kdf::derive_recovery_key(phrase, salt)
+        .map(SecretKeyHandle::from_key)
+        .map_err(|_| error("RangeError", "Invalid recovery phrase or salt"))
+}

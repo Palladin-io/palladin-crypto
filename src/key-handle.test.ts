@@ -8,6 +8,8 @@ import { decryptPresentationAsset, encryptPresentationAsset } from './presentati
 import assetVectors from '../vectors/local/presentation-asset-v1/vectors.json'
 import { compositeSign, compositeVerify } from './signature-suite/suites/ed25519-mldsa65-v1'
 import { deriveSigningPublicKey, generateSigningKeyPairHandle } from './signature-suite/signature-suite'
+import recoveryVectors from '../vectors/local/recovery-key-v1/vectors.json'
+import { deriveRecoveryKeyHandle } from './argon2'
 import { exportMasterKeyForDeviceEnvelope, importMasterKeyFromDeviceEnvelope, KeyHandleError, SecretKeyHandle } from './key-handle'
 
 const accountId = '0190a3c4-1111-7aaa-8bbb-000000000001'
@@ -68,5 +70,17 @@ describe('secret key handles', () => {
     await expect(compositeSign(vaultKey, message, context)).rejects.toThrow(expect.objectContaining({ code: 'key-kind' }))
     vaultKey.free()
     pair.privateKey.free()
+  })
+
+  it('derive the Recovery Key into a handle that opens the account private key and compares in constant time', async () => {
+    const vector = recoveryVectors.positive[0]
+    const recoveryKey = await deriveRecoveryKeyHandle(vector.phrase, fromBase64Url(vector.salt))
+    expect(recoveryKey.kind).toBe('recovery-key')
+    expect(openAccountPrivateKey(fromBase64Url(vector.sealedPrivateKey), recoveryKey, 'recovery-key')).toEqual(fromBase64Url(vector.privateKey))
+    const same = SecretKeyHandle.importBytes('recovery-key', fromBase64Url(vector.recoveryKey))
+    const otherKind = SecretKeyHandle.importBytes('master-key', fromBase64Url(vector.recoveryKey))
+    expect(recoveryKey.matches(same)).toBe(true)
+    expect(recoveryKey.matches(otherKind)).toBe(false)
+    for (const handle of [recoveryKey, same, otherKind]) handle.free()
   })
 })

@@ -27,6 +27,10 @@ pub(crate) fn recipient_key(handle: &SecretKeyHandle) -> Result<Vec<u8>, JsError
 }
 
 impl SecretKeyHandle {
+    pub(crate) fn from_key(key: SecretKey) -> Self {
+        Self(key)
+    }
+
     pub(crate) fn wrap(kind: KeyKind, bytes: Zeroizing<Vec<u8>>) -> Result<Self, JsError> {
         SecretKey::new(kind, bytes).map(Self).map_err(handle_error)
     }
@@ -42,6 +46,12 @@ impl SecretKeyHandle {
     #[must_use]
     pub fn kind(&self) -> String {
         self.0.kind().name().to_owned()
+    }
+
+    /// Same kind and bytes, compared in constant time; reveals nothing else.
+    #[must_use]
+    pub fn matches(&self, other: &SecretKeyHandle) -> bool {
+        self.0.matches(&other.0)
     }
 
     /// Transitional (decision 34): imports a key a consumer still holds as bytes. Removed
