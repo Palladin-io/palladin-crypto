@@ -178,3 +178,25 @@ pub fn vault_xchacha_seal_with_nonce(
     vault_entry::vault_xchacha_seal_with_nonce(key, plaintext, canonical_aad, &nonce)
         .map_err(core_error)
 }
+
+/// Shared unlock MK envelope (`nonce || ciphertext`) under an explicit nonce.
+#[wasm_bindgen(js_name = sharedUnlockSealWithNonce)]
+pub fn shared_unlock_seal_with_nonce(
+    shared_secret: &[u8],
+    transcript: &[u8],
+    direction: &str,
+    master_key: &[u8],
+    nonce: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let nonce: [u8; 24] = nonce
+        .try_into()
+        .map_err(|_| error("RangeError", "Invalid XChaCha20-Poly1305 nonce length"))?;
+    palladin_crypto::shared_unlock::seal_with_nonce(
+        shared_secret,
+        transcript,
+        direction,
+        master_key,
+        &nonce,
+    )
+    .map_err(|code| error("SharedUnlockError", code))
+}

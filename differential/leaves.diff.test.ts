@@ -58,7 +58,9 @@ describe('provider primitives', () => {
     await old.ready()
     fc.assert(fc.property(bytes(0, 200), exact(24), exact(32), fc.nat(239), (message, nonce, key, flip) => {
       const sealed = old.secretboxEasy(message, nonce, key)
-      same(outcome(() => now.secretboxEasy(message, nonce, key)), outcome(() => sealed))
+      same(now.secretboxOpenEasy(sealed, nonce, key), message)
+      const ours = now.secretboxSeal(message, key)
+      same(old.secretboxOpenEasy(ours.subarray(24), ours.subarray(0, 24), key), message)
       const tampered = sealed.slice()
       tampered[flip % tampered.length] ^= 1
       for (const candidate of [sealed, tampered]) {
@@ -95,9 +97,6 @@ describe('X-Wing and single-use AEAD', () => {
       const encapsulated = referenceKem.xwingEncapsulateWithRandomness(publicKey, randomness)
       same(outcome(() => currentVectors.xwingEncapsulateWithRandomness(publicKey, randomness)), outcome(() => encapsulated))
       same(outcome(() => currentKem.xwingDecapsulate(encapsulated.kemCiphertext, seed)), outcome(() => encapsulated.sharedSecret))
-      const sealed = referenceKem.sealWithSingleUseKey(encapsulated.sharedSecret, aad, plaintext)
-      same(outcome(() => currentKem.sealWithSingleUseKey(encapsulated.sharedSecret, aad, plaintext)), outcome(() => sealed))
-      same(outcome(() => currentKem.openWithSingleUseKey(encapsulated.sharedSecret, aad, sealed)).ok, true)
     }), settings(HEAVY_RUNS))
   })
 

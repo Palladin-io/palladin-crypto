@@ -16,13 +16,14 @@ describe('LibsodiumProvider', () => {
     await p.ready()
 
     const key = p.randomBytes(p.secretboxKeyBytes())
-    const nonce = p.randomBytes(p.secretboxNonceBytes())
     const message = new Uint8Array([1, 2, 3, 4, 5])
 
-    const cipher = p.secretboxEasy(message, nonce, key)
-    const recovered = p.secretboxOpenEasy(cipher, nonce, key)
+    const sealed = p.secretboxSeal(message, key)
+    const nonce = sealed.subarray(0, p.secretboxNonceBytes())
+    const recovered = p.secretboxOpenEasy(sealed.subarray(nonce.length), nonce, key)
 
     expect(recovered).toEqual(message)
+    expect(p.secretboxSeal(message, key).subarray(0, nonce.length)).not.toEqual(nonce)
   })
 
   it('performs a sealed-box round-trip to a derived public key', async () => {
@@ -86,7 +87,7 @@ describe('WebCryptoProvider (reserved slot)', () => {
     expect(() => p.randomBytes(1)).toThrow(NotImplementedError)
     expect(() => p.secretboxKeyBytes()).toThrow(NotImplementedError)
     expect(() => p.secretboxNonceBytes()).toThrow(NotImplementedError)
-    expect(() => p.secretboxEasy(bytes, bytes, bytes)).toThrow(NotImplementedError)
+    expect(() => p.secretboxSeal(bytes, bytes)).toThrow(NotImplementedError)
     expect(() => p.secretboxOpenEasy(bytes, bytes, bytes)).toThrow(NotImplementedError)
     expect(() => p.boxKeypair()).toThrow(NotImplementedError)
     expect(() => p.boxSeal(bytes, bytes)).toThrow(NotImplementedError)

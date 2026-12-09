@@ -260,3 +260,26 @@ pub fn compute_field_set_commitment(field_ids_json: &str) -> Result<Vec<u8>, JsE
         .map(|digest| digest.to_vec())
         .map_err(js_error)
 }
+
+fn vault_protocol_error(error_value: palladin_crypto::canonical_aad::JsError) -> JsError {
+    error(error_value.kind, error_value.message)
+}
+
+#[wasm_bindgen(js_name = encodeVaultAad)]
+pub fn encode_vault_aad(profile: &str, context_json: &str) -> Result<Vec<u8>, JsError> {
+    palladin_crypto::vault_v2_protocol::encode_vault_aad(profile, &json(context_json))
+        .map_err(vault_protocol_error)
+}
+
+#[wasm_bindgen(js_name = assertVaultEnvelopeBindings)]
+pub fn assert_vault_envelope_bindings(profile: &str, context_json: &str) -> Result<(), JsError> {
+    palladin_crypto::vault_v2_protocol::assert_envelope_bindings(profile, &json(context_json))
+        .map_err(vault_protocol_error)
+}
+
+#[wasm_bindgen(js_name = deriveVaultProjectionKey)]
+pub fn derive_vault_projection_key(base_key: &[u8], params_json: &str) -> Result<Vec<u8>, JsError> {
+    palladin_crypto::vault_v2_protocol::derive_vault_projection_key(base_key, &json(params_json))
+        .map(|key| key.expose_for_crypto_operation().to_vec())
+        .map_err(vault_protocol_error)
+}

@@ -29,8 +29,8 @@ export class WebCryptoProvider implements CryptoProvider {
     throw new NotImplementedError(this.id, 'secretboxNonceBytes')
   }
 
-  secretboxEasy(_message: Uint8Array, _nonce: Uint8Array, _key: Uint8Array): Uint8Array {
-    throw new NotImplementedError(this.id, 'secretboxEasy')
+  secretboxSeal(_message: Uint8Array, _key: Uint8Array): Uint8Array {
+    throw new NotImplementedError(this.id, 'secretboxSeal')
   }
 
   secretboxOpenEasy(_ciphertext: Uint8Array, _nonce: Uint8Array, _key: Uint8Array): Uint8Array {

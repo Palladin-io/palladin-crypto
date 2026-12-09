@@ -3,7 +3,7 @@ import { call, coreReady } from './core/wasm'
 import { getCryptoProvider } from './provider/active-provider'
 import { fromBase64Url, toBase64Url } from './encoding'
 import {
-  generateXWingSeed, XWING_CIPHERTEXT_BYTES, XWING_PUBLIC_KEY_BYTES, xwingEncapsulate, xwingPublicKey,
+  generateXWingSeed, XWING_PUBLIC_KEY_BYTES, xwingEncapsulate, xwingPublicKey,
 } from './key-wrapper/suites/xwing-kem'
 import { sha256Digest } from './portable-sha256'
 import { wipe } from './sodium'
@@ -63,24 +63,7 @@ export interface SharedUnlockEnvelope {
   ciphertext: string
 }
 
-const fields = [
-  'protocol', 'direction', 'operationId', 'accountId', 'organizationId',
-  'apiOrigin', 'webOrigin', 'extensionId', 'documentBinding',
-  'webGeneration', 'extensionGeneration', 'linkId', 'linkEpoch',
-  'preferenceRevision', 'authorizationVersion', 'keyContextDigest',
-  'issuedAtMs', 'expiresAtMs', 'unlockedAtMs', 'idleDeadlineMs',
-  'absoluteDeadlineMs', 'offlineDeadlineMs',
-] as const
-const envelopeFields = ['protocol', 'suite', 'context', 'recipientPublicKey', 'kemCiphertext', 'nonce', 'ciphertext']
 function invalid(code: SharedUnlockErrorCode): never { throw new SharedUnlockError(code) }
-function object(value: unknown): asserts value is Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('shape')
-}
-function exact(value: unknown, keys: readonly string[]): asserts value is Record<string, unknown> {
-  object(value)
-  const own = Object.keys(value)
-  if (own.length !== keys.length || own.some(key => !keys.includes(key))) invalid('shape')
-}
 function bytes(value: unknown, length: number, code: SharedUnlockErrorCode = 'encoding'): Uint8Array {
   if (typeof value !== 'string') invalid(code)
   try {
@@ -201,23 +184,14 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
           let plain: Uint8Array | undefined
           try {
             take()
-            object(envelope)
-            if (envelope.protocol !== SHARED_UNLOCK_PROTOCOL || envelope.suite !== SHARED_UNLOCK_SUITE) invalid('protocol')
-            exact(envelope, envelopeFields)
-            exact(envelope.context, fields)
-            const received = envelope.context as Record<string, unknown>
-            if (received.protocol !== SHARED_UNLOCK_PROTOCOL) invalid('protocol')
-            bytes(envelope.recipientPublicKey, XWING_PUBLIC_KEY_BYTES, 'public-key')
-            // Decode/copy attacker-controlled inputs before awaiting derivation.
-            const kemCiphertext = bytes(envelope.kemCiphertext, XWING_CIPHERTEXT_BYTES, 'kem-ciphertext')
-            if (fields.some(field => received[field] !== expected[field]) || envelope.recipientPublicKey !== publicKey) invalid('binding')
-            const transcript = transcriptOf(expected, state.policy, publicKey, envelope.kemCiphertext as string, { hash: authorizedTranscriptHash })
-            const nonce = bytes(envelope.nonce, 24)
-            const ciphertext = bytes(envelope.ciphertext, 48)
+            const received = toCoreJson(envelope)
+            const expectedJson = toCoreJson(expected)
+            const hash = toCoreJson(authorizedTranscriptHash)
+            call((core) => core.sharedUnlockCheckEnvelope(received, expectedJson, publicKey, hash), sharedUnlockError)
             if (state.isDisposed()) invalid('cancelled')
             await coreReady()
             check()
-            plain = call((core) => core.sharedUnlockOpen(seed, kemCiphertext, transcript, expected.direction, nonce, ciphertext), sharedUnlockError)
+            plain = call((core) => core.sharedUnlockOpenEnvelope(seed, received, expectedJson, publicKey, hash), sharedUnlockError)
             check()
             const result = plain
             plain = undefined
@@ -277,11 +251,10 @@ export async function createSharedUnlockSourceOffer(options: OfferOptions & { re
               plain = new Uint8Array(masterKey)
               await coreReady()
               check()
-              const nonce = getCryptoProvider().randomBytes(24)
-              const ciphertext = call((core) => core.sharedUnlockSeal(sharedSecret, transcript, expected.direction, plain!, nonce), sharedUnlockError)
+              const sealed = call((core) => core.sharedUnlockSeal(sharedSecret, transcript, expected.direction, plain!), sharedUnlockError)
               return { protocol: SHARED_UNLOCK_PROTOCOL, suite: SHARED_UNLOCK_SUITE,
                 context: { ...expected }, recipientPublicKey, kemCiphertext,
-                nonce: toBase64Url(nonce), ciphertext: toBase64Url(ciphertext) }
+                nonce: toBase64Url(sealed.subarray(0, 24)), ciphertext: toBase64Url(sealed.subarray(24)) }
             } catch (error) { return rethrow(error) }
             finally { if (plain) wipe(plain); state.dispose() }
           },

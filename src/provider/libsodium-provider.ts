@@ -35,8 +35,8 @@ export class LibsodiumProvider implements CryptoProvider {
     return 24
   }
 
-  secretboxEasy(message: Uint8Array, nonce: Uint8Array, key: Uint8Array): Uint8Array {
-    return this.wasm((wasm) => wasm.secretboxSeal(message, nonce, key))
+  secretboxSeal(message: Uint8Array, key: Uint8Array): Uint8Array {
+    return this.wasm((wasm) => wasm.secretboxSeal(message, key))
   }
 
   secretboxOpenEasy(ciphertext: Uint8Array, nonce: Uint8Array, key: Uint8Array): Uint8Array {

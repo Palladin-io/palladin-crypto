@@ -48,13 +48,13 @@ export interface CryptoProvider {
 
   randomBytes(length: number): Uint8Array
 
-  /** Symmetric key length for {@link secretboxEasy}. */
+  /** Symmetric key length for {@link secretboxSeal}. */
   secretboxKeyBytes(): number
-  /** Nonce length for {@link secretboxEasy}. */
+  /** Nonce length prepended by {@link secretboxSeal}. */
   secretboxNonceBytes(): number
-  /** Authenticated symmetric encryption (nonce supplied by the caller). */
-  secretboxEasy(message: Uint8Array, nonce: Uint8Array, key: Uint8Array): Uint8Array
-  /** Inverse of {@link secretboxEasy}; throws on a failed MAC check. */
+  /** Authenticated symmetric encryption under a fresh nonce: `nonce || ciphertext`. */
+  secretboxSeal(message: Uint8Array, key: Uint8Array): Uint8Array
+  /** Opens a ciphertext with its nonce; throws on a failed MAC check. */
   secretboxOpenEasy(ciphertext: Uint8Array, nonce: Uint8Array, key: Uint8Array): Uint8Array
 
   boxKeypair(): KeyPair

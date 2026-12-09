@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import rawFixture from '../vectors/protocol/shared-unlock/v2/fixtures.json'
 import rawNegative from '../vectors/protocol/shared-unlock/v2/negative-fixtures.json'
-import { getCryptoProvider } from './provider/active-provider'
+import { sharedUnlockSealWithNonce } from './test-vectors'
 import { loadSodium } from './testing/libsodium'
 import { fromBase64Url, toBase64Url } from './encoding'
 import {
@@ -105,14 +105,18 @@ for (const vector of fixture.positive) {
       expect(kem.lastSeed!.every(byte => byte === 0)).toBe(true)
       masterKey.fill(0)
     })
-    it('seals the golden envelope byte for byte and wipes its shared secret without changing the caller MK', async () => {
-      const provider = getCryptoProvider()
+    it('seals the golden envelope under a fresh nonce and wipes its shared secret without changing the caller MK', async () => {
       const offer = await sourceOffer()
       expect(offer.kemCiphertext).toBe(vector.envelope.kemCiphertext)
       const source = offer.bind(expected, vector.transcriptHash)
       const masterKey = bytes(vector.synthetic.masterKey)
-      vi.spyOn(provider, 'randomBytes').mockReturnValueOnce(bytes(vector.envelope.nonce))
-      expect(await source.seal(masterKey)).toEqual(vector.envelope)
+      const { nonce, ciphertext, ...envelope } = await source.seal(masterKey)
+      const { nonce: goldenNonce, ciphertext: goldenCiphertext, ...golden } = vector.envelope
+      expect(envelope).toEqual(golden)
+      expect(nonce).not.toBe(goldenNonce)
+      expect(await (await recipient()).open({ ...envelope, nonce, ciphertext })).toEqual(masterKey)
+      const resealed = sharedUnlockSealWithNonce(bytes(vector.sharedSecret), bytes(vector.transcript), expected.direction, masterKey, bytes(goldenNonce))
+      expect(toBase64Url(resealed.subarray(24))).toBe(goldenCiphertext)
       expect(masterKey).toEqual(bytes(vector.synthetic.masterKey))
       expect(kem.lastSharedSecret!.every(byte => byte === 0)).toBe(true)
       expect(await codeOf(() => source.seal(masterKey))).toBe('state')

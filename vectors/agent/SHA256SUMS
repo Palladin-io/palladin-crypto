@@ -1,2 +1,3 @@
+364a87c2dce913cb470057c548f1ded55fd26ee63209bffddc9d16b2371f563a  ./v1/request-signing.json
 d9a19728bbed572124cbe1d63c2f674f63b20072315158f964f156d9bd966b07  ./v2/envelope-xchacha-hkdf.json
 96e673b82bfc9a795aca4bc5e4942c40a7dd62a958e8716906f566463a21dd42  ./v2/x25519-sealed-box.json

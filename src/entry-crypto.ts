@@ -26,16 +26,16 @@ export async function encryptEntry(
 ): Promise<EntryContent> {
   const provider = getCryptoProvider()
   await provider.ready()
-  const nonce = provider.randomBytes(provider.secretboxNonceBytes())
   // Wrap the encoded plaintext in a fresh Uint8Array so libsodium's
   // strict instanceof check passes regardless of the runtime
   // (Node's TextEncoder returns a Buffer in some test environments,
   // which fails the check even though the byte payload is identical).
   const plaintext = new Uint8Array(new TextEncoder().encode(JSON.stringify(payload)))
-  const cipher = provider.secretboxEasy(plaintext, nonce, vaultKey)
+  const sealed = provider.secretboxSeal(plaintext, vaultKey)
+  const nonceBytes = provider.secretboxNonceBytes()
   return {
-    encryptedBlob: toBase64(cipher),
-    nonce: toBase64(nonce),
+    encryptedBlob: toBase64(sealed.subarray(nonceBytes)),
+    nonce: toBase64(sealed.subarray(0, nonceBytes)),
   }
 }
 

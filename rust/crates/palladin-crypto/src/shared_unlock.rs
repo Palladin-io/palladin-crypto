@@ -7,11 +7,21 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::encoding::{from_base64_url, to_base64_url};
-use crate::js_value::safe_integer;
-use palladin_crypto_primitives::{aead, hash, kdf, xwing};
+use crate::js_value::{safe_integer, strict_equal};
+use palladin_crypto_primitives::{aead, hash, kdf, rng, xwing};
 
 pub const PROTOCOL: &str = "palladin.shared-unlock.v2";
 pub const SUITE: &str = "XWING-HKDF-SHA256-XCHACHA20POLY1305";
+const NONCE_BYTES: usize = 24;
+const ENVELOPE_FIELDS: [&str; 7] = [
+    "protocol",
+    "suite",
+    "context",
+    "recipientPublicKey",
+    "kemCiphertext",
+    "nonce",
+    "ciphertext",
+];
 
 /// Context fields in transcript order.
 pub const FIELDS: [&str; 22] = [
@@ -227,19 +237,126 @@ fn direction_key(
         .map_err(|_| "authentication")
 }
 
-/// Encrypts the 32-byte MK to the recipient under the authorized transcript.
+/// Encrypts the 32-byte MK to the recipient under the authorized transcript with a fresh
+/// nonce: `nonce(24) || ciphertext(48)`.
 pub fn seal(
     shared_secret: &[u8],
     transcript: &[u8],
     direction: &str,
     master_key: &[u8],
-    nonce: &[u8],
+) -> Result<Vec<u8>, Code> {
+    let nonce = rng::array::<NONCE_BYTES>().map_err(|_| "authentication")?;
+    seal_with(shared_secret, transcript, direction, master_key, &nonce)
+}
+
+/// `seal` with an explicit nonce, only to reproduce shared vectors.
+#[cfg(feature = "test-vectors")]
+pub fn seal_with_nonce(
+    shared_secret: &[u8],
+    transcript: &[u8],
+    direction: &str,
+    master_key: &[u8],
+    nonce: &[u8; NONCE_BYTES],
+) -> Result<Vec<u8>, Code> {
+    seal_with(shared_secret, transcript, direction, master_key, nonce)
+}
+
+fn seal_with(
+    shared_secret: &[u8],
+    transcript: &[u8],
+    direction: &str,
+    master_key: &[u8],
+    nonce: &[u8; NONCE_BYTES],
 ) -> Result<Vec<u8>, Code> {
     if master_key.len() != 32 {
         return Err("shape");
     }
     let key = direction_key(shared_secret, transcript, direction)?;
-    aead::xchacha20poly1305_seal(&key, nonce, master_key, transcript).map_err(|_| "authentication")
+    let ciphertext = aead::xchacha20poly1305_seal(&key, nonce, master_key, transcript)
+        .map_err(|_| "authentication")?;
+    let mut sealed = Vec::with_capacity(NONCE_BYTES + ciphertext.len());
+    sealed.extend_from_slice(nonce);
+    sealed.extend_from_slice(&ciphertext);
+    Ok(sealed)
+}
+
+/// Checks a received MK envelope, in the order of the TypeScript reference, against the
+/// expected context, the recipient's own public key and the transcript hash its own Identity
+/// response authorized, never against values taken from the envelope. Returns the transcript.
+pub fn check_envelope(
+    envelope: &Value,
+    expected: &Value,
+    recipient_public_key: &str,
+    authorized_hash: &Value,
+) -> Result<Vec<u8>, Code> {
+    let object = js_object(envelope).ok_or("shape")?;
+    if object.get("protocol").and_then(Value::as_str) != Some(PROTOCOL)
+        || object.get("suite").and_then(Value::as_str) != Some(SUITE)
+    {
+        return Err("protocol");
+    }
+    exact_object(envelope, &ENVELOPE_FIELDS)?;
+    let received = js_object(&envelope["context"]).ok_or("shape")?;
+    exact_object(&envelope["context"], &FIELDS)?;
+    if received.get("protocol").and_then(Value::as_str) != Some(PROTOCOL) {
+        return Err("protocol");
+    }
+    fixed_bytes(
+        object.get("recipientPublicKey"),
+        xwing::PUBLIC_KEY_BYTES,
+        "public-key",
+    )?;
+    fixed_bytes(
+        object.get("kemCiphertext"),
+        xwing::CIPHERTEXT_BYTES,
+        "kem-ciphertext",
+    )?;
+    if FIELDS
+        .iter()
+        .any(|field| !strict_equal(received.get(*field), expected.get(*field)))
+        || object.get("recipientPublicKey").and_then(Value::as_str) != Some(recipient_public_key)
+    {
+        return Err("binding");
+    }
+    let transcript = authorized_transcript(
+        expected,
+        &Value::from(recipient_public_key),
+        &object["kemCiphertext"],
+        authorized_hash,
+    )?;
+    fixed_bytes(object.get("nonce"), NONCE_BYTES, "encoding")?;
+    fixed_bytes(object.get("ciphertext"), 48, "encoding")?;
+    Ok(transcript)
+}
+
+/// `check_envelope`, then decapsulates and opens the MK; a cryptographic failure is
+/// `authentication`.
+pub fn open_envelope(
+    seed: &[u8],
+    envelope: &Value,
+    expected: &Value,
+    recipient_public_key: &str,
+    authorized_hash: &Value,
+) -> Result<Zeroizing<Vec<u8>>, Code> {
+    let transcript = check_envelope(envelope, expected, recipient_public_key, authorized_hash)?;
+    let direction = expected["direction"].as_str().ok_or("shape")?;
+    let bytes = |name: &str, length| fixed_bytes(envelope.get(name), length, "encoding");
+    open(
+        seed,
+        &bytes("kemCiphertext", xwing::CIPHERTEXT_BYTES)?,
+        &transcript,
+        direction,
+        &bytes("nonce", NONCE_BYTES)?,
+        &bytes("ciphertext", 48)?,
+    )
+}
+
+/// A JavaScript object (`typeof value === 'object'`, not `null` or an array).
+fn js_object(value: &Value) -> Option<&serde_json::Map<String, Value>> {
+    let is_primitive_marker = crate::js_value::bigint(value).is_some()
+        || crate::js_value::is_undefined(Some(value))
+        || (value.is_object() && crate::js_value::number(value).is_some());
+    value.as_object().filter(|_| !is_primitive_marker)
 }
 
 /// Decapsulates and opens the MK envelope; any failure is `authentication`.
@@ -305,46 +422,68 @@ mod tests {
         let pair = xwing::XWingKeyPair::from_seed(&[9; 32]).unwrap();
         let (kem, shared) = xwing::encapsulate(pair.public_key()).unwrap();
         let transcript = b"transcript";
-        let sealed = seal(
-            shared.as_slice(),
-            transcript,
-            "web-to-extension",
-            &[5; 32],
-            &[1; 24],
-        )
-        .unwrap();
-        let opened = open(
-            &[9; 32],
-            &kem,
-            transcript,
-            "web-to-extension",
-            &[1; 24],
-            &sealed,
-        )
-        .unwrap();
-        assert_eq!(opened.as_slice(), &[5; 32]);
+        let sealed = seal(shared.as_slice(), transcript, "web-to-extension", &[5; 32]).unwrap();
+        let (nonce, ciphertext) = sealed.split_at(NONCE_BYTES);
+        let open_as = |transcript: &[u8], direction| {
+            open(&[9; 32], &kem, transcript, direction, nonce, ciphertext)
+        };
         assert_eq!(
-            open(
-                &[9; 32],
-                &kem,
-                b"other",
-                "web-to-extension",
-                &[1; 24],
-                &sealed
-            ),
+            open_as(transcript, "web-to-extension").unwrap().as_slice(),
+            &[5; 32]
+        );
+        assert_eq!(open_as(b"other", "web-to-extension"), Err("authentication"));
+        assert_eq!(
+            open_as(transcript, "extension-to-web"),
             Err("authentication")
         );
-        assert_eq!(
-            open(
-                &[9; 32],
-                &kem,
-                transcript,
-                "extension-to-web",
-                &[1; 24],
-                &sealed
-            ),
-            Err("authentication")
-        );
+        let again = seal(shared.as_slice(), transcript, "web-to-extension", &[5; 32]).unwrap();
+        assert_ne!(again[..NONCE_BYTES], sealed[..NONCE_BYTES]);
+    }
+
+    #[test]
+    fn golden_envelopes_open_and_reseal_byte_for_byte() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../vectors/protocol/shared-unlock/v2/fixtures.json"
+        ))
+        .unwrap();
+        for vector in fixture["positive"].as_array().unwrap() {
+            let envelope = &vector["envelope"];
+            let expected = &envelope["context"];
+            let bytes = |value: &Value| from_base64_url(value.as_str().unwrap(), None).unwrap();
+            let opened = open_envelope(
+                &bytes(&vector["synthetic"]["recipientSeed"]),
+                envelope,
+                expected,
+                envelope["recipientPublicKey"].as_str().unwrap(),
+                &vector["transcriptHash"],
+            )
+            .unwrap();
+            assert_eq!(*opened, bytes(&vector["synthetic"]["masterKey"]));
+            let mut substituted = envelope.clone();
+            substituted["context"]["linkEpoch"] = json!(99);
+            assert_eq!(
+                check_envelope(
+                    &substituted,
+                    expected,
+                    envelope["recipientPublicKey"].as_str().unwrap(),
+                    &vector["transcriptHash"]
+                ),
+                Err("binding")
+            );
+            #[cfg(feature = "test-vectors")]
+            {
+                let nonce: [u8; NONCE_BYTES] = bytes(&envelope["nonce"]).try_into().unwrap();
+                let sealed = seal_with_nonce(
+                    &bytes(&vector["sharedSecret"]),
+                    &bytes(&vector["transcript"]),
+                    expected["direction"].as_str().unwrap(),
+                    &bytes(&vector["synthetic"]["masterKey"]),
+                    &nonce,
+                )
+                .unwrap();
+                assert_eq!(sealed[NONCE_BYTES..], bytes(&envelope["ciphertext"]));
+            }
+        }
     }
 }
 
