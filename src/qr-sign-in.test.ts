@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parsePairingQr } from './device-pairing'
 import { fromBase64Url, toBase64Url } from './encoding'
-import vectors from './fixtures/qr-sign-in-v1/vectors.json'
+import vectors from '../vectors/protocol/qr-sign-in/v1/vectors.json'
 import {
   assertQrSignInMemberKey,
   computeQrSignInSas,

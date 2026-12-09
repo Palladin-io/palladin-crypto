@@ -7,6 +7,8 @@
 //! closed. Error messages never contain field values.
 
 pub(crate) mod js;
+
+pub use js::reject_unpaired_surrogates;
 pub(crate) mod schema;
 mod sign_in;
 
@@ -48,6 +50,24 @@ pub enum PlaintextError {
     UnknownKind(String),
     #[error("Invalid GrantPayload v2")]
     InvalidGrantPayloadV2,
+    #[error("Text contains an unpaired UTF-16 surrogate")]
+    UnpairedSurrogate,
+}
+
+impl PlaintextError {
+    /// The TypeScript error class the facades rethrow for this error.
+    #[must_use]
+    pub const fn js_kind(&self) -> &'static str {
+        match self {
+            Self::Schema => "PlaintextSchemaError",
+            Self::InvalidJson | Self::DuplicateProperty(_) => "SyntaxError",
+            Self::InvalidUtf8
+            | Self::NonCanonicalNumber
+            | Self::UnsupportedCanonical
+            | Self::UnpairedSurrogate => "TypeError",
+            _ => "Error",
+        }
+    }
 }
 
 /// A validated JSON document holding Vault plaintext; every string is wiped on drop.
@@ -614,8 +634,8 @@ pub fn public_asset_icon_reference(asset_id: &str, revision: i64, url: &str) -> 
     )
 }
 
-/// Parses a reference produced by [`public_asset_icon_reference`]; only exact round trips are
-/// accepted, so one icon has exactly one reference.
+/// Parses a `public-asset:` reference with the TypeScript contract's leniency (`Number(text)`
+/// revision, trimmed URL). An invalid reference is `None`, which callers show as no icon.
 #[must_use]
 pub fn parse_public_asset_icon_reference(reference: &str) -> Option<Value> {
     let rest = reference.strip_prefix("public-asset:")?;

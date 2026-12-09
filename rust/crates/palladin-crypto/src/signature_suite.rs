@@ -3,7 +3,7 @@
 //! authoritative publication, never from the signed object.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use ed25519_dalek::{Signer as _, SigningKey as Ed25519SigningKey, VerifyingKey};
+use ed25519_dalek::{Signer as _, SigningKey as Ed25519SigningKey};
 use secrecy::{ExposeSecret, SecretSlice};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha512};
@@ -295,10 +295,7 @@ fn ed25519_verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
     ) else {
         return false;
     };
-    VerifyingKey::from_bytes(&public_key).is_ok_and(|key| {
-        key.verify_strict(message, &ed25519_dalek::Signature::from_bytes(&signature))
-            .is_ok()
-    })
+    crate::ed25519_verify_strict(&public_key, message, &signature).is_ok()
 }
 
 fn mldsa_signing_key(
@@ -337,16 +334,16 @@ pub(crate) fn composite_sign(
     message: &[u8],
     context: &[u8],
 ) -> Result<Vec<u8>, SignatureSuiteError> {
-    composite_sign_with_randomness(private_key, message, context, None)
+    composite_sign_inner(private_key, message, context, None)
 }
 
-/// `mldsa_randomness` of 32 zero bytes is the FIPS 204 deterministic variant, used only to
-/// reproduce vectors; `None` signs hedged.
-pub(crate) fn composite_sign_with_randomness(
+/// `None` signs hedged. Fixed randomness of 32 zero bytes is the FIPS 204 deterministic variant,
+/// used only to reproduce vectors.
+pub(crate) fn composite_sign_inner(
     private_key: &[u8],
     message: &[u8],
     context: &[u8],
-    mldsa_randomness: Option<&[u8; 32]>,
+    mldsa_randomness: Option<crate::Fixed<'_, 32>>,
 ) -> Result<Vec<u8>, SignatureSuiteError> {
     if context.len() > MAX_CONTEXT_BYTES {
         return Err(SignatureSuiteError::InvalidContext);
@@ -355,7 +352,12 @@ pub(crate) fn composite_sign_with_randomness(
     let key = mldsa_signing_key(private_key)?;
     let mut signature = match mldsa_randomness {
         None => key.sign(&representative, COMPOSITE_LABEL),
-        Some(randomness) => key.sign_with_randomness(&representative, COMPOSITE_LABEL, randomness),
+        #[cfg(feature = "test-vectors")]
+        Some(crate::Fixed(randomness)) => {
+            key.sign_with_randomness(&representative, COMPOSITE_LABEL, randomness)
+        }
+        #[cfg(not(feature = "test-vectors"))]
+        Some(fixed) => fixed.never(),
     }
     .map_err(|_| SignatureSuiteError::VerificationFailed)?;
     signature.extend_from_slice(&ed25519_sign(&private_key[32..], &representative));

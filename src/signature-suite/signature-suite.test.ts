@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import registryJson from '../fixtures/signature-suite-v1/registry.json'
-import vectors from '../fixtures/signature-suite-v1/vectors.json'
+import registryJson from '../../vectors/protocol/signature-suite/v1/registry.json'
+import vectors from '../../vectors/protocol/signature-suite/v1/vectors.json'
 import { decodeHex, encodeBase64Url, encodeHex, encodeUtf8 } from '../vault-v2-bytes'
 import {
   SIGNATURE_SUITE_ERROR_CODES,
@@ -19,6 +19,7 @@ import {
   type SigningKeyPublication,
 } from './signature-suite'
 import { compositeMessageRepresentative, compositePublicKey, compositeSign, compositeVerify } from './suites/ed25519-mldsa65-v1'
+import { compositeSignWithRandomness } from '../test-vectors'
 
 const HYBRID = 'palladin-ed25519-mldsa65-v1'
 
@@ -60,7 +61,7 @@ describe.each(vectors.positive)('positive vector $name', (vector) => {
     if (vector.mldsaRandomnessHex !== undefined) {
       const context = encodeUtf8(vector.context)
       expect(encodeHex(compositeMessageRepresentative(message, context))).toBe(vector.messageRepresentativeHex)
-      const signature = await compositeSign(privateKey, message, context, decodeHex(vector.mldsaRandomnessHex))
+      const signature = await compositeSignWithRandomness(privateKey, message, context, decodeHex(vector.mldsaRandomnessHex))
       expect(encodeBase64Url(signature)).toBe(vector.envelope.signature)
     } else {
       expect(await signWithSuite(suiteId, privateKey, vector.context, message)).toBe(vector.envelope.signature)

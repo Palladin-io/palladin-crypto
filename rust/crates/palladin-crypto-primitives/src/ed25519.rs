@@ -25,7 +25,8 @@ pub fn sign(private_key: &[u8], message: &[u8]) -> Result<[u8; SIGNATURE_BYTES],
     Ok(signing_key(private_key)?.sign(message).to_bytes())
 }
 
-/// Strict RFC 8032 verification: canonical `S`, no small-order `A` or `R`. Never panics.
+/// Strict RFC 8032 verification: canonical `A`, `R` and `S`, no small-order `A` or `R`. Never
+/// panics.
 #[must_use]
 pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
     let (Ok(public_key), Ok(signature)) = (
@@ -34,11 +35,25 @@ pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
     ) else {
         return false;
     };
-    let Ok(key) = VerifyingKey::from_bytes(&public_key) else {
-        return false;
-    };
-    key.verify_strict(message, &Signature::from_bytes(&signature))
-        .is_ok()
+    verify_strict(&public_key, message, &signature).is_ok()
+}
+
+/// [`verify`] with typed inputs: `InvalidKey` for an undecodable or non-canonical public key,
+/// `AuthenticationFailed` for every other rejection.
+pub fn verify_strict(
+    public_key: &[u8; PUBLIC_KEY_BYTES],
+    message: &[u8],
+    signature: &[u8; SIGNATURE_BYTES],
+) -> Result<(), PrimitiveError> {
+    let key = VerifyingKey::from_bytes(public_key).map_err(|_| PrimitiveError::InvalidKey)?;
+    // dalek keeps the caller's encoding; a non-canonical y >= p would otherwise be accepted.
+    if key.to_edwards().compress().as_bytes() != public_key {
+        return Err(PrimitiveError::InvalidKey);
+    }
+    // verify_strict rejects non-canonical S, small-order A or R, and (by comparing the
+    // recomputed canonical R with the signature bytes) non-canonical R.
+    key.verify_strict(message, &Signature::from_bytes(signature))
+        .map_err(|_| PrimitiveError::AuthenticationFailed)
 }
 
 fn signing_key(private_key: &[u8]) -> Result<SigningKey, PrimitiveError> {

@@ -71,6 +71,7 @@
       { "name": "encodedSealedKeyPackage", "type": "base64url-bytes", "rule": "exact length defined by the suite" }
     ],
     "absentFields": "An absent optional or forbidden field and an unselected scope identifier are omitted. An explicitly present null is a present field and fails with malformed-descriptor.",
+    "discriminatorFields": "wrapperSuiteId must be a present JSON string and purpose a present JSON integer; presence and type are checked before the registered value, so an absent field, explicit null or other JSON type fails with malformed-descriptor and only a well-typed unregistered value fails with unsupported-suite or unsupported-purpose.",
     "unknownFields": "reject"
   },
   "contextEncoding": {

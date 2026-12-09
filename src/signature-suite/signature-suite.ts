@@ -70,7 +70,7 @@ export async function signWithSuite(
   context: string,
   message: Uint8Array,
 ): Promise<string> {
-  return call((core) => core.signWithSuite(json(signatureSuiteId), privateKey, json(context), message, undefined), signatureSuiteError)
+  return call((core) => core.signWithSuite(json(signatureSuiteId), privateKey, json(context), message), signatureSuiteError)
 }
 
 /**

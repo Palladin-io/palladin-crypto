@@ -120,9 +120,11 @@ pub use vault_v2::{
     SecretBytes, SignatureProfile, decode_base64url, decrypt_envelope, derive_projection_key,
     encode_aad, key_fingerprint, open_sealed_box, verify_domain_signature,
 };
+#[cfg(feature = "test-vectors")]
+pub use xwing::xwing_encapsulate_deterministic;
 pub use xwing::{
     CIPHERTEXT_BYTES as XWING_CIPHERTEXT_BYTES, PUBLIC_KEY_BYTES as XWING_PUBLIC_KEY_BYTES,
-    XWingKeyPair, xwing_encapsulate, xwing_encapsulate_deterministic,
+    XWingKeyPair, xwing_encapsulate,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -166,3 +168,119 @@ pub enum CryptoError {
     #[error("key-migration-pending")]
     KeyMigrationPending,
 }
+
+/// Strict Ed25519 verification shared by every protocol: canonical encodings, no small-order
+/// points. An undecodable or non-canonical public key is `InvalidEncoding`.
+pub(crate) fn ed25519_verify_strict(
+    public_key: &[u8; 32],
+    message: &[u8],
+    signature: &[u8; 64],
+) -> Result<(), CryptoError> {
+    palladin_crypto_primitives::ed25519::verify_strict(public_key, message, signature).map_err(
+        |error| match error {
+            palladin_crypto_primitives::PrimitiveError::InvalidKey => CryptoError::InvalidEncoding,
+            _ => CryptoError::AuthenticationFailed,
+        },
+    )
+}
+
+/// Caller-supplied randomness that reproduces a shared vector. Without the `test-vectors`
+/// feature the type is uninhabited, so production code cannot pass anything but fresh
+/// randomness.
+#[cfg(feature = "test-vectors")]
+#[derive(Clone, Copy)]
+pub(crate) struct Fixed<'a, const N: usize>(pub(crate) &'a [u8; N]);
+
+#[cfg(not(feature = "test-vectors"))]
+#[derive(Clone, Copy)]
+pub(crate) struct Fixed<'a, const N: usize>(Never, core::marker::PhantomData<&'a [u8; N]>);
+
+#[cfg(not(feature = "test-vectors"))]
+#[derive(Clone, Copy)]
+pub(crate) enum Never {}
+
+#[cfg(not(feature = "test-vectors"))]
+impl<const N: usize> Fixed<'_, N> {
+    pub(crate) fn never<T>(self) -> T {
+        match self.0 {}
+    }
+}
+
+/// Production builds cannot reach any API that takes caller-supplied randomness or a nonce:
+/// each block below fails to compile without the `test-vectors` feature and compiles with it.
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::qr_sign_in::seal_with_randomness;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::device_pairing::seal_account_secret_with_randomness;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::key_wrapper_api::seal_key_with_randomness;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::key_wrapper_api::suite_seal_with_randomness;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::signature_suite_api::sign_with_suite_with_randomness;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::signature_suite_api::composite_sign_with_randomness;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::xwing_encapsulate_deterministic;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::XWingKeyPair::from_seed_for_vectors;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::WrapperContext::seal_with_randomness;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::XChaChaVaultSuite::seal_with_nonce;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::vault_entry::vault_xchacha_seal_with_nonce;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::vault_entry::seal_vault_envelope_with_nonce;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto_primitives::xwing::encapsulate_deterministic;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto_primitives::sealed_box::seal_with_ephemeral;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_mldsa::SigningKey::sign_with_randomness;"]
+#[doc = "```"]
+#[doc(hidden)]
+pub mod test_vectors_gate {}

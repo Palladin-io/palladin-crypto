@@ -55,7 +55,10 @@ impl ExpandedKey {
         }
     }
 
-    fn decapsulate(&self, ciphertext: &[u8; CIPHERTEXT_BYTES]) -> Zeroizing<[u8; 32]> {
+    fn decapsulate(
+        &self,
+        ciphertext: &[u8; CIPHERTEXT_BYTES],
+    ) -> Result<Zeroizing<[u8; 32]>, PrimitiveError> {
         let (ml_kem_ciphertext, x25519_ciphertext) = ciphertext.split_at(ML_KEM_CIPHERTEXT_BYTES);
         let mut ml_kem_ciphertext_bytes = [0_u8; ML_KEM_CIPHERTEXT_BYTES];
         ml_kem_ciphertext_bytes.copy_from_slice(ml_kem_ciphertext);
@@ -66,14 +69,15 @@ impl ExpandedKey {
         let mut x25519_ciphertext_bytes = [0_u8; 32];
         x25519_ciphertext_bytes.copy_from_slice(x25519_ciphertext);
         let x25519_shared = Zeroizing::new(x25519(*self.x25519_secret, x25519_ciphertext_bytes));
+        reject_low_order(&x25519_shared)?;
         let mut x25519_public = [0_u8; 32];
         x25519_public.copy_from_slice(&self.public_key[ML_KEM_PUBLIC_KEY_BYTES..]);
-        combine(
+        Ok(combine(
             &ml_kem_shared[..],
             &x25519_shared,
             &x25519_ciphertext_bytes,
             &x25519_public,
-        )
+        ))
     }
 }
 
@@ -111,7 +115,7 @@ impl XWingKeyPair {
 
     pub fn decapsulate(&self, ciphertext: &[u8]) -> Result<Zeroizing<[u8; 32]>, PrimitiveError> {
         let ciphertext: [u8; CIPHERTEXT_BYTES] = crate::array(ciphertext)?;
-        Ok(ExpandedKey::from_seed(&self.seed).decapsulate(&ciphertext))
+        ExpandedKey::from_seed(&self.seed).decapsulate(&ciphertext)
     }
 }
 
@@ -122,17 +126,25 @@ impl core::fmt::Debug for XWingKeyPair {
 }
 
 /// Encapsulates to a peer key with fresh randomness. A key failing the FIPS 203
-/// encapsulation-key modulus check is rejected with `InvalidKey`.
+/// encapsulation-key modulus check, or whose X25519 component is a low-order point, is rejected
+/// with `InvalidKey`.
 pub fn encapsulate(
     public_key: &[u8],
 ) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), PrimitiveError> {
     let randomness = rng::array::<ENCAPSULATION_RANDOMNESS_BYTES>()?;
-    encapsulate_deterministic(public_key, &randomness)
+    encapsulate_with(public_key, &randomness)
 }
 
 /// `encapsulate` with explicit randomness, only to reproduce vectors.
-#[doc(hidden)]
+#[cfg(feature = "test-vectors")]
 pub fn encapsulate_deterministic(
+    public_key: &[u8],
+    randomness: &[u8; ENCAPSULATION_RANDOMNESS_BYTES],
+) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), PrimitiveError> {
+    encapsulate_with(public_key, randomness)
+}
+
+fn encapsulate_with(
     public_key: &[u8],
     randomness: &[u8; ENCAPSULATION_RANDOMNESS_BYTES],
 ) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), PrimitiveError> {
@@ -154,6 +166,7 @@ pub fn encapsulate_deterministic(
     x25519_public.copy_from_slice(&public_key[ML_KEM_PUBLIC_KEY_BYTES..]);
     let x25519_ciphertext = x25519(*ephemeral, X25519_BASEPOINT_BYTES);
     let x25519_shared = Zeroizing::new(x25519(*ephemeral, x25519_public));
+    reject_low_order(&x25519_shared)?;
     let shared = combine(
         &ml_kem_shared[..],
         &x25519_shared,
@@ -164,6 +177,17 @@ pub fn encapsulate_deterministic(
     ciphertext[..ML_KEM_CIPHERTEXT_BYTES].copy_from_slice(ml_kem_ciphertext.as_ref());
     ciphertext[ML_KEM_CIPHERTEXT_BYTES..].copy_from_slice(&x25519_ciphertext);
     Ok((ciphertext, shared))
+}
+
+/// Like libsodium, an all-zero X25519 result (a low-order point) fails closed in both directions.
+fn reject_low_order(shared: &[u8; 32]) -> Result<(), PrimitiveError> {
+    if bool::from(subtle::ConstantTimeEq::ct_eq(
+        shared.as_slice(),
+        &[0_u8; 32],
+    )) {
+        return Err(PrimitiveError::InvalidKey);
+    }
+    Ok(())
 }
 
 fn combine(

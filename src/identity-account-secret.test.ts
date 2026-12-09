@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fromBase64Url, toBase64Url } from './encoding'
-import derivation from './fixtures/identity-kdf-v2/derivation-vectors.json'
-import v3 from './fixtures/identity-kdf-v3/vectors.json'
+import derivation from '../vectors/protocol/identity-kdf/v2/derivation-vectors.json'
+import v3 from '../vectors/protocol/identity-kdf/v3/vectors.json'
 import {
   accountSecretPasswordPrehash,
   assertIdentityAccountSecretProfile,

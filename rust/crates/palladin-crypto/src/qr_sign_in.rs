@@ -193,6 +193,40 @@ pub fn seal(
     recipient_public_key: Option<&[u8]>,
     material: &QrSignInMaterial<'_>,
 ) -> Result<(String, String), JsError> {
+    seal_inner(
+        session,
+        served_challenge,
+        recipient_public_key,
+        material,
+        None,
+    )
+}
+
+/// `seal` with explicit X-Wing encapsulation randomness, only to reproduce protocol vectors.
+#[cfg(feature = "test-vectors")]
+pub fn seal_with_randomness(
+    session: &QrSignInSession<'_>,
+    served_challenge: &str,
+    recipient_public_key: Option<&[u8]>,
+    material: &QrSignInMaterial<'_>,
+    randomness: &[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES],
+) -> Result<(String, String), JsError> {
+    seal_inner(
+        session,
+        served_challenge,
+        recipient_public_key,
+        material,
+        Some(crate::Fixed(randomness)),
+    )
+}
+
+fn seal_inner(
+    session: &QrSignInSession<'_>,
+    served_challenge: &str,
+    recipient_public_key: Option<&[u8]>,
+    material: &QrSignInMaterial<'_>,
+    randomness: Option<crate::Fixed<'_, { xwing::ENCAPSULATION_RANDOMNESS_BYTES }>>,
+) -> Result<(String, String), JsError> {
     let scanned = session_bytes(session)?;
     let served = exact(served_challenge, CHALLENGE_BYTES, "challenge-mismatch")?;
     if served != scanned.challenge {
@@ -205,8 +239,8 @@ pub fn seal(
         })
         .ok_or_else(|| qr("recipient-key-digest-mismatch"))?;
     let plaintext = encode_material(material)?;
-    let (kem_ciphertext, shared) =
-        xwing::encapsulate(recipient_public_key).map_err(|_| JsError {
+    let (kem_ciphertext, shared) = crate::xwing::encapsulate(recipient_public_key, randomness)
+        .map_err(|_| JsError {
             kind: "Error",
             message: "cryptographic key is invalid".into(),
         })?;

@@ -10,7 +10,7 @@ import * as currentSignatures from '../src/vault-v2-signatures'
 import * as reference from './reference/src/index'
 import * as referenceSignatures from './reference/src/vault-v2-signatures'
 import { RUNS, exact, outcomeAsync, settings } from './harness'
-import fixture from '../src/fixtures/shared-unlock-v2/fixtures.json'
+import fixture from '../vectors/protocol/shared-unlock/v2/fixtures.json'
 
 const scope = fc.record({
   shareId: fc.uuid({ version: 4 }), organizationId: fc.uuid({ version: 4 }), vaultId: fc.uuid({ version: 4 }), entryId: fc.uuid({ version: 4 }),

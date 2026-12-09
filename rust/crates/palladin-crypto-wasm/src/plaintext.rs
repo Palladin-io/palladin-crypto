@@ -9,15 +9,14 @@ use crate::error;
 use crate::protocol::json;
 
 fn plaintext_error(error_value: PlaintextError) -> JsError {
-    let kind = match &error_value {
-        PlaintextError::Schema => "PlaintextSchemaError",
-        PlaintextError::InvalidJson | PlaintextError::DuplicateProperty(_) => "SyntaxError",
-        PlaintextError::InvalidUtf8
-        | PlaintextError::NonCanonicalNumber
-        | PlaintextError::UnsupportedCanonical => "TypeError",
-        _ => "Error",
-    };
-    error(kind, error_value)
+    error(error_value.js_kind(), error_value)
+}
+
+/// Rejects JSON transport text carrying a lone UTF-16 surrogate escape with the same error the
+/// plaintext parser raises, so a producer fails before anything is sealed.
+#[wasm_bindgen(js_name = checkTransportText)]
+pub fn check_transport_text(json_text: &str) -> Result<(), JsError> {
+    plaintext::reject_unpaired_surrogates(json_text).map_err(plaintext_error)
 }
 
 fn to_json(value: &VaultJson) -> String {

@@ -31,8 +31,9 @@ AWS acceptance is claimed by these library tests.
 
 ## Conformance fixtures
 
-`src/fixtures/grant-payload-v2/vectors.json` is copied byte-for-byte from
-`Palladin-io/palladin-protocol/contracts/grant-payload/v2/vectors.json`, at commit `eae7dca8d9fcf4bbb69895db4a44bc648de26a6b`, generated
+`vectors/protocol/grant-payload/v2/vectors.json` is copied byte-for-byte from
+`Palladin-io/palladin-protocol/contracts/grant-payload/v2/vectors.json`, at the
+commit recorded in `vectors/protocol/SOURCE`, generated
 by its committed `scripts/generate-v2.mjs`. Seeds are public RFC 6238 Appendix B
 material. Regenerate upstream and copy the result; never edit fixture outputs.
 Tests verify canonical parsing/encoding and source rejection. Existing envelope

@@ -36,7 +36,7 @@ fn shared_v2_vectors_are_byte_exact_and_preserve_v1_rejection() {
 }
 
 fn source() -> Value {
-    serde_json::json!({"source":"totp","secret":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ","algorithm":"SHA1","digits":8,"period":30})
+    serde_json::json!({"source":"totp","secret":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ","algorithm":"SHA1","digits":8,"period":30}) // gitleaks:allow (RFC 6238 Appendix B seed)
 }
 
 fn payload(schema: &str, id: &str, value: Value) -> Vec<u8> {

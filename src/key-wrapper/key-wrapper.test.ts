@@ -1,8 +1,8 @@
 import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js'
 import { describe, expect, it } from 'vitest'
-import registryJson from '../fixtures/key-wrapper-v1/registry.json'
-import publicationJson from '../fixtures/key-wrapper-v1/recipient-key-publication.json'
-import vectors from '../fixtures/key-wrapper-v1/vectors.json'
+import registryJson from '../../vectors/protocol/key-wrapper/v1/registry.json'
+import publicationJson from '../../vectors/protocol/key-wrapper/v1/recipient-key-publication.json'
+import vectors from '../../vectors/protocol/key-wrapper/v1/vectors.json'
 import { sha256Digest } from '../portable-sha256'
 import { decodeHex, encodeHex } from '../vault-v2-bytes'
 import {
@@ -29,7 +29,7 @@ import {
 } from './registry'
 import { wrapperContextHash } from './context'
 import { xwingDecapsulate } from './suites/xwing-kem'
-import { sealXWingPackageWithRandomness } from './suites/xwing-v1'
+import { sealXWingPackageWithRandomness } from '../test-vectors'
 import { toBase64Url } from '../encoding'
 
 type VectorRecipient = (typeof vectors.positive)[number]['recipient']

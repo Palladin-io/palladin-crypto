@@ -51,14 +51,17 @@ fn matches_rustcrypto_byte_for_byte() {
             "case {case}"
         );
 
-        let deterministic = ours
-            .sign_with_randomness(&message, &context, &[0; 32])
-            .unwrap();
-        let expected = reference
-            .expanded_key()
-            .sign_deterministic(&message, &context)
-            .unwrap();
-        assert_eq!(deterministic, expected.encode().to_vec(), "case {case}");
+        #[cfg(feature = "test-vectors")]
+        {
+            let deterministic = ours
+                .sign_with_randomness(&message, &context, &[0; 32])
+                .unwrap();
+            let expected = reference
+                .expanded_key()
+                .sign_deterministic(&message, &context)
+                .unwrap();
+            assert_eq!(deterministic, expected.encode().to_vec(), "case {case}");
+        }
 
         let hedged = ours.sign(&message, &context).unwrap();
         assert!(

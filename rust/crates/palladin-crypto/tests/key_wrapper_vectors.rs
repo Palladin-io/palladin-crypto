@@ -105,12 +105,13 @@ fn context(value: &Value) -> Result<WrapperContext, WrapperError> {
     let suite_id = value["wrapperSuiteId"]
         .as_str()
         .ok_or(WrapperError::MalformedDescriptor)?;
-    WrapperSuite::from_id(suite_id)?;
     let purpose = value["purpose"]
-        .as_u64()
-        .and_then(|code| u16::try_from(code).ok())
+        .as_i64()
         .ok_or(WrapperError::MalformedDescriptor)?;
-    let purpose = WrapperPurpose::from_code(purpose)?;
+    WrapperSuite::from_id(suite_id)?;
+    let purpose = u16::try_from(purpose)
+        .map_err(|_| WrapperError::UnsupportedPurpose)
+        .and_then(WrapperPurpose::from_code)?;
     let descriptor: Descriptor =
         serde_json::from_value(value.clone()).map_err(|_| WrapperError::MalformedDescriptor)?;
     let revision = &descriptor.resource_revision;
@@ -189,11 +190,11 @@ fn vendored_contract_files_match_pinned_digests() {
     let digest = |bytes: &str| hex::encode(Sha256::digest(bytes.as_bytes()));
     assert_eq!(
         digest(REGISTRY),
-        "85074a35d1d2f92a7ebe0ca3c3357b69c027ebc36c38420691eb8979747c2ce7"
+        "8075b416878e6d6f86bf9a2f6809fa23e19188f3b04f030753078b4f19f9039c"
     );
     assert_eq!(
         digest(VECTORS),
-        "02252ec33b06d465a02291b28d6305d524f5c0d06783a6e8475f797e9a7dc384"
+        "a404e632895f299a0388bd8b1dd3c66fb61906aa2ed7990731adc3d44d4375aa"
     );
     assert_eq!(
         digest(XWING_SUITE),
@@ -295,7 +296,7 @@ fn every_positive_vector_opens_and_active_suites_round_trip() {
 fn every_negative_vector_fails_with_its_contract_error() {
     let vectors: Value = serde_json::from_str(VECTORS).expect("vectors");
     let negatives = vectors["negative"].as_array().expect("negative");
-    assert_eq!(negatives.len(), 36);
+    assert_eq!(negatives.len(), 52);
     for vector in negatives {
         let name = vector["name"].as_str().expect("name");
         let expected = vector["expectedError"].as_str().expect("error");

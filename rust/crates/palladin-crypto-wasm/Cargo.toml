@@ -11,6 +11,15 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Adds the `…WithRandomness` / `…WithNonce` exports that reproduce shared vectors. Only the
+# test build (`src/core/generated-test`) enables it; the published package never does.
+test-vectors = [
+    "palladin-crypto/test-vectors",
+    "palladin-crypto-primitives/test-vectors",
+    "palladin-mldsa/test-vectors",
+]
+
 [dependencies]
 palladin-crypto.workspace = true
 palladin-crypto-primitives = { workspace = true, features = ["std"] }

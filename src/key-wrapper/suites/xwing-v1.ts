@@ -9,17 +9,6 @@ const SUITE_ID = 'palladin-xwing-v1'
 export const keyWrapperError = (kind: string, detail: string): Error | undefined =>
   kind === 'KeyWrapperError' ? new KeyWrapperError(detail as KeyWrapperErrorCode) : undefined
 
-/** Reproduces a shared vector package byte for byte; never used for production sealing. */
-export function sealXWingPackageWithRandomness(
-  wrappedKey: Uint8Array,
-  publicKey: Uint8Array,
-  contextHash: Uint8Array,
-  encapsulationRandomness: Uint8Array,
-): Uint8Array {
-  if (encapsulationRandomness.length !== 64) throw new KeyWrapperError('recipient-mismatch')
-  return call((core) => core.keyWrapperSuiteSeal(SUITE_ID, wrappedKey, publicKey, contextHash, encapsulationRandomness), keyWrapperError)
-}
-
 export const xwingV1: KeyWrapperSuiteImplementation = {
   privateKeyBytes: XWING_SEED_BYTES,
   packageBytes: XWING_CIPHERTEXT_BYTES + 48,
@@ -34,7 +23,7 @@ export const xwingV1: KeyWrapperSuiteImplementation = {
   },
 
   async seal(wrappedKey, publicKey, contextHash) {
-    return call((core) => core.keyWrapperSuiteSeal(SUITE_ID, wrappedKey, publicKey, contextHash, undefined), keyWrapperError)
+    return call((core) => core.keyWrapperSuiteSeal(SUITE_ID, wrappedKey, publicKey, contextHash), keyWrapperError)
   },
 
   async open(sealedPackage, publicKey, privateKey, contextHash) {

@@ -5,7 +5,6 @@ use chacha20poly1305::{
     aead::{Aead, Payload},
 };
 use crypto_secretbox::{Kdf, XSalsa20Poly1305};
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use hkdf::Hkdf;
 use salsa20::Salsa20;
 use secrecy::{ExposeSecret, SecretSlice};
@@ -810,16 +809,12 @@ pub fn verify_domain_signature(
     let signature: &[u8; 64] = signature
         .try_into()
         .map_err(|_| CryptoError::InvalidLength)?;
-    let verifying_key =
-        VerifyingKey::from_bytes(public_key).map_err(|_| CryptoError::InvalidEncoding)?;
     let domain_prefix = profile.domain_prefix();
     let mut input = Vec::with_capacity(domain_prefix.len() + 2 + canonical_json.len());
     input.extend_from_slice(domain_prefix);
     input.extend_from_slice(&protocol_version.to_be_bytes());
     input.extend_from_slice(canonical_json);
-    verifying_key
-        .verify(&input, &Signature::from_bytes(signature))
-        .map_err(|_| CryptoError::AuthenticationFailed)
+    crate::ed25519_verify_strict(public_key, &input, signature)
 }
 
 pub fn decode_base64url(value: &str) -> Result<Vec<u8>, CryptoError> {

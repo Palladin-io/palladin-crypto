@@ -322,6 +322,39 @@ mod tests {
     const ACCOUNT: &str = "11111111-1111-4111-8111-111111111111";
 
     #[test]
+    fn v2_accepts_every_rfc_9562_version_in_canonical_lower_case() {
+        // Backend account and organization ids are UUIDv7.
+        let v7 = "01a25728-71a6-7ade-9c4e-2f1b3a5d7e90";
+        let root = [3_u8; 32];
+        let salt = [4_u8; SALT_BYTES];
+        let outputs = derive_v2_outputs_from_root(&root, v7, &salt).unwrap();
+        assert_ne!(
+            outputs.master_key.as_slice(),
+            derive_v2_outputs_from_root(&root, ACCOUNT, &salt)
+                .unwrap()
+                .master_key
+                .as_slice()
+        );
+        for version in ['1', '4', '7', '8'] {
+            let id = format!("01a25728-71a6-{version}ade-9c4e-2f1b3a5d7e90");
+            assert!(canonical_uuid_bytes(&id).is_ok(), "{id}");
+        }
+        for rejected in [
+            "01A25728-71A6-7ADE-9C4E-2F1B3A5D7E90",
+            "01a25728-71a6-0ade-9c4e-2f1b3a5d7e90",
+            "01a25728-71a6-9ade-9c4e-2f1b3a5d7e90",
+            "01a25728-71a6-7ade-cc4e-2f1b3a5d7e90",
+            "01a2572871a67ade9c4e2f1b3a5d7e90",
+        ] {
+            assert_eq!(
+                derive_v2_outputs_from_root(&root, rejected, &salt).unwrap_err(),
+                CryptoError::InvalidEncoding,
+                "{rejected}"
+            );
+        }
+    }
+
+    #[test]
     fn secret_key_round_trips_with_look_alikes() {
         let secret = [0xA5_u8; 32];
         let display = format_secret_key(ACCOUNT, &secret).unwrap();

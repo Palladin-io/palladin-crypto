@@ -22,19 +22,31 @@ impl ExpandedKey {
         self.0.public_key()
     }
 
-    pub(crate) fn decapsulate(&self, ciphertext: &[u8; CIPHERTEXT_BYTES]) -> Zeroizing<[u8; 32]> {
-        self.0
-            .decapsulate(ciphertext)
-            .unwrap_or_else(|_| unreachable!())
+    /// `None` for a ciphertext whose X25519 component is a low-order point.
+    pub(crate) fn decapsulate(
+        &self,
+        ciphertext: &[u8; CIPHERTEXT_BYTES],
+    ) -> Option<Zeroizing<[u8; 32]>> {
+        self.0.decapsulate(ciphertext).ok()
     }
 }
 
-/// Returns `None` for an encapsulation key that fails the FIPS 203 modulus check.
+/// Fresh encapsulation, or the vector's fixed randomness. Fails for an encapsulation key that
+/// fails the FIPS 203 modulus check or whose X25519 component is a low-order point.
 pub(crate) fn encapsulate(
-    public_key: &[u8; PUBLIC_KEY_BYTES],
-    randomness: &[u8; ENCAPSULATION_RANDOMNESS_BYTES],
-) -> Option<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>)> {
-    primitive::encapsulate_deterministic(public_key, randomness).ok()
+    public_key: &[u8],
+    randomness: Option<crate::Fixed<'_, ENCAPSULATION_RANDOMNESS_BYTES>>,
+) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), palladin_crypto_primitives::PrimitiveError>
+{
+    match randomness {
+        None => primitive::encapsulate(public_key),
+        #[cfg(feature = "test-vectors")]
+        Some(crate::Fixed(randomness)) => {
+            primitive::encapsulate_deterministic(public_key, randomness)
+        }
+        #[cfg(not(feature = "test-vectors"))]
+        Some(fixed) => fixed.never(),
+    }
 }
 
 /// Fresh X-Wing key pair for one ephemeral local session, held as its 32-byte seed.
@@ -48,7 +60,7 @@ impl XWingKeyPair {
     }
 
     /// Reproduces shared protocol vectors from their synthetic seed. Never use for a session.
-    #[doc(hidden)]
+    #[cfg(feature = "test-vectors")]
     #[must_use]
     pub fn from_seed_for_vectors(seed: [u8; SEED_BYTES]) -> Self {
         Self(primitive::XWingKeyPair::from_seed(&seed).unwrap_or_else(|_| unreachable!()))
@@ -59,11 +71,13 @@ impl XWingKeyPair {
         self.0.public_key()
     }
 
-    #[must_use]
-    pub fn decapsulate(&self, ciphertext: &[u8; CIPHERTEXT_BYTES]) -> Zeroizing<[u8; 32]> {
+    pub fn decapsulate(
+        &self,
+        ciphertext: &[u8; CIPHERTEXT_BYTES],
+    ) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
         self.0
             .decapsulate(ciphertext)
-            .unwrap_or_else(|_| unreachable!())
+            .map_err(|_| CryptoError::InvalidEncoding)
     }
 }
 
@@ -87,10 +101,11 @@ pub fn xwing_encapsulate(
 }
 
 /// `xwing_encapsulate` with explicit randomness, only to reproduce shared protocol vectors.
-#[doc(hidden)]
+#[cfg(feature = "test-vectors")]
 pub fn xwing_encapsulate_deterministic(
     public_key: &[u8; PUBLIC_KEY_BYTES],
     randomness: &[u8; ENCAPSULATION_RANDOMNESS_BYTES],
 ) -> Result<([u8; CIPHERTEXT_BYTES], Zeroizing<[u8; 32]>), CryptoError> {
-    encapsulate(public_key, randomness).ok_or(CryptoError::InvalidEncoding)
+    encapsulate(public_key, Some(crate::Fixed(randomness)))
+        .map_err(|_| CryptoError::InvalidEncoding)
 }

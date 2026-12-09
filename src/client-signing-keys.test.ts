@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import contract from './fixtures/client-signing-keys-v1/contract.json'
-import fixture from './fixtures/client-signing-keys-v1/fixture.json'
+import contract from '../vectors/protocol/client-signing-keys/v1/contract.json'
+import fixture from '../vectors/protocol/client-signing-keys/v1/fixture.json'
 import {
   deriveApproverHybridSigningKey,
   pinSigningKey,

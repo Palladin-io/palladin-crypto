@@ -206,7 +206,7 @@ impl XChaChaVaultSuite {
     ) -> Result<EncodedSuitePayload, CryptoError> {
         let mut nonce = [0_u8; XCHACHA_NONCE_BYTES];
         getrandom::fill(&mut nonce).map_err(|_| CryptoError::RandomGenerationFailed)?;
-        Self::seal_with_nonce(key, plaintext, canonical_aad, nonce)
+        Self::seal_with_fixed_nonce(key, plaintext, canonical_aad, nonce)
     }
 
     pub fn open(
@@ -229,7 +229,18 @@ impl XChaChaVaultSuite {
             .map_err(|_| CryptoError::AuthenticationFailed)
     }
 
-    fn seal_with_nonce(
+    /// `seal` with an explicit nonce, only to reproduce shared vectors.
+    #[cfg(feature = "test-vectors")]
+    pub fn seal_with_nonce(
+        key: &SecretBox<[u8; KEY_BYTES]>,
+        plaintext: &[u8],
+        canonical_aad: &[u8],
+        nonce: [u8; XCHACHA_NONCE_BYTES],
+    ) -> Result<EncodedSuitePayload, CryptoError> {
+        Self::seal_with_fixed_nonce(key, plaintext, canonical_aad, nonce)
+    }
+
+    fn seal_with_fixed_nonce(
         key: &SecretBox<[u8; KEY_BYTES]>,
         plaintext: &[u8],
         canonical_aad: &[u8],
@@ -640,7 +651,7 @@ mod tests {
     #[test]
     fn xchacha_authenticates_canonical_aad() {
         let key = SecretBox::new(Box::new([7; KEY_BYTES]));
-        let payload = XChaChaVaultSuite::seal_with_nonce(
+        let payload = XChaChaVaultSuite::seal_with_fixed_nonce(
             &key,
             b"synthetic-secret",
             b"canonical-aad",
@@ -710,8 +721,8 @@ mod tests {
             .try_into()
             .expect("nonce length");
         let plaintext = hex::decode(vector.plaintext_hex).expect("plaintext");
-        let payload =
-            XChaChaVaultSuite::seal_with_nonce(&key, &plaintext, &aad, nonce).expect("seal vector");
+        let payload = XChaChaVaultSuite::seal_with_fixed_nonce(&key, &plaintext, &aad, nonce)
+            .expect("seal vector");
 
         assert_eq!(hex::encode(aad), vector.expected.descriptor_aad_hex);
         assert_eq!(hex::encode(kdf_context), vector.expected.kdf_context_hex);

@@ -3,11 +3,10 @@ use palladin_crypto_primitives::{
     PrimitiveError, aead, ed25519, hash, kdf, rng, sealed_box, secretbox, x25519, xwing,
 };
 use wasm_bindgen::prelude::*;
-use zeroize::Zeroizing;
 
 use crate::error;
 
-fn primitive_error(error_value: PrimitiveError) -> JsError {
+pub(crate) fn primitive_error(error_value: PrimitiveError) -> JsError {
     error("Error", error_value)
 }
 
@@ -152,27 +151,10 @@ pub fn xwing_public_key(seed: &[u8]) -> Result<Vec<u8>, JsError> {
         .map_err(primitive_error)
 }
 
-/// `[ciphertext(1120) || sharedSecret(32)]`.
+/// `[ciphertext(1120) || sharedSecret(32)]` with fresh randomness.
 #[wasm_bindgen(js_name = xwingEncapsulate)]
-pub fn xwing_encapsulate(
-    public_key: &[u8],
-    randomness: Option<Vec<u8>>,
-) -> Result<Vec<u8>, JsError> {
-    let (ciphertext, shared) = match randomness {
-        None => xwing::encapsulate(public_key),
-        Some(randomness) => {
-            let randomness = Zeroizing::new(randomness);
-            let fixed: &[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES] =
-                randomness.as_slice().try_into().map_err(|_| {
-                    error(
-                        "RangeError",
-                        "Invalid X-Wing encapsulation randomness length",
-                    )
-                })?;
-            xwing::encapsulate_deterministic(public_key, fixed)
-        }
-    }
-    .map_err(primitive_error)?;
+pub fn xwing_encapsulate(public_key: &[u8]) -> Result<Vec<u8>, JsError> {
+    let (ciphertext, shared) = xwing::encapsulate(public_key).map_err(primitive_error)?;
     Ok([ciphertext.as_slice(), shared.as_slice()].concat())
 }
 
@@ -192,27 +174,12 @@ pub fn mldsa65_public_key(seed: &[u8]) -> Result<Vec<u8>, JsError> {
         .map_err(|error_value| error("Error", error_value))
 }
 
-/// Hedged signing unless `randomness` (32 bytes, vectors only) is given.
+/// Hedged ML-DSA-65 signing.
 #[wasm_bindgen(js_name = mldsa65Sign)]
-pub fn mldsa65_sign(
-    seed: &[u8],
-    message: &[u8],
-    context: &[u8],
-    randomness: Option<Vec<u8>>,
-) -> Result<Vec<u8>, JsError> {
-    let key = palladin_mldsa::SigningKey::from_seed(seed)
-        .map_err(|error_value| error("Error", error_value))?;
-    match randomness {
-        None => key.sign(message, context),
-        Some(randomness) => {
-            let fixed: [u8; 32] = randomness
-                .as_slice()
-                .try_into()
-                .map_err(|_| error("RangeError", "Invalid ML-DSA randomness length"))?;
-            key.sign_with_randomness(message, context, &fixed)
-        }
-    }
-    .map_err(|error_value| error("Error", error_value))
+pub fn mldsa65_sign(seed: &[u8], message: &[u8], context: &[u8]) -> Result<Vec<u8>, JsError> {
+    palladin_mldsa::SigningKey::from_seed(seed)
+        .and_then(|key| key.sign(message, context))
+        .map_err(|error_value| error("Error", error_value))
 }
 
 #[wasm_bindgen(js_name = mldsa65Verify)]

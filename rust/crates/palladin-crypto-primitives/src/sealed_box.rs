@@ -18,12 +18,20 @@ pub const OVERHEAD_BYTES: usize = 48;
 
 pub fn seal(plaintext: &[u8], recipient_public_key: &[u8]) -> Result<Vec<u8>, PrimitiveError> {
     let ephemeral = rng::array::<32>()?;
-    seal_with_ephemeral(plaintext, recipient_public_key, &ephemeral)
+    seal_with(plaintext, recipient_public_key, &ephemeral)
 }
 
 /// `seal` with an explicit ephemeral secret, only to reproduce vectors.
-#[doc(hidden)]
+#[cfg(feature = "test-vectors")]
 pub fn seal_with_ephemeral(
+    plaintext: &[u8],
+    recipient_public_key: &[u8],
+    ephemeral_secret: &[u8; 32],
+) -> Result<Vec<u8>, PrimitiveError> {
+    seal_with(plaintext, recipient_public_key, ephemeral_secret)
+}
+
+fn seal_with(
     plaintext: &[u8],
     recipient_public_key: &[u8],
     ephemeral_secret: &[u8; 32],

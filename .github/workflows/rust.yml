@@ -34,7 +34,13 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
+      - name: Enforce temporary advisory expiry
+        run: |
+          python3 -B -m unittest discover -s ../scripts -p test_advisory_expiry.py
+          python3 -B ../scripts/check_advisory_expiry.py
       - name: Enforce Cargo dependency policy
         run: |
           set -euo pipefail
@@ -78,7 +84,11 @@ jobs:
         run: echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
       - run: rustup target add ${{ matrix.target }}
       - name: Test (release, full differential case counts)
-        run: cargo test --workspace --locked --release --target ${{ matrix.target }}
+        # Production features first: the compile_fail doctests prove that no API taking
+        # caller-supplied randomness or nonces exists; then the vector-reproducing tests.
+        run: |
+          cargo test --workspace --locked --release --target ${{ matrix.target }}
+          cargo test --workspace --locked --release --all-features --target ${{ matrix.target }}
 
   cross:
     name: Build ${{ matrix.target }}

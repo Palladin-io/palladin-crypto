@@ -36,7 +36,7 @@ struct TranscriptIdentity {
 
 fn fixture() -> PairingFixture {
     serde_json::from_str(include_str!(
-        "../../../../vectors/root-vault-v2/vectors/pairing.json"
+        "../../../../vectors/protocol/vault-v2/fixtures/v2/vectors/pairing.json"
     ))
     .expect("frozen pairing fixture")
 }

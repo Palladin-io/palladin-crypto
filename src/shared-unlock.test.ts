@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import rawFixture from './fixtures/shared-unlock-v2/fixtures.json'
-import rawNegative from './fixtures/shared-unlock-v2/negative-fixtures.json'
+import rawFixture from '../vectors/protocol/shared-unlock/v2/fixtures.json'
+import rawNegative from '../vectors/protocol/shared-unlock/v2/negative-fixtures.json'
 import { getCryptoProvider } from './provider/active-provider'
 import { loadSodium } from './sodium-loader'
 import { fromBase64Url, toBase64Url } from './encoding'
@@ -19,6 +19,7 @@ const kem = vi.hoisted(() => ({
 // Test-only deterministic X-Wing inputs reproduce the protocol fixtures; production uses fresh randomness.
 vi.mock('./key-wrapper/suites/xwing-kem', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./key-wrapper/suites/xwing-kem')>()
+  const { xwingEncapsulateWithRandomness } = await import('./test-vectors')
   return {
     ...actual,
     generateXWingSeed: async () => {
@@ -31,7 +32,7 @@ vi.mock('./key-wrapper/suites/xwing-kem', async (importOriginal) => {
       const randomness = kem.randomness
       kem.randomness = null
       const result = randomness
-        ? actual.xwingEncapsulateWithRandomness(publicKey, randomness)
+        ? xwingEncapsulateWithRandomness(publicKey, randomness)
         : await actual.xwingEncapsulate(publicKey)
       kem.lastSharedSecret = result.sharedSecret
       return result

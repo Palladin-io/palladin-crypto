@@ -9,7 +9,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-const FIXTURES: &str = "../../../vectors/root-vault-v2";
+const FIXTURES: &str = "../../../vectors/protocol/vault-v2/fixtures/v2";
 
 fn fixture(relative: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -136,7 +136,7 @@ fn vendored_fixture_manifest_is_pinned_and_every_file_digest_matches() {
     let manifest_bytes = fs::read(root.join("manifest.json")).expect("manifest bytes");
     assert_eq!(
         hex::encode(Sha256::digest(&manifest_bytes)),
-        "9d32eedec794ef9033299587ce66c369654e97568bd0df485d9870c8749e824e"
+        "a107b610f51f8c20d215b259ea059a5af176a74676b6e88adfdc019a0b621f61"
     );
     let manifest: Value = serde_json::from_slice(&manifest_bytes).expect("manifest");
     for file in manifest["files"].as_array().expect("files") {

@@ -92,12 +92,22 @@ impl SigningKey {
     pub fn sign(&self, message: &[u8], context: &[u8]) -> Result<Vec<u8>, MlDsaError> {
         let mut rnd = Zeroizing::new([0_u8; RANDOMNESS_BYTES]);
         getrandom::fill(rnd.as_mut()).map_err(|_| MlDsaError::RandomGenerationFailed)?;
-        self.sign_with_randomness(message, context, &rnd)
+        self.sign_with(message, context, &rnd)
     }
 
     /// Pure ML-DSA-65 with explicit `rnd`. An all-zero `rnd` is the FIPS 204 deterministic
     /// variant; production signing uses [`SigningKey::sign`]. Exists to reproduce vectors.
+    #[cfg(feature = "test-vectors")]
     pub fn sign_with_randomness(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rnd: &[u8; RANDOMNESS_BYTES],
+    ) -> Result<Vec<u8>, MlDsaError> {
+        self.sign_with(message, context, rnd)
+    }
+
+    fn sign_with(
         &self,
         message: &[u8],
         context: &[u8],

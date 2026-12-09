@@ -11,6 +11,9 @@ publish.workspace = true
 [features]
 default = ["std"]
 std = []
+# Exposes seals and encapsulations with explicit randomness, only to reproduce vectors. Never
+# enabled in production builds.
+test-vectors = []
 
 [dependencies]
 argon2.workspace = true

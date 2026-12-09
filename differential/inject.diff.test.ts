@@ -7,7 +7,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import * as current from '../src/inject-provider-channel'
 import * as reference from './reference/src/inject-provider-channel'
-import vectors from '../src/fixtures/inject-provider-v2/vectors.json'
+import vectors from '../vectors/protocol/inject-provider/v2/vectors.json'
 import { RUNS, outcomeAsync, settings } from './harness'
 
 const hex = (value: string) => Uint8Array.from(value.match(/../g) ?? [], (pair) => parseInt(pair, 16))

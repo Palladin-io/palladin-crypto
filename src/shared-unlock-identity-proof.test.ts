@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import rawFixture from './fixtures/shared-unlock-v2/identity-proof-fixtures.json'
+import rawFixture from '../vectors/protocol/shared-unlock/v2/identity-proof-fixtures.json'
 import { fromBase64Url, toBase64Url } from './encoding'
-import { compositeSign } from './signature-suite/suites/ed25519-mldsa65-v1'
+import { compositeSignWithRandomness } from './test-vectors'
 import { verifyWithSuite, signingKeyFingerprint } from './signature-suite/signature-suite'
 import {
   createSharedUnlockIdentityProofSigner, createSharedUnlockIdentityProofSignerWithKey, encodeSharedUnlockIdentityProof,
@@ -31,7 +31,7 @@ for (const vector of fixture.positive) {
     expect(participant.publicKey).toBe(vector.recipientProofPublicKey)
     const message = encodeSharedUnlockIdentityProof(vector.context, participant.publicKey, vector.purpose)
     expect(toBase64Url(message)).toBe(vector.message)
-    const deterministic = await compositeSign(privateKey, message, new TextEncoder().encode(CONTEXT), new Uint8Array(32))
+    const deterministic = await compositeSignWithRandomness(privateKey, message, new TextEncoder().encode(CONTEXT), new Uint8Array(32))
     expect(toBase64Url(deterministic)).toBe(vector.signature)
     await verify(vector.recipientProofPublicKey, message, vector.signature)
     if (vector.purpose === 'commit') await participant.sign(vector.context, 'consume')

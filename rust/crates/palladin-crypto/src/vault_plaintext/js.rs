@@ -18,8 +18,41 @@ pub(crate) const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 /// Strict UTF-8 → JSON value, rejecting duplicate object keys at any depth.
 pub(crate) fn parse_json(bytes: &[u8]) -> Result<Value, PlaintextError> {
     let text = std::str::from_utf8(bytes).map_err(|_| PlaintextError::InvalidUtf8)?;
+    reject_unpaired_surrogates(text)?;
     reject_duplicate_keys(text)?;
     serde_json::from_str(text).map_err(|_| PlaintextError::InvalidJson)
+}
+
+/// JSON text can carry a lone UTF-16 surrogate only as a `\uD800`-style escape (UTF-8 cannot
+/// encode one). Readers and writers reject it with this one error, so no client can seal text
+/// that another client cannot open.
+pub fn reject_unpaired_surrogates(json: &str) -> Result<(), PlaintextError> {
+    let bytes = json.as_bytes();
+    let escape = |index: usize| -> Option<u16> {
+        let digits = bytes.get(index..index + 6)?;
+        if digits[0] != b'\\' || digits[1] != b'u' {
+            return None;
+        }
+        u16::from_str_radix(std::str::from_utf8(&digits[2..]).ok()?, 16).ok()
+    };
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'\\' {
+            index += 1;
+            continue;
+        }
+        let Some(unit) = escape(index) else {
+            index += 2;
+            continue;
+        };
+        index += 6;
+        match unit {
+            0xD800..=0xDBFF if matches!(escape(index), Some(0xDC00..=0xDFFF)) => index += 6,
+            0xD800..=0xDFFF => return Err(PlaintextError::UnpairedSurrogate),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// Port of the TypeScript `rejectDuplicateKeys` scanner (same grammar, same error).
@@ -367,11 +400,64 @@ mod tests {
     }
 
     #[test]
+    fn unpaired_surrogate_escapes_are_rejected() {
+        for text in [
+            r#""\ud800""#,
+            r#""\uDBFF x""#,
+            r#""\udc00""#,
+            r#""a\udfff\ud800""#,
+            r#"{"\ud83d":1}"#,
+            r#""\ud83d\u0041""#,
+        ] {
+            assert_eq!(
+                parse_json(text.as_bytes()).unwrap_err(),
+                PlaintextError::UnpairedSurrogate,
+                "{text}"
+            );
+        }
+        for text in [r#""\ud83d\ude00""#, r#""\\ud800""#, r#""😀\u00e9""#] {
+            assert!(reject_unpaired_surrogates(text).is_ok(), "{text}");
+        }
+    }
+
+    #[test]
     fn javascript_string_semantics() {
         assert_eq!(js_trim("\u{FEFF} a \u{3000}"), "a");
         assert_eq!(js_trim("\u{85}a"), "\u{85}a");
         assert_eq!(js_length("😀"), 2);
         assert!(!is_nfc("e\u{301}"));
         assert!(is_nfc("é"));
+    }
+
+    #[test]
+    fn nfc_uses_current_unicode_tables() {
+        assert!(unicode_normalization::UNICODE_VERSION >= (18, 0, 0));
+        // Canonical compositions added in Unicode 16: Tulu-Tigalari, Kirat Rai, Gurung Khema.
+        for (composed, decomposed) in [
+            ("\u{11383}", "\u{11382}\u{113C9}"),
+            ("\u{16D68}", "\u{16D67}\u{16D67}"),
+            ("\u{16121}", "\u{1611E}\u{1611E}"),
+        ] {
+            assert!(is_nfc(composed), "{composed:?}");
+            assert!(!is_nfc(decomposed), "{decomposed:?}");
+        }
+        // ZWJ sequences, skin-tone modifiers, flags, keycaps and recent emoji are NFC as-is.
+        for emoji in [
+            "👩🏽\u{200D}💻",
+            "🧑\u{200D}🧑\u{200D}🧒\u{200D}🧒",
+            "🏳\u{FE0F}\u{200D}🌈",
+            "🇵🇱",
+            "1\u{FE0F}\u{20E3}",
+            "\u{1FAE9}\u{1FAC6}\u{1FABE}",
+        ] {
+            assert!(is_nfc(emoji), "{emoji:?}");
+        }
+        // Combining marks: canonical reordering and composition both make a string non-NFC.
+        assert!(!is_nfc("a\u{323}\u{302}"));
+        assert!(!is_nfc("a\u{302}\u{323}"));
+        assert!(is_nfc("\u{1EAD}"));
+        assert!(!is_nfc("\u{1100}\u{1161}"));
+        assert!(is_nfc("\u{AC00}"));
+        assert!(is_nfc("Zoë\u{0347}"));
     }
 }

@@ -32,7 +32,7 @@ export const x25519SealedBoxV1: KeyWrapperSuiteImplementation = {
   },
 
   async seal(wrappedKey, publicKey, contextHash) {
-    return call((core) => core.keyWrapperSuiteSeal(SUITE_ID, wrappedKey, publicKey, contextHash, undefined), keyWrapperError)
+    return call((core) => core.keyWrapperSuiteSeal(SUITE_ID, wrappedKey, publicKey, contextHash), keyWrapperError)
   },
 
   async open(sealedPackage, publicKey, privateKey, contextHash) {

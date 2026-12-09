@@ -14,28 +14,19 @@ pub(crate) fn json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or(Value::Null)
 }
 
-fn wrapper_error(code: KeyWrapperCode) -> JsError {
+pub(crate) fn wrapper_error(code: KeyWrapperCode) -> JsError {
     match code {
         KeyWrapperCode::U16OutOfRange => error("Error", code),
         _ => error("KeyWrapperError", code),
     }
 }
 
-fn suite_error(code: SignatureSuiteError) -> JsError {
+pub(crate) fn suite_error(code: SignatureSuiteError) -> JsError {
     error("SignatureSuiteError", code.code())
 }
 
-fn fixed<const N: usize>(bytes: Option<Vec<u8>>, name: &str) -> Result<Option<[u8; N]>, JsError> {
-    bytes
-        .map(|bytes| {
-            <[u8; N]>::try_from(bytes.as_slice())
-                .map_err(|_| error("RangeError", format!("Invalid {name} length")))
-        })
-        .transpose()
-}
-
 /// `recipient_json` is `null` when the caller passed no publication object.
-fn publication(
+pub(crate) fn publication(
     recipient_json: &str,
     public_key: Option<Vec<u8>>,
     private_key: Option<Vec<u8>>,
@@ -56,17 +47,10 @@ pub fn key_wrapper_seal(
     wrapped_key: &[u8],
     recipient_json: &str,
     public_key: Option<Vec<u8>>,
-    randomness: Option<Vec<u8>>,
 ) -> Result<String, JsError> {
-    let randomness = Zeroizing::new(fixed::<64>(randomness, "X-Wing encapsulation randomness")?);
     let recipient = publication(recipient_json, public_key, None);
-    key_wrapper_api::seal_key(
-        &json(descriptor_json),
-        wrapped_key,
-        recipient.as_ref(),
-        randomness.as_ref(),
-    )
-    .map_err(wrapper_error)
+    key_wrapper_api::seal_key(&json(descriptor_json), wrapped_key, recipient.as_ref())
+        .map_err(wrapper_error)
 }
 
 #[wasm_bindgen(js_name = keyWrapperOpen)]
@@ -142,15 +126,12 @@ pub fn sign_with_suite(
     private_key: &[u8],
     context_json: &str,
     message: &[u8],
-    mldsa_randomness: Option<Vec<u8>>,
 ) -> Result<String, JsError> {
-    let randomness = fixed::<32>(mldsa_randomness, "ML-DSA randomness")?;
     signature_suite_api::sign_with_suite(
         &json(suite_json),
         private_key,
         &json(context_json),
         message,
-        randomness.as_ref(),
     )
     .map_err(suite_error)
 }
@@ -179,17 +160,9 @@ pub fn key_wrapper_suite_seal(
     wrapped_key: &[u8],
     public_key: &[u8],
     context_hash: &[u8],
-    randomness: Option<Vec<u8>>,
 ) -> Result<Vec<u8>, JsError> {
-    let randomness = Zeroizing::new(fixed::<64>(randomness, "X-Wing encapsulation randomness")?);
-    key_wrapper_api::suite_seal(
-        suite_id,
-        wrapped_key,
-        public_key,
-        context_hash,
-        randomness.as_ref(),
-    )
-    .map_err(wrapper_error)
+    key_wrapper_api::suite_seal(suite_id, wrapped_key, public_key, context_hash)
+        .map_err(wrapper_error)
 }
 
 #[wasm_bindgen(js_name = keyWrapperSuiteOpen)]
@@ -224,17 +197,17 @@ pub fn composite_sign(
     private_key: &[u8],
     message: &[u8],
     context: &[u8],
-    mldsa_randomness: Option<Vec<u8>>,
 ) -> Result<Vec<u8>, JsError> {
-    let randomness = fixed::<32>(mldsa_randomness, "ML-DSA randomness")?;
-    signature_suite_api::composite_sign(private_key, message, context, randomness.as_ref()).map_err(
-        |error_value| match error_value {
-            SignatureSuiteError::InvalidContext => {
-                error("RangeError", "Composite context exceeds 255 bytes")
-            }
-            other => suite_error(other),
-        },
-    )
+    signature_suite_api::composite_sign(private_key, message, context).map_err(composite_error)
+}
+
+pub(crate) fn composite_error(error_value: SignatureSuiteError) -> JsError {
+    match error_value {
+        SignatureSuiteError::InvalidContext => {
+            error("RangeError", "Composite context exceeds 255 bytes")
+        }
+        other => suite_error(other),
+    }
 }
 
 #[wasm_bindgen(js_name = compositeVerify)]

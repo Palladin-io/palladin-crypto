@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 use crate::error;
 use crate::protocol::json;
 
-fn core_error(error_value: CoreError) -> JsError {
+pub(crate) fn core_error(error_value: CoreError) -> JsError {
     error(error_value.kind, error_value.message)
 }
 
@@ -131,7 +131,7 @@ pub fn build_grant_envelope(
 use palladin_crypto::device_pairing::{self, PairingSession};
 
 /// Session fields as `[accountId, transferId, challenge]`.
-fn pairing_session(fields: &[String]) -> PairingSession<'_> {
+pub(crate) fn pairing_session(fields: &[String]) -> PairingSession<'_> {
     let field = |index: usize| fields.get(index).map_or("", String::as_str);
     PairingSession {
         account_id: field(0),
@@ -166,7 +166,6 @@ pub fn pairing_seal(
         &pairing_session(&session),
         recipient_public_key,
         account_secret,
-        None,
     )
     .map(|(kem, ciphertext)| vec![kem, ciphertext])
     .map_err(core_error)
@@ -187,7 +186,7 @@ pub fn pairing_open(
 use palladin_crypto::qr_sign_in::{self, QrSignInMaterial, QrSignInSession};
 
 /// `[accountId, signInId, challenge, recipientPublicKeyDigest]`.
-fn qr_session(fields: &[String]) -> QrSignInSession<'_> {
+pub(crate) fn qr_session(fields: &[String]) -> QrSignInSession<'_> {
     let field = |index: usize| fields.get(index).map_or("", String::as_str);
     QrSignInSession {
         account_id: field(0),

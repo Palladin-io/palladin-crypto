@@ -1,0 +1,180 @@
+//! Exports with caller-supplied randomness or nonces that reproduce shared vectors. Compiled
+//! only with the `test-vectors` feature, never into the published package.
+
+use palladin_crypto::{
+    device_pairing, key_wrapper_api, qr_sign_in, signature_suite_api, vault_entry,
+};
+use palladin_crypto_primitives::xwing;
+use wasm_bindgen::prelude::*;
+use zeroize::Zeroizing;
+
+use crate::entry::{core_error, pairing_session, qr_session};
+use crate::error;
+use crate::primitives::primitive_error;
+use crate::protocol::{composite_error, json, publication, suite_error, wrapper_error};
+
+fn fixed<const N: usize>(bytes: &[u8], name: &str) -> Result<Zeroizing<[u8; N]>, JsError> {
+    <[u8; N]>::try_from(bytes)
+        .map(Zeroizing::new)
+        .map_err(|_| error("RangeError", format!("Invalid {name} length")))
+}
+
+#[wasm_bindgen(js_name = xwingEncapsulateWithRandomness)]
+pub fn xwing_encapsulate_with_randomness(
+    public_key: &[u8],
+    randomness: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let randomness = fixed::<64>(randomness, "X-Wing encapsulation randomness")?;
+    let (ciphertext, shared) =
+        xwing::encapsulate_deterministic(public_key, &randomness).map_err(primitive_error)?;
+    Ok([ciphertext.as_slice(), shared.as_slice()].concat())
+}
+
+#[wasm_bindgen(js_name = mldsa65SignWithRandomness)]
+pub fn mldsa65_sign_with_randomness(
+    seed: &[u8],
+    message: &[u8],
+    context: &[u8],
+    randomness: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let randomness = fixed::<32>(randomness, "ML-DSA randomness")?;
+    palladin_mldsa::SigningKey::from_seed(seed)
+        .and_then(|key| key.sign_with_randomness(message, context, &randomness))
+        .map_err(|error_value| error("Error", error_value))
+}
+
+#[wasm_bindgen(js_name = keyWrapperSealWithRandomness)]
+pub fn key_wrapper_seal_with_randomness(
+    descriptor_json: &str,
+    wrapped_key: &[u8],
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    randomness: &[u8],
+) -> Result<String, JsError> {
+    let randomness = fixed::<64>(randomness, "X-Wing encapsulation randomness")?;
+    let recipient = publication(recipient_json, public_key, None);
+    key_wrapper_api::seal_key_with_randomness(
+        &json(descriptor_json),
+        wrapped_key,
+        recipient.as_ref(),
+        &randomness,
+    )
+    .map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = keyWrapperSuiteSealWithRandomness)]
+pub fn key_wrapper_suite_seal_with_randomness(
+    suite_id: &str,
+    wrapped_key: &[u8],
+    public_key: &[u8],
+    context_hash: &[u8],
+    randomness: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let randomness = fixed::<64>(randomness, "X-Wing encapsulation randomness")?;
+    key_wrapper_api::suite_seal_with_randomness(
+        suite_id,
+        wrapped_key,
+        public_key,
+        context_hash,
+        &randomness,
+    )
+    .map_err(wrapper_error)
+}
+
+#[wasm_bindgen(js_name = signWithSuiteWithRandomness)]
+pub fn sign_with_suite_with_randomness(
+    suite_json: &str,
+    private_key: &[u8],
+    context_json: &str,
+    message: &[u8],
+    mldsa_randomness: &[u8],
+) -> Result<String, JsError> {
+    let randomness = fixed::<32>(mldsa_randomness, "ML-DSA randomness")?;
+    signature_suite_api::sign_with_suite_with_randomness(
+        &json(suite_json),
+        private_key,
+        &json(context_json),
+        message,
+        &randomness,
+    )
+    .map_err(suite_error)
+}
+
+#[wasm_bindgen(js_name = compositeSignWithRandomness)]
+pub fn composite_sign_with_randomness(
+    private_key: &[u8],
+    message: &[u8],
+    context: &[u8],
+    mldsa_randomness: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let randomness = fixed::<32>(mldsa_randomness, "ML-DSA randomness")?;
+    signature_suite_api::composite_sign_with_randomness(private_key, message, context, &randomness)
+        .map_err(composite_error)
+}
+
+/// `[kemCiphertext, ciphertext]` (base64url).
+#[wasm_bindgen(js_name = pairingSealWithRandomness)]
+pub fn pairing_seal_with_randomness(
+    session: Vec<String>,
+    recipient_public_key: &[u8],
+    account_secret: &[u8],
+    randomness: &[u8],
+) -> Result<Vec<String>, JsError> {
+    let randomness = fixed::<64>(randomness, "X-Wing encapsulation randomness")?;
+    device_pairing::seal_account_secret_with_randomness(
+        &pairing_session(&session),
+        recipient_public_key,
+        account_secret,
+        &randomness,
+    )
+    .map(|(kem, ciphertext)| vec![kem, ciphertext])
+    .map_err(core_error)
+}
+
+/// `[kemCiphertext, ciphertext]`; material as in `qrSignInSeal`.
+#[wasm_bindgen(js_name = qrSignInSealWithRandomness)]
+#[allow(clippy::too_many_arguments)]
+pub fn qr_sign_in_seal_with_randomness(
+    session: Vec<String>,
+    served_challenge: &str,
+    recipient_public_key: Option<Vec<u8>>,
+    member_private_key: Option<Vec<u8>>,
+    member_key_version: f64,
+    member_key_suite_id: Option<String>,
+    account_secret: Option<Vec<u8>>,
+    randomness: &[u8],
+) -> Result<Vec<String>, JsError> {
+    let randomness = fixed::<64>(randomness, "X-Wing encapsulation randomness")?;
+    let member_private_key = member_private_key.map(Zeroizing::new);
+    let account_secret = account_secret.map(Zeroizing::new);
+    let material = qr_sign_in::QrSignInMaterial {
+        member_private_key: member_private_key.as_deref().map(Vec::as_slice),
+        member_key_version,
+        member_key_suite_id: member_key_suite_id.as_deref(),
+        account_secret: account_secret.as_deref().map(Vec::as_slice),
+    };
+    qr_sign_in::seal_with_randomness(
+        &qr_session(&session),
+        served_challenge,
+        recipient_public_key.as_deref(),
+        &material,
+        &randomness,
+    )
+    .map(|(kem, ciphertext)| vec![kem, ciphertext])
+    .map_err(core_error)
+}
+
+/// Vault XChaCha20-Poly1305 suite payload (`nonce || ciphertext`) under an explicit nonce.
+#[wasm_bindgen(js_name = vaultXchachaSealWithNonce)]
+pub fn vault_xchacha_seal_with_nonce(
+    key: &[u8],
+    plaintext: &[u8],
+    canonical_aad: &[u8],
+    nonce: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let nonce: [u8; 24] = nonce
+        .try_into()
+        .map_err(|_| error("RangeError", "Invalid XChaCha20-Poly1305 nonce length"))?;
+    vault_entry::vault_xchacha_seal_with_nonce(key, plaintext, canonical_aad, &nonce)
+        .map_err(core_error)
+}
