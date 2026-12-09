@@ -6,6 +6,8 @@ import { deriveIdentityV1, deriveIdentityV1Keys } from './identity-kdf'
 import { openAccountPrivateKey, openAccountPrivateKeyHandle, sealAccountPrivateKey } from './account-private-key'
 import { decryptPresentationAsset, encryptPresentationAsset } from './presentation-asset'
 import assetVectors from '../vectors/local/presentation-asset-v1/vectors.json'
+import { compositeSign, compositeVerify } from './signature-suite/suites/ed25519-mldsa65-v1'
+import { deriveSigningPublicKey, generateSigningKeyPairHandle } from './signature-suite/signature-suite'
 import { exportMasterKeyForDeviceEnvelope, importMasterKeyFromDeviceEnvelope, KeyHandleError, SecretKeyHandle } from './key-handle'
 
 const accountId = '0190a3c4-1111-7aaa-8bbb-000000000001'
@@ -53,5 +55,18 @@ describe('secret key handles', () => {
     vaultKey.free()
     expect(() => decryptPresentationAsset(fromBase64Url(vector.container), scope, vaultKey)).toThrow()
     masterKey.free()
+  })
+
+  it('sign with a generated signing key handle and refuse other kinds', async () => {
+    const pair = await generateSigningKeyPairHandle('palladin-ed25519-mldsa65-v1')
+    expect(pair.privateKey.kind).toBe('signing-private-key')
+    expect(await deriveSigningPublicKey('palladin-ed25519-mldsa65-v1', pair.privateKey)).toEqual(pair.publicKey)
+    const message = new TextEncoder().encode('synthetic')
+    const context = new TextEncoder().encode('PLDN-TEST')
+    expect(await compositeVerify(pair.publicKey, message, context, await compositeSign(pair.privateKey, message, context))).toBe(true)
+    const vaultKey = SecretKeyHandle.importBytes('vault-key', new Uint8Array(64))
+    await expect(compositeSign(vaultKey, message, context)).rejects.toThrow(expect.objectContaining({ code: 'key-kind' }))
+    vaultKey.free()
+    pair.privateKey.free()
   })
 })

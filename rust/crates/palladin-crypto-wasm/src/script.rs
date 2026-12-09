@@ -8,7 +8,9 @@ use zeroize::Zeroizing;
 
 use crate::entry::core_error;
 use crate::error;
+use crate::handle::SecretKeyHandle;
 use crate::protocol::json;
+use palladin_crypto::key_handle::KeyKind;
 
 fn text(value: &Value) -> String {
     value.to_string()
@@ -180,9 +182,11 @@ fn seal_input<'a>(
 pub fn script_seal_package(
     input_json: &str,
     recipient_public_key: &[u8],
-    vault_signing_private_key: &[u8],
+    vault_signing_private_key: &SecretKeyHandle,
     secrets: &[u8],
 ) -> Result<String, JsError> {
+    let vault_signing_private_key =
+        vault_signing_private_key.bytes(&[KeyKind::SigningPrivateKey])?;
     let input = json(input_json);
     let entries = reference_inputs(&input["entries"], secrets).map_err(core_error)?;
     producer::seal_package(seal_input(
@@ -200,9 +204,11 @@ pub fn script_refresh_package(
     previous_json: &str,
     input_json: &str,
     recipient_public_key: &[u8],
-    vault_signing_private_key: &[u8],
+    vault_signing_private_key: &SecretKeyHandle,
     secrets: &[u8],
 ) -> Result<String, JsError> {
+    let vault_signing_private_key =
+        vault_signing_private_key.bytes(&[KeyKind::SigningPrivateKey])?;
     let input = json(input_json);
     let entries = reference_inputs(&input["entries"], secrets).map_err(core_error)?;
     producer::refresh_package(

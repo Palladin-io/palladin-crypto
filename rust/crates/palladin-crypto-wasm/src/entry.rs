@@ -516,10 +516,11 @@ pub fn verify_encrypted_reason_signature(
 pub fn open_encrypted_reason(
     envelope_json: &str,
     private_keys_json: &str,
-    vault_key: &[u8],
+    vault_key: &SecretKeyHandle,
     agent_signing_json: &str,
     expected_json: &str,
 ) -> Result<String, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
     let keys = json(private_keys_json);
     let keys = keys.as_array().map(Vec::as_slice).unwrap_or_default();
     reason_open::open(
@@ -710,19 +711,20 @@ pub fn vault_signing_key_continuity_transcript(
         .map_err(core_error)
 }
 
+/// The hybrid approver signing key derived from the 32-byte approver signing secret.
 #[wasm_bindgen(js_name = deriveApproverHybridSigningKey)]
 pub fn derive_approver_hybrid_signing_key(
-    root: &[u8],
+    root: &SecretKeyHandle,
     organization_id_json: &str,
     key_version_json: &str,
-) -> Result<Vec<u8>, JsError> {
-    vault_object::derive_approver_hybrid_signing_key(
-        root,
+) -> Result<SecretKeyHandle, JsError> {
+    let key = vault_object::derive_approver_hybrid_signing_key(
+        root.bytes(&[KeyKind::SigningPrivateKey])?,
         &json(organization_id_json),
         &json(key_version_json),
     )
-    .map(|key| key.to_vec())
-    .map_err(core_error)
+    .map_err(core_error)?;
+    SecretKeyHandle::wrap(KeyKind::SigningPrivateKey, key)
 }
 
 #[wasm_bindgen(js_name = sharedUnlockIdentityProofContext)]
@@ -763,13 +765,13 @@ pub fn browser_session_validate_envelope(
 #[wasm_bindgen(js_name = browserSessionSeal)]
 pub fn browser_session_seal(
     plaintext: &[u8],
-    master_key: &[u8],
+    master_key: &SecretKeyHandle,
     context_json: &str,
     allow_json: &str,
 ) -> Result<Vec<u8>, JsError> {
     browser_session::seal(
         plaintext,
-        master_key,
+        master_key.bytes(&[KeyKind::MasterKey])?,
         &json(context_json),
         &allowed_urls(allow_json),
     )
@@ -779,13 +781,13 @@ pub fn browser_session_seal(
 #[wasm_bindgen(js_name = browserSessionOpen)]
 pub fn browser_session_open(
     envelope_json: &str,
-    master_key: &[u8],
+    master_key: &SecretKeyHandle,
     allow_json: &str,
     now_json: &str,
 ) -> Result<Vec<u8>, JsError> {
     browser_session::open(
         &json(envelope_json),
-        master_key,
+        master_key.bytes(&[KeyKind::MasterKey])?,
         &allowed_urls(allow_json),
         &json(now_json),
     )

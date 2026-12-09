@@ -4,6 +4,7 @@
  */
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
+import { keyHandleError, withKey, type KeyInput } from './key-handle'
 import { toBase64Url } from './encoding'
 import { KeyWrapperError, type KeyWrapperErrorCode } from './key-wrapper/registry'
 import {
@@ -157,7 +158,7 @@ export interface SealScriptExecutionPackageInput {
   recipientAgentKeyVersion: number
   recipientAgentKey: ScriptExecutionAgentPublicKey
   vaultSigningKeyVersion: number
-  vaultSigningPrivateKey: Uint8Array
+  vaultSigningPrivateKey: KeyInput
   /** The Vault's authoritative signing key publication; required for a hybrid key, which signs the successor format. */
   vaultSigningPublication?: SigningKeyPublication
   entries: readonly ScriptExecutionPackageReferenceInput[]
@@ -302,12 +303,15 @@ function sealRequest(input: Omit<SealScriptExecutionPackageInput, 'grantId' | 'p
   }
 }
 
+const scriptOrHandleError = (kind: string, detail: string): Error | undefined =>
+  scriptError(kind, detail) ?? keyHandleError(kind, detail)
+
 async function sealWith(input: SealScriptExecutionPackageInput, canonicalReferences: boolean): Promise<ScriptExecutionEncryptedPackageV1> {
   const request = sealRequest(input, canonicalReferences)
   try {
-    return parse(call((core) => core.scriptSealPackage(
-      request.json, input.recipientAgentKey.publicKey, input.vaultSigningPrivateKey, request.secrets,
-    ), scriptError))
+    return parse(withKey('signing-private-key', input.vaultSigningPrivateKey, (signingKey) => call((core) => core.scriptSealPackage(
+      request.json, input.recipientAgentKey.publicKey, signingKey, request.secrets,
+    ), scriptOrHandleError)))
   } finally {
     request.secrets.fill(0)
   }
@@ -332,7 +336,7 @@ async function refreshWith(
   nextManifest: ScriptExecutionManifestV1,
   entries: readonly ScriptExecutionPackageReferenceInput[],
   recipientAgentKey: ScriptExecutionAgentPublicKey,
-  vaultSigningPrivateKey: Uint8Array,
+  vaultSigningPrivateKey: KeyInput,
   vaultSigningKeyVersion: number,
   vaultSigningPublication: SigningKeyPublication | undefined,
   canonicalReferences: boolean,
@@ -342,9 +346,9 @@ async function refreshWith(
     ...(vaultSigningPublication ? { vaultSigningPublication } : {}),
   }, canonicalReferences)
   try {
-    return parse(call((core) => core.scriptRefreshPackage(
-      toCoreJson(previous), request.json, recipientAgentKey.publicKey, vaultSigningPrivateKey, request.secrets,
-    ), scriptError))
+    return parse(withKey('signing-private-key', vaultSigningPrivateKey, (signingKey) => call((core) => core.scriptRefreshPackage(
+      toCoreJson(previous), request.json, recipientAgentKey.publicKey, signingKey, request.secrets,
+    ), scriptOrHandleError)))
   } finally {
     request.secrets.fill(0)
   }
@@ -355,7 +359,7 @@ export async function refreshScriptExecutionPackage(
   nextManifest: ScriptExecutionManifestV1,
   entries: readonly ScriptExecutionPackageReferenceInput[],
   recipientAgentKey: ScriptExecutionAgentPublicKey,
-  vaultSigningPrivateKey: Uint8Array,
+  vaultSigningPrivateKey: KeyInput,
   vaultSigningKeyVersion = previous.vaultSigningKeyVersion,
   vaultSigningPublication?: SigningKeyPublication,
 ): Promise<ScriptExecutionEncryptedPackageV1> {
@@ -368,7 +372,7 @@ export async function refreshCanonicalScriptExecutionPackage(
   nextManifest: ScriptExecutionManifestV1,
   entries: readonly ScriptExecutionPackageReferenceInput[],
   recipientAgentKey: ScriptExecutionAgentPublicKey,
-  vaultSigningPrivateKey: Uint8Array,
+  vaultSigningPrivateKey: KeyInput,
   vaultSigningKeyVersion = previous.vaultSigningKeyVersion,
   vaultSigningPublication?: SigningKeyPublication,
 ): Promise<ScriptExecutionEncryptedPackageV1> {

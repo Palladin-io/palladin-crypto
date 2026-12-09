@@ -1,5 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
+import { keyHandleError, withKey, type KeyInput } from './key-handle'
 import type { VaultEnvelopeContract } from './vault-envelope'
 import type { KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
 import { keyWrapperError } from './key-wrapper/suites/xwing-v1'
@@ -89,11 +90,11 @@ export function encryptedReasonTranscript(
 export async function openEncryptedReason(
   envelope: EncryptedReasonContract,
   privateKeys: VaultPrivateKeyEnvelopeContract[],
-  vaultKey: Uint8Array,
+  vaultKey: KeyInput,
   agentSigning: AgentSigningIdentity,
   expected: ExpectedReasonCoordinates,
 ): Promise<string> {
-  return call((core) => core.openEncryptedReason(
-    toCoreJson(envelope), toCoreJson(privateKeys), vaultKey, toCoreJson(agentSigning), toCoreJson(expected),
-  ), coreError)
+  return withKey('vault-key', vaultKey, (key) => call((core) => core.openEncryptedReason(
+    toCoreJson(envelope), toCoreJson(privateKeys), key, toCoreJson(agentSigning), toCoreJson(expected),
+  ), (kind, detail) => coreError(kind, detail) ?? keyHandleError(kind, detail)))
 }

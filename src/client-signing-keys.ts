@@ -1,5 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
+import { exportAndFree, keyHandleError, withKey, type KeyInput, type SecretKeyHandle } from './key-handle'
 import type { SignatureSuiteId } from './signature-suite/registry'
 import { signatureSuiteError } from './signature-suite/suites/ed25519-mldsa65-v1'
 import {
@@ -26,8 +27,15 @@ export function vaultSigningKeyContinuityTranscript(
     signatureSuiteError)
 }
 
-export function deriveApproverHybridSigningKey(root: Uint8Array, organizationId: string, keyVersion: number): Uint8Array {
-  return call((core) => core.deriveApproverHybridSigningKey(root, toCoreJson(organizationId), toCoreJson(keyVersion)))
+/** The hybrid approver signing key, derived in the core from the 32-byte approver signing secret. */
+export function deriveApproverHybridSigningKeyHandle(root: KeyInput, organizationId: string, keyVersion: number): SecretKeyHandle {
+  return withKey('signing-private-key', root, (key) =>
+    call((core) => core.deriveApproverHybridSigningKey(key, toCoreJson(organizationId), toCoreJson(keyVersion)), keyHandleError))
+}
+
+/** Transitional byte form of {@link deriveApproverHybridSigningKeyHandle}. */
+export function deriveApproverHybridSigningKey(root: KeyInput, organizationId: string, keyVersion: number): Uint8Array {
+  return exportAndFree(deriveApproverHybridSigningKeyHandle(root, organizationId, keyVersion))
 }
 
 export async function signVaultObjectWithSuite(

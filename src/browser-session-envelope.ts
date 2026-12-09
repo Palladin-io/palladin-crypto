@@ -1,5 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
+import { keyHandleError, withKey, type KeyInput } from './key-handle'
 import { toBase64Url } from './encoding'
 import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
 
@@ -69,11 +70,12 @@ export function parseBrowserSessionEnvelope(
 
 export async function sealBrowserSessionEnvelope(
   plaintext: Uint8Array,
-  masterKey: Uint8Array,
+  masterKey: KeyInput,
   context: BrowserSessionEnvelopeContext,
   policy: BrowserSessionEnvelopeTransportPolicy = {},
 ): Promise<BrowserSessionEnvelope> {
-  const payload = call((core) => core.browserSessionSeal(plaintext, masterKey, toCoreJson(context), allowed(policy)))
+  const payload = withKey('master-key', masterKey, (key) =>
+    call((core) => core.browserSessionSeal(plaintext, key, toCoreJson(context), allowed(policy)), keyHandleError))
   try {
     return envelope(context, toBase64Url(payload))
   } finally {
@@ -83,10 +85,11 @@ export async function sealBrowserSessionEnvelope(
 
 export async function openBrowserSessionEnvelope(
   value: unknown,
-  masterKey: Uint8Array,
+  masterKey: KeyInput,
   options: BrowserSessionEnvelopeOpenOptions = {},
 ): Promise<Uint8Array> {
   parseBrowserSessionEnvelope(value, options.transportPolicy)
   const now = (options.now ?? Date.now)()
-  return call((core) => core.browserSessionOpen(toCoreJson(value), masterKey, allowed(options.transportPolicy), toCoreJson(now)))
+  return withKey('master-key', masterKey, (key) =>
+    call((core) => core.browserSessionOpen(toCoreJson(value), key, allowed(options.transportPolicy), toCoreJson(now)), keyHandleError))
 }

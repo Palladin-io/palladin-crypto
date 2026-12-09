@@ -176,12 +176,14 @@ export {
   verifyWithSuite,
   signingKeyFingerprint,
   generateSigningKeyPair,
+  generateSigningKeyPairHandle,
   deriveSigningPublicKey,
 } from './signature-suite/signature-suite'
-export type { SigningKeyPublication, PinnedSigningKey, SignatureEnvelope, SigningKeyPair } from './signature-suite/signature-suite'
+export type { SigningKeyPublication, PinnedSigningKey, SignatureEnvelope, SigningKeyPair, SigningKeyPairHandle } from './signature-suite/signature-suite'
 export {
   VAULT_SIGNING_KEY_CONTINUITY_CONTEXT,
   deriveApproverHybridSigningKey,
+  deriveApproverHybridSigningKeyHandle,
   pinSigningKey,
   signVaultObjectWithSuite,
   vaultSigningKeyContinuityTranscript,

@@ -1,4 +1,5 @@
 import { call } from '../../core/wasm'
+import { keyHandleError, withKey, type KeyInput } from '../../key-handle'
 import { sha256Digest } from '../../portable-sha256'
 import { concatBytes, encodeU16, encodeUtf8 } from '../../vault-v2-bytes'
 import { SignatureSuiteError, type SignatureSuiteErrorCode } from '../registry'
@@ -17,21 +18,24 @@ const MLDSA_SIGNATURE_BYTES = 3309
 export const signatureSuiteError = (kind: string, detail: string): Error | undefined =>
   kind === 'SignatureSuiteError' ? new SignatureSuiteError(detail as SignatureSuiteErrorCode) : undefined
 
+const suiteOrHandleError = (kind: string, detail: string): Error | undefined =>
+  signatureSuiteError(kind, detail) ?? keyHandleError(kind, detail)
+
 export function compositeMessageRepresentative(message: Uint8Array, context: Uint8Array): Uint8Array {
   return call((core) => core.compositeMessageRepresentative(message, context))
 }
 
-export async function compositePublicKey(privateKey: Uint8Array): Promise<Uint8Array> {
-  return call((core) => core.compositePublicKey(privateKey), signatureSuiteError)
+export async function compositePublicKey(privateKey: KeyInput): Promise<Uint8Array> {
+  return withKey('signing-private-key', privateKey, (key) => call((core) => core.compositePublicKey(key), suiteOrHandleError))
 }
 
 /** Hedged composite signature with fresh CSPRNG bytes for the ML-DSA component. */
 export async function compositeSign(
-  privateKey: Uint8Array,
+  privateKey: KeyInput,
   message: Uint8Array,
   context: Uint8Array,
 ): Promise<Uint8Array> {
-  return call((core) => core.compositeSign(privateKey, message, context), signatureSuiteError)
+  return withKey('signing-private-key', privateKey, (key) => call((core) => core.compositeSign(key, message, context), suiteOrHandleError))
 }
 
 /** Accepts only when both the ML-DSA-65 and the Ed25519 component verify. */

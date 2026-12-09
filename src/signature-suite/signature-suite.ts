@@ -1,4 +1,5 @@
 import { call } from '../core/wasm'
+import { exportAndFree, keyHandleError, withKey, type KeyInput, type SecretKeyHandle } from '../key-handle'
 import type { SignatureSuiteId } from './registry'
 import { signatureSuiteError } from './suites/ed25519-mldsa65-v1'
 
@@ -37,6 +38,9 @@ export interface SigningKeyPair {
   privateKey: Uint8Array
 }
 
+const suiteOrHandleError = (kind: string, detail: string): Error | undefined =>
+  signatureSuiteError(kind, detail) ?? keyHandleError(kind, detail)
+
 function json(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
@@ -46,18 +50,30 @@ export function signingKeyFingerprint(publication: SigningKeyPublication): Uint8
   return call((core) => core.signingKeyFingerprint(json(publication)), signatureSuiteError)
 }
 
-export async function generateSigningKeyPair(signatureSuiteId: SignatureSuiteId): Promise<SigningKeyPair> {
+export interface SigningKeyPairHandle {
+  signatureSuiteId: SignatureSuiteId
+  publicKey: Uint8Array
+  privateKey: SecretKeyHandle
+}
+
+export async function generateSigningKeyPairHandle(signatureSuiteId: SignatureSuiteId): Promise<SigningKeyPairHandle> {
   const pair = call((core) => core.generateSigningKeyPair(json(signatureSuiteId)), signatureSuiteError)
-  const publicKeyBytes = signatureSuiteId === 'palladin-ed25519-v1' ? 32 : 1984
   try {
-    return { signatureSuiteId, publicKey: pair.slice(0, publicKeyBytes), privateKey: pair.slice(publicKeyBytes) }
+    return { signatureSuiteId, publicKey: pair.publicKey, privateKey: pair.takePrivateKey() }
   } finally {
-    pair.fill(0)
+    pair.free()
   }
 }
 
-export async function deriveSigningPublicKey(signatureSuiteId: SignatureSuiteId, privateKey: Uint8Array): Promise<Uint8Array> {
-  return call((core) => core.deriveSigningPublicKey(json(signatureSuiteId), privateKey), signatureSuiteError)
+/** Transitional byte form of {@link generateSigningKeyPairHandle}. */
+export async function generateSigningKeyPair(signatureSuiteId: SignatureSuiteId): Promise<SigningKeyPair> {
+  const { publicKey, privateKey } = await generateSigningKeyPairHandle(signatureSuiteId)
+  return { signatureSuiteId, publicKey, privateKey: exportAndFree(privateKey) }
+}
+
+export async function deriveSigningPublicKey(signatureSuiteId: SignatureSuiteId, privateKey: KeyInput): Promise<Uint8Array> {
+  return withKey('signing-private-key', privateKey, (key) =>
+    call((core) => core.deriveSigningPublicKey(json(signatureSuiteId), key), suiteOrHandleError))
 }
 
 /**
@@ -66,11 +82,12 @@ export async function deriveSigningPublicKey(signatureSuiteId: SignatureSuiteId,
  */
 export async function signWithSuite(
   signatureSuiteId: string,
-  privateKey: Uint8Array,
+  privateKey: KeyInput,
   context: string,
   message: Uint8Array,
 ): Promise<string> {
-  return call((core) => core.signWithSuite(json(signatureSuiteId), privateKey, json(context), message), signatureSuiteError)
+  return withKey('signing-private-key', privateKey, (key) =>
+    call((core) => core.signWithSuite(json(signatureSuiteId), key, json(context), message), suiteOrHandleError))
 }
 
 /**
