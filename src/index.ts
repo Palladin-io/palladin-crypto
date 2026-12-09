@@ -155,6 +155,7 @@ export {
   sealKey,
   openKey,
   openKeyHandle,
+  generateRecipientKeyPairHandle,
   encodeKeyWrapperContext,
   computeRecipientFingerprint,
   generateRecipientKeyPair,

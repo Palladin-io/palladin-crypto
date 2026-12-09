@@ -1,4 +1,5 @@
 import { call } from './core/wasm'
+import { keyHandleError, SecretKeyHandle, withKey, type KeyInput } from './key-handle'
 import { fromBase64Url } from './encoding'
 import { getCryptoProvider } from './provider/active-provider'
 import { wipe } from './sodium'
@@ -29,11 +30,15 @@ export class AccountRecoveryChallengeError extends Error {
   }
 }
 
-function openInCore(version: 2, challenge: string, userId: string, privateKey: Uint8Array): Uint8Array {
+function openInCore(version: 2, challenge: string, userId: string, privateKey: KeyInput): Uint8Array {
   if (typeof challenge !== 'string') throw new AccountRecoveryChallengeError('malformed-envelope')
-  if (typeof userId !== 'string' || !(privateKey instanceof Uint8Array)) throw new AccountRecoveryChallengeError('aead-failure')
-  return call((core) => core.openAccountRecoveryChallenge(version, challenge, userId, privateKey),
-    (kind, detail) => kind === 'AccountRecoveryChallengeError' ? new AccountRecoveryChallengeError(detail as AccountRecoveryChallengeErrorCode) : undefined)
+  if (typeof userId !== 'string' || !(privateKey instanceof Uint8Array || privateKey instanceof SecretKeyHandle)) {
+    throw new AccountRecoveryChallengeError('aead-failure')
+  }
+  return withKey('member-private-key', privateKey, (key) => call((core) => core.openAccountRecoveryChallenge(version, challenge, userId, key),
+    (kind, detail) => kind === 'AccountRecoveryChallengeError'
+      ? new AccountRecoveryChallengeError(detail as AccountRecoveryChallengeErrorCode)
+      : keyHandleError(kind, detail)))
 }
 
 // v1 stays on the CryptoProvider so the provider wipes the opened plaintext it allocated.
@@ -97,7 +102,7 @@ export const ACCOUNT_RECOVERY_CHALLENGE_V2_BYTES = XWING_CIPHERTEXT_BYTES + ACCO
 export async function openAccountRecoveryChallengeV2(
   challenge: string,
   userId: string,
-  memberPrivateKey: Uint8Array,
+  memberPrivateKey: KeyInput,
 ): Promise<Uint8Array> {
   return openInCore(2, challenge, userId, memberPrivateKey)
 }

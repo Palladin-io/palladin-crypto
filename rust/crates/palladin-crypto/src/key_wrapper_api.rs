@@ -474,6 +474,21 @@ pub fn encode_context(descriptor: &Value) -> Result<Vec<u8>, KeyWrapperCode> {
 }
 
 /// Recomputes the public key of a stored private key.
+/// A new Member recipient key pair of `suite_id`: the public key and the private key handle.
+pub fn generate_recipient_key_pair(
+    suite_id: &str,
+) -> Result<(Vec<u8>, crate::key_handle::SecretKey), KeyWrapperCode> {
+    let private_key = palladin_crypto_primitives::rng::array::<32>()
+        .map_err(|_| KeyWrapperCode::RecipientMismatch)?;
+    let public_key = derive_recipient_public_key(suite_id, private_key.as_slice())?;
+    let handle = crate::key_handle::SecretKey::new(
+        crate::key_handle::KeyKind::MemberPrivateKey,
+        Zeroizing::new(private_key.to_vec()),
+    )
+    .map_err(|_| KeyWrapperCode::RecipientMismatch)?;
+    Ok((public_key, handle))
+}
+
 pub fn derive_recipient_public_key(
     suite_id: &str,
     private_key: &[u8],

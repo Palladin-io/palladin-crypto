@@ -134,8 +134,26 @@ pub fn key_wrapper_sealing_suite(suite_json: &str) -> Result<String, JsError> {
 }
 
 #[wasm_bindgen(js_name = keyWrapperPublicKey)]
-pub fn key_wrapper_public_key(suite_id: &str, private_key: &[u8]) -> Result<Vec<u8>, JsError> {
-    key_wrapper_api::derive_recipient_public_key(suite_id, private_key).map_err(wrapper_error)
+pub fn key_wrapper_public_key(
+    suite_id: &str,
+    private_key: &SecretKeyHandle,
+) -> Result<Vec<u8>, JsError> {
+    key_wrapper_api::derive_recipient_public_key(
+        suite_id,
+        &Zeroizing::new(recipient_key(private_key)?),
+    )
+    .map_err(wrapper_error)
+}
+
+/// A new Member recipient key pair of `suite_id` (registration, Member key rotation).
+#[wasm_bindgen(js_name = generateMemberKeyPair)]
+pub fn generate_member_key_pair(suite_id: &str) -> Result<KeyPairHandle, JsError> {
+    let (public_key, private_key) =
+        key_wrapper_api::generate_recipient_key_pair(suite_id).map_err(wrapper_error)?;
+    Ok(KeyPairHandle::new(
+        public_key,
+        SecretKeyHandle::from_key(private_key),
+    ))
 }
 
 #[wasm_bindgen(js_name = signingKeyFingerprint)]

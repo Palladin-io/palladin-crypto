@@ -81,6 +81,18 @@ pub fn encode_crockford_bits(bytes: &[u8], bit_length: usize) -> String {
     account_kdf::encode_crockford_bits(bytes, bit_length)
 }
 
+/// A new account X25519 key pair (registration).
+#[wasm_bindgen(js_name = generateAccountKeyPair)]
+pub fn generate_account_key_pair() -> Result<crate::handle::KeyPairHandle, JsError> {
+    let (public_key, private_key) =
+        palladin_crypto::account_private_key::generate_account_key_pair()
+            .map_err(|_| error("Error", "randomness unavailable"))?;
+    Ok(crate::handle::KeyPairHandle::new(
+        public_key.to_vec(),
+        SecretKeyHandle::from_key(private_key),
+    ))
+}
+
 const WRAPPING_KINDS: [KeyKind; 2] = [KeyKind::MasterKey, KeyKind::RecoveryKey];
 
 /// `nonce || secretbox` of the 32-byte account private key under the MK or RK.
