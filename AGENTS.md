@@ -96,8 +96,10 @@ src/
 - `cd rust && cargo test --workspace` - Rust unit, ACVP/RFC and vector tests.
 - `cd dart/palladin_crypto && flutter_rust_bridge_codegen generate` regenerates the
   Dart bindings (codegen 2.13.0); `flutter test` loads the host build from
-  `cargo build -p palladin-crypto-frb` (or `PALLADIN_CRYPTO_LIBRARY`). The Flutter
-  facade stays byte-oriented like the wasm one; no Dart crypto implementations.
+  `cargo build -p palladin-crypto-frb --features test-vectors` (or
+  `PALLADIN_CRYPTO_LIBRARY`). The Flutter facade stays byte-oriented like the wasm one;
+  no Dart crypto implementations. Deterministic seals (`package:palladin_crypto/test_vectors.dart`)
+  exist only in that host test build; app builds never enable `test-vectors`.
 - `npm run test:differential` - the removal gate.
 - Public npm releases come from signed GitHub release tags through npm trusted
   publishing with provenance. The browser extension consumes the reviewed

@@ -10,34 +10,23 @@ use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
 
-fn json(text: &str) -> Value {
+pub(crate) fn json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or(Value::Null)
 }
 
-fn wrapper_error(code: KeyWrapperCode) -> PalladinCryptoException {
+pub(crate) fn wrapper_error(code: KeyWrapperCode) -> PalladinCryptoException {
     match code {
         KeyWrapperCode::U16OutOfRange => PalladinCryptoException::new("Error", code),
         _ => PalladinCryptoException::new("KeyWrapperError", code),
     }
 }
 
-fn suite_error(code: SignatureSuiteError) -> PalladinCryptoException {
+pub(crate) fn suite_error(code: SignatureSuiteError) -> PalladinCryptoException {
     PalladinCryptoException::new("SignatureSuiteError", code.code())
 }
 
-fn fixed<const N: usize>(bytes: Option<Vec<u8>>, name: &str) -> CryptoResult<Option<[u8; N]>> {
-    let bytes = bytes.map(Zeroizing::new);
-    bytes
-        .map(|bytes| {
-            <[u8; N]>::try_from(bytes.as_slice()).map_err(|_| {
-                PalladinCryptoException::new("RangeError", format!("Invalid {name} length"))
-            })
-        })
-        .transpose()
-}
-
 /// `recipient_json` is `null` when the caller has no publication object.
-fn publication(
+pub(crate) fn publication(
     recipient_json: &str,
     public_key: Option<Vec<u8>>,
     private_key: Option<Vec<u8>>,
@@ -53,26 +42,18 @@ fn publication(
     })
 }
 
-/// Seals a 32-byte key; returns the canonical base64url package. `randomness` (64 bytes)
-/// only reproduces vectors.
+/// Seals a 32-byte key with fresh randomness; returns the canonical base64url package.
 #[frb(sync)]
 pub fn key_wrapper_seal(
     descriptor_json: String,
     wrapped_key: Vec<u8>,
     recipient_json: String,
     public_key: Option<Vec<u8>>,
-    randomness: Option<Vec<u8>>,
 ) -> CryptoResult<String> {
     let wrapped_key = Zeroizing::new(wrapped_key);
-    let randomness = Zeroizing::new(fixed::<64>(randomness, "X-Wing encapsulation randomness")?);
     let recipient = publication(&recipient_json, public_key, None);
-    key_wrapper_api::seal_key(
-        &json(&descriptor_json),
-        &wrapped_key,
-        recipient.as_ref(),
-        randomness.as_ref(),
-    )
-    .map_err(wrapper_error)
+    key_wrapper_api::seal_key(&json(&descriptor_json), &wrapped_key, recipient.as_ref())
+        .map_err(wrapper_error)
 }
 
 /// Opens a base64url package; descriptor and recipient come from authenticated state.
@@ -130,23 +111,20 @@ pub fn derive_signing_public_key(suite_id: String, private_key: Vec<u8>) -> Cryp
         .map_err(suite_error)
 }
 
-/// Returns the encoded signature envelope; `mldsa_randomness` (32 bytes) only for vectors.
+/// Returns the encoded signature envelope (hedged ML-DSA).
 #[frb(sync)]
 pub fn sign_with_suite(
     suite_id: String,
     private_key: Vec<u8>,
     context_json: String,
     message: Vec<u8>,
-    mldsa_randomness: Option<Vec<u8>>,
 ) -> CryptoResult<String> {
     let private_key = Zeroizing::new(private_key);
-    let randomness = Zeroizing::new(fixed::<32>(mldsa_randomness, "ML-DSA randomness")?);
     signature_suite_api::sign_with_suite(
         &Value::String(suite_id),
         &private_key,
         &json(&context_json),
         &message,
-        randomness.as_ref(),
     )
     .map_err(suite_error)
 }
@@ -188,23 +166,24 @@ pub fn composite_public_key(private_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
     signature_suite_api::composite_public_key_of(&private_key).map_err(suite_error)
 }
 
-/// Composite signature with a raw context; `mldsa_randomness` (32 bytes) only for vectors.
+/// Composite signature with a raw context (hedged ML-DSA).
 #[frb(sync)]
 pub fn composite_sign(
     private_key: Vec<u8>,
     message: Vec<u8>,
     context: Vec<u8>,
-    mldsa_randomness: Option<Vec<u8>>,
 ) -> CryptoResult<Vec<u8>> {
     let private_key = Zeroizing::new(private_key);
-    let randomness = Zeroizing::new(fixed::<32>(mldsa_randomness, "ML-DSA randomness")?);
-    signature_suite_api::composite_sign(&private_key, &message, &context, randomness.as_ref())
-        .map_err(|error_value| match error_value {
-            SignatureSuiteError::InvalidContext => {
-                PalladinCryptoException::new("RangeError", "Composite context exceeds 255 bytes")
-            }
-            other => suite_error(other),
-        })
+    signature_suite_api::composite_sign(&private_key, &message, &context).map_err(composite_error)
+}
+
+pub(crate) fn composite_error(error_value: SignatureSuiteError) -> PalladinCryptoException {
+    match error_value {
+        SignatureSuiteError::InvalidContext => {
+            PalladinCryptoException::new("RangeError", "Composite context exceeds 255 bytes")
+        }
+        other => suite_error(other),
+    }
 }
 
 #[frb(sync)]

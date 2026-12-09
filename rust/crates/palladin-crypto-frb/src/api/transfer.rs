@@ -6,12 +6,11 @@ use palladin_crypto::account_recovery;
 use palladin_crypto::canonical_aad::JsError;
 use palladin_crypto::device_pairing::{self, PairingSession};
 use palladin_crypto::qr_sign_in::{self, QrSignInMaterial, QrSignInSession};
-use palladin_crypto_primitives::xwing;
 use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
 
-fn core_error(error_value: JsError) -> PalladinCryptoException {
+pub(crate) fn core_error(error_value: JsError) -> PalladinCryptoException {
     PalladinCryptoException::new(error_value.kind, error_value.message)
 }
 
@@ -19,24 +18,6 @@ fn core_error(error_value: JsError) -> PalladinCryptoException {
 pub struct TransferEnvelope {
     pub kem_ciphertext: String,
     pub ciphertext: String,
-}
-
-fn randomness(
-    bytes: Option<Vec<u8>>,
-) -> CryptoResult<Option<Zeroizing<[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES]>>> {
-    bytes
-        .map(|bytes| {
-            let bytes = Zeroizing::new(bytes);
-            <[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES]>::try_from(bytes.as_slice())
-                .map(Zeroizing::new)
-                .map_err(|_| {
-                    PalladinCryptoException::new(
-                        "RangeError",
-                        "Invalid X-Wing encapsulation randomness length",
-                    )
-                })
-        })
-        .transpose()
 }
 
 /// `PLDNID3DO` offer bytes; `transfer_id` and `challenge` are base64url.
@@ -61,7 +42,7 @@ pub fn pairing_sas(offer: Vec<u8>) -> String {
     device_pairing::short_authentication_string(&offer)
 }
 
-/// Seals the Account Secret; `encapsulation_randomness` (64 bytes) only reproduces vectors.
+/// Seals the Account Secret with fresh encapsulation randomness.
 #[frb(sync)]
 pub fn pairing_seal(
     account_id: String,
@@ -69,26 +50,19 @@ pub fn pairing_seal(
     challenge: String,
     recipient_public_key: Vec<u8>,
     account_secret: Vec<u8>,
-    encapsulation_randomness: Option<Vec<u8>>,
 ) -> CryptoResult<TransferEnvelope> {
     let account_secret = Zeroizing::new(account_secret);
-    let randomness = randomness(encapsulation_randomness)?;
     let session = PairingSession {
         account_id: &account_id,
         transfer_id: &transfer_id,
         challenge: &challenge,
     };
-    device_pairing::seal_account_secret(
-        &session,
-        &recipient_public_key,
-        &account_secret,
-        randomness.as_deref(),
-    )
-    .map(|(kem_ciphertext, ciphertext)| TransferEnvelope {
-        kem_ciphertext,
-        ciphertext,
-    })
-    .map_err(core_error)
+    device_pairing::seal_account_secret(&session, &recipient_public_key, &account_secret)
+        .map(|(kem_ciphertext, ciphertext)| TransferEnvelope {
+            kem_ciphertext,
+            ciphertext,
+        })
+        .map_err(core_error)
 }
 
 #[frb(sync)]

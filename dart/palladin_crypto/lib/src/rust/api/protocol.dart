@@ -7,22 +7,19 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `fixed`, `json`, `publication`, `suite_error`, `wrapper_error`
+// These functions are ignored because they are not marked as `pub`: `composite_error`, `json`, `publication`, `suite_error`, `wrapper_error`
 
-/// Seals a 32-byte key; returns the canonical base64url package. `randomness` (64 bytes)
-/// only reproduces vectors.
+/// Seals a 32-byte key with fresh randomness; returns the canonical base64url package.
 String keyWrapperSeal({
   required String descriptorJson,
   required List<int> wrappedKey,
   required String recipientJson,
   Uint8List? publicKey,
-  Uint8List? randomness,
 }) => RustLib.instance.api.crateApiProtocolKeyWrapperSeal(
   descriptorJson: descriptorJson,
   wrappedKey: wrappedKey,
   recipientJson: recipientJson,
   publicKey: publicKey,
-  randomness: randomness,
 );
 
 /// Opens a base64url package; descriptor and recipient come from authenticated state.
@@ -76,19 +73,17 @@ Uint8List deriveSigningPublicKey({
   privateKey: privateKey,
 );
 
-/// Returns the encoded signature envelope; `mldsa_randomness` (32 bytes) only for vectors.
+/// Returns the encoded signature envelope (hedged ML-DSA).
 String signWithSuite({
   required String suiteId,
   required List<int> privateKey,
   required String contextJson,
   required List<int> message,
-  Uint8List? mldsaRandomness,
 }) => RustLib.instance.api.crateApiProtocolSignWithSuite(
   suiteId: suiteId,
   privateKey: privateKey,
   contextJson: contextJson,
   message: message,
-  mldsaRandomness: mldsaRandomness,
 );
 
 /// The suite comes from the pinned publication, never from the envelope.
@@ -121,17 +116,15 @@ Uint8List compositePublicKey({required List<int> privateKey}) => RustLib
     .api
     .crateApiProtocolCompositePublicKey(privateKey: privateKey);
 
-/// Composite signature with a raw context; `mldsa_randomness` (32 bytes) only for vectors.
+/// Composite signature with a raw context (hedged ML-DSA).
 Uint8List compositeSign({
   required List<int> privateKey,
   required List<int> message,
   required List<int> context,
-  Uint8List? mldsaRandomness,
 }) => RustLib.instance.api.crateApiProtocolCompositeSign(
   privateKey: privateKey,
   message: message,
   context: context,
-  mldsaRandomness: mldsaRandomness,
 );
 
 bool compositeVerify({

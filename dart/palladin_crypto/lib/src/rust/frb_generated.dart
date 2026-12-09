@@ -9,6 +9,7 @@ import 'api/identity.dart';
 import 'api/plaintext.dart';
 import 'api/primitives.dart';
 import 'api/protocol.dart';
+import 'api/test_vectors.dart';
 import 'api/transfer.dart';
 import 'api/vault.dart';
 import 'dart:async';
@@ -71,7 +72,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -170387338;
+  int get rustContentHash => 2026261159;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -118,7 +119,13 @@ abstract class RustLibApi extends BaseApi {
     required List<int> privateKey,
     required List<int> message,
     required List<int> context,
-    Uint8List? mldsaRandomness,
+  });
+
+  Uint8List crateApiTestVectorsCompositeSignForVectors({
+    required List<int> privateKey,
+    required List<int> message,
+    required List<int> context,
+    required List<int> mldsaRandomness,
   });
 
   bool crateApiProtocolCompositeVerify({
@@ -281,7 +288,14 @@ abstract class RustLibApi extends BaseApi {
     required List<int> wrappedKey,
     required String recipientJson,
     Uint8List? publicKey,
-    Uint8List? randomness,
+  });
+
+  String crateApiTestVectorsKeyWrapperSealForVectors({
+    required String descriptorJson,
+    required List<int> wrappedKey,
+    required String recipientJson,
+    Uint8List? publicKey,
+    required List<int> randomness,
   });
 
   Uint8List crateApiPrimitivesMldsa65PublicKey({required List<int> seed});
@@ -290,7 +304,13 @@ abstract class RustLibApi extends BaseApi {
     required List<int> seed,
     required List<int> message,
     required List<int> context,
-    Uint8List? randomness,
+  });
+
+  Uint8List crateApiTestVectorsMldsa65SignForVectors({
+    required List<int> seed,
+    required List<int> message,
+    required List<int> context,
+    required List<int> randomness,
   });
 
   bool crateApiPrimitivesMldsa65Verify({
@@ -331,7 +351,15 @@ abstract class RustLibApi extends BaseApi {
     required String challenge,
     required List<int> recipientPublicKey,
     required List<int> accountSecret,
-    Uint8List? encapsulationRandomness,
+  });
+
+  TransferEnvelope crateApiTestVectorsPairingSealForVectors({
+    required String accountId,
+    required String transferId,
+    required String challenge,
+    required List<int> recipientPublicKey,
+    required List<int> accountSecret,
+    required List<int> encapsulationRandomness,
   });
 
   Uint8List crateApiIdentityParseEmergencyKitQr({
@@ -390,6 +418,20 @@ abstract class RustLibApi extends BaseApi {
     Uint8List? accountSecret,
   });
 
+  TransferEnvelope crateApiTestVectorsQrSignInSealForVectors({
+    required String accountId,
+    required String signInId,
+    required String challenge,
+    required String recipientPublicKeyDigest,
+    required String servedChallenge,
+    Uint8List? recipientPublicKey,
+    Uint8List? memberPrivateKey,
+    required double memberKeyVersion,
+    String? memberKeySuiteId,
+    Uint8List? accountSecret,
+    required List<int> encapsulationRandomness,
+  });
+
   int crateApiPrimitivesRandomBelow({required int bound});
 
   Uint8List crateApiPrimitivesRandomBytes({required int length});
@@ -415,7 +457,14 @@ abstract class RustLibApi extends BaseApi {
     required List<int> privateKey,
     required String contextJson,
     required List<int> message,
-    Uint8List? mldsaRandomness,
+  });
+
+  String crateApiTestVectorsSignWithSuiteForVectors({
+    required String suiteId,
+    required List<int> privateKey,
+    required String contextJson,
+    required List<int> message,
+    required List<int> mldsaRandomness,
   });
 
   Uint8List crateApiProtocolSigningKeyFingerprint({
@@ -448,8 +497,16 @@ abstract class RustLibApi extends BaseApi {
     required List<int> plaintext,
     required List<int> key,
     required List<int> aad,
-    Uint8List? nonce,
   });
+
+  Uint8List crateApiTestVectorsVaultXchachaSealForVectors({
+    required List<int> plaintext,
+    required List<int> key,
+    required List<int> aad,
+    required List<int> nonce,
+  });
+
+  bool crateApiTestVectorsVectorFunctionsAvailable();
 
   void crateApiProtocolVerifyWithSuite({
     required String pinnedJson,
@@ -480,7 +537,11 @@ abstract class RustLibApi extends BaseApi {
 
   EncapsulationBytes crateApiPrimitivesXwingEncapsulate({
     required List<int> publicKey,
-    Uint8List? randomness,
+  });
+
+  EncapsulationBytes crateApiTestVectorsXwingEncapsulateForVectors({
+    required List<int> publicKey,
+    required List<int> randomness,
   });
 
   KeyPairBytes crateApiPrimitivesXwingSeedKeypair({required List<int> seed});
@@ -722,7 +783,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required List<int> privateKey,
     required List<int> message,
     required List<int> context,
-    Uint8List? mldsaRandomness,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -731,7 +791,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(privateKey, serializer);
           sse_encode_list_prim_u_8_loose(message, serializer);
           sse_encode_list_prim_u_8_loose(context, serializer);
-          sse_encode_opt_list_prim_u_8_strict(mldsaRandomness, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
         },
         codec: SseCodec(
@@ -739,7 +798,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_palladin_crypto_exception,
         ),
         constMeta: kCrateApiProtocolCompositeSignConstMeta,
-        argValues: [privateKey, message, context, mldsaRandomness],
+        argValues: [privateKey, message, context],
         apiImpl: this,
       ),
     );
@@ -748,6 +807,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProtocolCompositeSignConstMeta =>
       const TaskConstMeta(
         debugName: "composite_sign",
+        argNames: ["privateKey", "message", "context"],
+      );
+
+  @override
+  Uint8List crateApiTestVectorsCompositeSignForVectors({
+    required List<int> privateKey,
+    required List<int> message,
+    required List<int> context,
+    required List<int> mldsaRandomness,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_prim_u_8_loose(privateKey, serializer);
+          sse_encode_list_prim_u_8_loose(message, serializer);
+          sse_encode_list_prim_u_8_loose(context, serializer);
+          sse_encode_list_prim_u_8_loose(mldsaRandomness, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_palladin_crypto_exception,
+        ),
+        constMeta: kCrateApiTestVectorsCompositeSignForVectorsConstMeta,
+        argValues: [privateKey, message, context, mldsaRandomness],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTestVectorsCompositeSignForVectorsConstMeta =>
+      const TaskConstMeta(
+        debugName: "composite_sign_for_vectors",
         argNames: ["privateKey", "message", "context", "mldsaRandomness"],
       );
 
@@ -766,7 +859,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(message, serializer);
           sse_encode_list_prim_u_8_loose(context, serializer);
           sse_encode_list_prim_u_8_loose(signature, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -794,7 +887,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_String(fieldIds, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -824,7 +917,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(suiteId, serializer);
           sse_encode_list_prim_u_8_loose(privateKey, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -866,7 +959,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(keyVersion, serializer);
           sse_encode_u_32(memberKeyGeneration, serializer);
           sse_encode_u_16(purposeId, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -914,7 +1007,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(root, serializer);
           sse_encode_String(contextJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -940,7 +1033,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(seed, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_key_pair_bytes,
@@ -970,7 +1063,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(seed, serializer);
           sse_encode_list_prim_u_8_loose(message, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1002,7 +1095,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(publicKey, serializer);
           sse_encode_list_prim_u_8_loose(message, serializer);
           sse_encode_list_prim_u_8_loose(signature, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -1032,7 +1125,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(descriptorJson, serializer);
           sse_encode_String(extensionJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1062,7 +1155,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(accountId, serializer);
           sse_encode_list_prim_u_8_loose(accountSecret, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1092,7 +1185,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(descriptorJson, serializer);
           sse_encode_opt_String(extensionJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1118,7 +1211,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(contextJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1156,7 +1249,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(encodedSealedKeyPackage, serializer);
           sse_encode_opt_String(signingSuiteId, serializer);
           sse_encode_opt_box_autoadd_u_32(signingKeyVersion, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1196,7 +1289,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(scopeJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1230,7 +1323,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(authorityJson, serializer);
           sse_encode_String(requestedShareId, serializer);
           sse_encode_list_prim_u_8_loose(key, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1260,7 +1353,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(scopeJson, serializer);
           sse_encode_String(snapshotJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_prepared_entry_share_bytes,
@@ -1290,7 +1383,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(accountId, serializer);
           sse_encode_list_prim_u_8_loose(accountSecret, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1324,7 +1417,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(salt, serializer);
           sse_encode_list_prim_u_8_loose(info, serializer);
           sse_encode_u_32(length, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1354,7 +1447,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(key, serializer);
           sse_encode_list_prim_u_8_loose(message, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1389,7 +1482,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1423,7 +1516,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(root, serializer);
           sse_encode_String(accountId, serializer);
           sse_encode_list_prim_u_8_loose(salt, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_identity_key_material,
@@ -1460,7 +1553,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1494,7 +1587,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(root, serializer);
           sse_encode_String(accountId, serializer);
           sse_encode_list_prim_u_8_loose(salt, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_identity_key_material,
@@ -1524,7 +1617,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(password, serializer);
           sse_encode_list_prim_u_8_loose(accountSecret, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1552,7 +1645,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(descriptorJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1584,7 +1677,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(suiteId, serializer);
           sse_encode_f_64(keyKind, serializer);
           sse_encode_list_prim_u_8_loose(publicKey, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1620,7 +1713,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(recipientJson, serializer);
           sse_encode_opt_list_prim_u_8_strict(publicKey, serializer);
           sse_encode_opt_list_prim_u_8_strict(privateKey, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1662,7 +1755,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(suiteId, serializer);
           sse_encode_list_prim_u_8_loose(privateKey, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1687,7 +1780,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required List<int> wrappedKey,
     required String recipientJson,
     Uint8List? publicKey,
-    Uint8List? randomness,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -1697,14 +1789,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(wrappedKey, serializer);
           sse_encode_String(recipientJson, serializer);
           sse_encode_opt_list_prim_u_8_strict(publicKey, serializer);
-          sse_encode_opt_list_prim_u_8_strict(randomness, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
           decodeErrorData: sse_decode_palladin_crypto_exception,
         ),
         constMeta: kCrateApiProtocolKeyWrapperSealConstMeta,
+        argValues: [descriptorJson, wrappedKey, recipientJson, publicKey],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiProtocolKeyWrapperSealConstMeta =>
+      const TaskConstMeta(
+        debugName: "key_wrapper_seal",
+        argNames: [
+          "descriptorJson",
+          "wrappedKey",
+          "recipientJson",
+          "publicKey",
+        ],
+      );
+
+  @override
+  String crateApiTestVectorsKeyWrapperSealForVectors({
+    required String descriptorJson,
+    required List<int> wrappedKey,
+    required String recipientJson,
+    Uint8List? publicKey,
+    required List<int> randomness,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(descriptorJson, serializer);
+          sse_encode_list_prim_u_8_loose(wrappedKey, serializer);
+          sse_encode_String(recipientJson, serializer);
+          sse_encode_opt_list_prim_u_8_strict(publicKey, serializer);
+          sse_encode_list_prim_u_8_loose(randomness, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 39)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_palladin_crypto_exception,
+        ),
+        constMeta: kCrateApiTestVectorsKeyWrapperSealForVectorsConstMeta,
         argValues: [
           descriptorJson,
           wrappedKey,
@@ -1717,9 +1849,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
   }
 
-  TaskConstMeta get kCrateApiProtocolKeyWrapperSealConstMeta =>
+  TaskConstMeta get kCrateApiTestVectorsKeyWrapperSealForVectorsConstMeta =>
       const TaskConstMeta(
-        debugName: "key_wrapper_seal",
+        debugName: "key_wrapper_seal_for_vectors",
         argNames: [
           "descriptorJson",
           "wrappedKey",
@@ -1736,7 +1868,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(seed, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 40)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1757,7 +1889,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required List<int> seed,
     required List<int> message,
     required List<int> context,
-    Uint8List? randomness,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -1766,15 +1897,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(seed, serializer);
           sse_encode_list_prim_u_8_loose(message, serializer);
           sse_encode_list_prim_u_8_loose(context, serializer);
-          sse_encode_opt_list_prim_u_8_strict(randomness, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 39)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 41)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
           decodeErrorData: sse_decode_palladin_crypto_exception,
         ),
         constMeta: kCrateApiPrimitivesMldsa65SignConstMeta,
-        argValues: [seed, message, context, randomness],
+        argValues: [seed, message, context],
         apiImpl: this,
       ),
     );
@@ -1783,6 +1913,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPrimitivesMldsa65SignConstMeta =>
       const TaskConstMeta(
         debugName: "mldsa65_sign",
+        argNames: ["seed", "message", "context"],
+      );
+
+  @override
+  Uint8List crateApiTestVectorsMldsa65SignForVectors({
+    required List<int> seed,
+    required List<int> message,
+    required List<int> context,
+    required List<int> randomness,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_prim_u_8_loose(seed, serializer);
+          sse_encode_list_prim_u_8_loose(message, serializer);
+          sse_encode_list_prim_u_8_loose(context, serializer);
+          sse_encode_list_prim_u_8_loose(randomness, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_palladin_crypto_exception,
+        ),
+        constMeta: kCrateApiTestVectorsMldsa65SignForVectorsConstMeta,
+        argValues: [seed, message, context, randomness],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTestVectorsMldsa65SignForVectorsConstMeta =>
+      const TaskConstMeta(
+        debugName: "mldsa65_sign_for_vectors",
         argNames: ["seed", "message", "context", "randomness"],
       );
 
@@ -1801,7 +1965,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(message, serializer);
           sse_encode_list_prim_u_8_loose(context, serializer);
           sse_encode_list_prim_u_8_loose(signature, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 40)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -1835,7 +1999,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(challenge, serializer);
           sse_encode_String(userId, serializer);
           sse_encode_list_prim_u_8_loose(privateKey, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 41)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 44)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1869,7 +2033,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(transferId, serializer);
           sse_encode_String(challenge, serializer);
           sse_encode_list_prim_u_8_loose(recipientPublicKey, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 45)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1912,7 +2076,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(seed, serializer);
           sse_encode_String(kemCiphertext, serializer);
           sse_encode_String(ciphertext, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 46)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1952,7 +2116,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(offer, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 44)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 47)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1975,7 +2139,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String challenge,
     required List<int> recipientPublicKey,
     required List<int> accountSecret,
-    Uint8List? encapsulationRandomness,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -1986,17 +2149,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(challenge, serializer);
           sse_encode_list_prim_u_8_loose(recipientPublicKey, serializer);
           sse_encode_list_prim_u_8_loose(accountSecret, serializer);
-          sse_encode_opt_list_prim_u_8_strict(
-            encapsulationRandomness,
-            serializer,
-          );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 45)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 48)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_transfer_envelope,
           decodeErrorData: sse_decode_palladin_crypto_exception,
         ),
         constMeta: kCrateApiTransferPairingSealConstMeta,
+        argValues: [
+          accountId,
+          transferId,
+          challenge,
+          recipientPublicKey,
+          accountSecret,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTransferPairingSealConstMeta =>
+      const TaskConstMeta(
+        debugName: "pairing_seal",
+        argNames: [
+          "accountId",
+          "transferId",
+          "challenge",
+          "recipientPublicKey",
+          "accountSecret",
+        ],
+      );
+
+  @override
+  TransferEnvelope crateApiTestVectorsPairingSealForVectors({
+    required String accountId,
+    required String transferId,
+    required String challenge,
+    required List<int> recipientPublicKey,
+    required List<int> accountSecret,
+    required List<int> encapsulationRandomness,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(accountId, serializer);
+          sse_encode_String(transferId, serializer);
+          sse_encode_String(challenge, serializer);
+          sse_encode_list_prim_u_8_loose(recipientPublicKey, serializer);
+          sse_encode_list_prim_u_8_loose(accountSecret, serializer);
+          sse_encode_list_prim_u_8_loose(encapsulationRandomness, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 49)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_transfer_envelope,
+          decodeErrorData: sse_decode_palladin_crypto_exception,
+        ),
+        constMeta: kCrateApiTestVectorsPairingSealForVectorsConstMeta,
         argValues: [
           accountId,
           transferId,
@@ -2010,9 +2219,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
   }
 
-  TaskConstMeta get kCrateApiTransferPairingSealConstMeta =>
+  TaskConstMeta get kCrateApiTestVectorsPairingSealForVectorsConstMeta =>
       const TaskConstMeta(
-        debugName: "pairing_seal",
+        debugName: "pairing_seal_for_vectors",
         argNames: [
           "accountId",
           "transferId",
@@ -2034,7 +2243,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(accountId, serializer);
           sse_encode_String(payload, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 46)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 50)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2064,7 +2273,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(accountId, serializer);
           sse_encode_String(display, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 47)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 51)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2094,7 +2303,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(kind, serializer);
           sse_encode_String(valueJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 48)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 52)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2124,7 +2333,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(kind, serializer);
           sse_encode_list_prim_u_8_loose(bytes, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 49)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 53)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -2158,7 +2367,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(secretJson, serializer);
           sse_encode_list_String(fieldIds, serializer);
           sse_encode_f_64(nowMs, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 50)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 54)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -2192,7 +2401,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(signInId, serializer);
           sse_encode_String(challenge, serializer);
           sse_encode_String(recipientPublicKeyDigest, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 51)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 55)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2235,7 +2444,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(seed, serializer);
           sse_encode_String(kemCiphertext, serializer);
           sse_encode_String(ciphertext, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 52)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 56)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2295,7 +2504,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_f_64(memberKeyVersion, serializer);
           sse_encode_opt_String(memberKeySuiteId, serializer);
           sse_encode_opt_list_prim_u_8_strict(accountSecret, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 53)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 57)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_transfer_envelope,
@@ -2337,13 +2546,85 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  TransferEnvelope crateApiTestVectorsQrSignInSealForVectors({
+    required String accountId,
+    required String signInId,
+    required String challenge,
+    required String recipientPublicKeyDigest,
+    required String servedChallenge,
+    Uint8List? recipientPublicKey,
+    Uint8List? memberPrivateKey,
+    required double memberKeyVersion,
+    String? memberKeySuiteId,
+    Uint8List? accountSecret,
+    required List<int> encapsulationRandomness,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(accountId, serializer);
+          sse_encode_String(signInId, serializer);
+          sse_encode_String(challenge, serializer);
+          sse_encode_String(recipientPublicKeyDigest, serializer);
+          sse_encode_String(servedChallenge, serializer);
+          sse_encode_opt_list_prim_u_8_strict(recipientPublicKey, serializer);
+          sse_encode_opt_list_prim_u_8_strict(memberPrivateKey, serializer);
+          sse_encode_f_64(memberKeyVersion, serializer);
+          sse_encode_opt_String(memberKeySuiteId, serializer);
+          sse_encode_opt_list_prim_u_8_strict(accountSecret, serializer);
+          sse_encode_list_prim_u_8_loose(encapsulationRandomness, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 58)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_transfer_envelope,
+          decodeErrorData: sse_decode_palladin_crypto_exception,
+        ),
+        constMeta: kCrateApiTestVectorsQrSignInSealForVectorsConstMeta,
+        argValues: [
+          accountId,
+          signInId,
+          challenge,
+          recipientPublicKeyDigest,
+          servedChallenge,
+          recipientPublicKey,
+          memberPrivateKey,
+          memberKeyVersion,
+          memberKeySuiteId,
+          accountSecret,
+          encapsulationRandomness,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTestVectorsQrSignInSealForVectorsConstMeta =>
+      const TaskConstMeta(
+        debugName: "qr_sign_in_seal_for_vectors",
+        argNames: [
+          "accountId",
+          "signInId",
+          "challenge",
+          "recipientPublicKeyDigest",
+          "servedChallenge",
+          "recipientPublicKey",
+          "memberPrivateKey",
+          "memberKeyVersion",
+          "memberKeySuiteId",
+          "accountSecret",
+          "encapsulationRandomness",
+        ],
+      );
+
+  @override
   int crateApiPrimitivesRandomBelow({required int bound}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_u_32(bound, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 54)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 59)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_u_32,
@@ -2366,7 +2647,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_u_32(length, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 55)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 60)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2389,7 +2670,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(privateKey, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 56)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 61)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2421,7 +2702,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(ciphertext, serializer);
           sse_encode_list_prim_u_8_loose(nonce, serializer);
           sse_encode_list_prim_u_8_loose(key, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 57)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 62)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2453,7 +2734,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(plaintext, serializer);
           sse_encode_list_prim_u_8_loose(nonce, serializer);
           sse_encode_list_prim_u_8_loose(key, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 58)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 63)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2479,7 +2760,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(input, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 59)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 64)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2501,7 +2782,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required List<int> privateKey,
     required String contextJson,
     required List<int> message,
-    Uint8List? mldsaRandomness,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -2511,15 +2791,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(privateKey, serializer);
           sse_encode_String(contextJson, serializer);
           sse_encode_list_prim_u_8_loose(message, serializer);
-          sse_encode_opt_list_prim_u_8_strict(mldsaRandomness, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 60)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 65)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
           decodeErrorData: sse_decode_palladin_crypto_exception,
         ),
         constMeta: kCrateApiProtocolSignWithSuiteConstMeta,
-        argValues: [suiteId, privateKey, contextJson, message, mldsaRandomness],
+        argValues: [suiteId, privateKey, contextJson, message],
         apiImpl: this,
       ),
     );
@@ -2528,6 +2807,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProtocolSignWithSuiteConstMeta =>
       const TaskConstMeta(
         debugName: "sign_with_suite",
+        argNames: ["suiteId", "privateKey", "contextJson", "message"],
+      );
+
+  @override
+  String crateApiTestVectorsSignWithSuiteForVectors({
+    required String suiteId,
+    required List<int> privateKey,
+    required String contextJson,
+    required List<int> message,
+    required List<int> mldsaRandomness,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(suiteId, serializer);
+          sse_encode_list_prim_u_8_loose(privateKey, serializer);
+          sse_encode_String(contextJson, serializer);
+          sse_encode_list_prim_u_8_loose(message, serializer);
+          sse_encode_list_prim_u_8_loose(mldsaRandomness, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 66)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_palladin_crypto_exception,
+        ),
+        constMeta: kCrateApiTestVectorsSignWithSuiteForVectorsConstMeta,
+        argValues: [suiteId, privateKey, contextJson, message, mldsaRandomness],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTestVectorsSignWithSuiteForVectorsConstMeta =>
+      const TaskConstMeta(
+        debugName: "sign_with_suite_for_vectors",
         argNames: [
           "suiteId",
           "privateKey",
@@ -2546,7 +2861,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(publicationJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 61)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 67)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2576,7 +2891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_u_16(keyKind, serializer);
           sse_encode_list_prim_u_8_loose(publicKey, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 62)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 68)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2606,7 +2921,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(domainPrefix, serializer);
           sse_encode_String(unsignedObjectJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 63)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 69)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2638,7 +2953,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(scopeJson, serializer);
           sse_encode_String(previousJson, serializer);
           sse_encode_String(nextJson, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 64)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 70)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2671,7 +2986,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(payload, serializer);
           sse_encode_list_prim_u_8_loose(key, serializer);
           sse_encode_list_prim_u_8_loose(aad, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 65)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 71)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2695,7 +3010,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required List<int> plaintext,
     required List<int> key,
     required List<int> aad,
-    Uint8List? nonce,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -2704,15 +3018,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(plaintext, serializer);
           sse_encode_list_prim_u_8_loose(key, serializer);
           sse_encode_list_prim_u_8_loose(aad, serializer);
-          sse_encode_opt_list_prim_u_8_strict(nonce, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 66)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 72)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
           decodeErrorData: sse_decode_palladin_crypto_exception,
         ),
         constMeta: kCrateApiVaultVaultXchachaSealConstMeta,
-        argValues: [plaintext, key, aad, nonce],
+        argValues: [plaintext, key, aad],
         apiImpl: this,
       ),
     );
@@ -2721,7 +3034,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiVaultVaultXchachaSealConstMeta =>
       const TaskConstMeta(
         debugName: "vault_xchacha_seal",
+        argNames: ["plaintext", "key", "aad"],
+      );
+
+  @override
+  Uint8List crateApiTestVectorsVaultXchachaSealForVectors({
+    required List<int> plaintext,
+    required List<int> key,
+    required List<int> aad,
+    required List<int> nonce,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_prim_u_8_loose(plaintext, serializer);
+          sse_encode_list_prim_u_8_loose(key, serializer);
+          sse_encode_list_prim_u_8_loose(aad, serializer);
+          sse_encode_list_prim_u_8_loose(nonce, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 73)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_palladin_crypto_exception,
+        ),
+        constMeta: kCrateApiTestVectorsVaultXchachaSealForVectorsConstMeta,
+        argValues: [plaintext, key, aad, nonce],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTestVectorsVaultXchachaSealForVectorsConstMeta =>
+      const TaskConstMeta(
+        debugName: "vault_xchacha_seal_for_vectors",
         argNames: ["plaintext", "key", "aad", "nonce"],
+      );
+
+  @override
+  bool crateApiTestVectorsVectorFunctionsAvailable() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 74)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTestVectorsVectorFunctionsAvailableConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTestVectorsVectorFunctionsAvailableConstMeta =>
+      const TaskConstMeta(
+        debugName: "vector_functions_available",
+        argNames: [],
       );
 
   @override
@@ -2741,7 +3113,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(envelopeJson, serializer);
           sse_encode_String(contextJson, serializer);
           sse_encode_list_prim_u_8_loose(message, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 67)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 75)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -2787,7 +3159,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(aad, serializer);
           sse_encode_list_prim_u_8_loose(nonce, serializer);
           sse_encode_list_prim_u_8_loose(key, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 68)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 76)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2821,7 +3193,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_list_prim_u_8_loose(aad, serializer);
           sse_encode_list_prim_u_8_loose(nonce, serializer);
           sse_encode_list_prim_u_8_loose(key, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 69)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 77)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2851,7 +3223,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(ciphertext, serializer);
           sse_encode_list_prim_u_8_loose(seed, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 70)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 78)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -2873,22 +3245,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   EncapsulationBytes crateApiPrimitivesXwingEncapsulate({
     required List<int> publicKey,
-    Uint8List? randomness,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(publicKey, serializer);
-          sse_encode_opt_list_prim_u_8_strict(randomness, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 71)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 79)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_encapsulation_bytes,
           decodeErrorData: sse_decode_palladin_crypto_exception,
         ),
         constMeta: kCrateApiPrimitivesXwingEncapsulateConstMeta,
-        argValues: [publicKey, randomness],
+        argValues: [publicKey],
         apiImpl: this,
       ),
     );
@@ -2897,6 +3267,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPrimitivesXwingEncapsulateConstMeta =>
       const TaskConstMeta(
         debugName: "xwing_encapsulate",
+        argNames: ["publicKey"],
+      );
+
+  @override
+  EncapsulationBytes crateApiTestVectorsXwingEncapsulateForVectors({
+    required List<int> publicKey,
+    required List<int> randomness,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_prim_u_8_loose(publicKey, serializer);
+          sse_encode_list_prim_u_8_loose(randomness, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 80)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_encapsulation_bytes,
+          decodeErrorData: sse_decode_palladin_crypto_exception,
+        ),
+        constMeta: kCrateApiTestVectorsXwingEncapsulateForVectorsConstMeta,
+        argValues: [publicKey, randomness],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTestVectorsXwingEncapsulateForVectorsConstMeta =>
+      const TaskConstMeta(
+        debugName: "xwing_encapsulate_for_vectors",
         argNames: ["publicKey", "randomness"],
       );
 
@@ -2907,7 +3307,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_prim_u_8_loose(seed, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 72)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 81)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_key_pair_bytes,

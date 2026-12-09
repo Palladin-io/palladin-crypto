@@ -79,35 +79,14 @@ pub fn derive_vault_subkey(root: Vec<u8>, context_json: String) -> CryptoResult<
         .map_err(core_error)
 }
 
-/// `palladin-vault-xchacha-v1` payload `nonce(24) || ciphertext || tag(16)`; `nonce` only
-/// reproduces vectors, otherwise it is fresh.
+/// `palladin-vault-xchacha-v1` payload `nonce(24) || ciphertext || tag(16)` with a fresh nonce.
 #[frb(sync)]
-pub fn vault_xchacha_seal(
-    plaintext: Vec<u8>,
-    key: Vec<u8>,
-    aad: Vec<u8>,
-    nonce: Option<Vec<u8>>,
-) -> CryptoResult<Vec<u8>> {
+pub fn vault_xchacha_seal(plaintext: Vec<u8>, key: Vec<u8>, aad: Vec<u8>) -> CryptoResult<Vec<u8>> {
     let plaintext = Zeroizing::new(plaintext);
     let key = suite_key(key)?;
-    match nonce {
-        None => XChaChaVaultSuite::seal(&key, &plaintext, &aad)
-            .map(|payload| payload.as_bytes().to_vec())
-            .map_err(|_| payload_error()),
-        Some(nonce) => {
-            let sealed = palladin_crypto_primitives::aead::xchacha20poly1305_seal(
-                key.expose_secret(),
-                &nonce,
-                &plaintext,
-                &aad,
-            )
-            .map_err(|error_value| PalladinCryptoException::new("RangeError", error_value))?;
-            let payload = [nonce.as_slice(), sealed.as_slice()].concat();
-            EncodedSuitePayload::from_bytes(payload)
-                .map(|payload| payload.as_bytes().to_vec())
-                .map_err(|_| payload_error())
-        }
-    }
+    XChaChaVaultSuite::seal(&key, &plaintext, &aad)
+        .map(|payload| payload.as_bytes().to_vec())
+        .map_err(|_| payload_error())
 }
 
 #[frb(sync)]

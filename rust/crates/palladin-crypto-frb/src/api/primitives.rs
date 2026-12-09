@@ -7,11 +7,11 @@ use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
 
-fn primitive_error(error_value: PrimitiveError) -> PalladinCryptoException {
+pub(crate) fn primitive_error(error_value: PrimitiveError) -> PalladinCryptoException {
     PalladinCryptoException::new("Error", error_value)
 }
 
-fn mldsa_error(error_value: palladin_mldsa::MlDsaError) -> PalladinCryptoException {
+pub(crate) fn mldsa_error(error_value: palladin_mldsa::MlDsaError) -> PalladinCryptoException {
     PalladinCryptoException::new("Error", error_value)
 }
 
@@ -206,27 +206,10 @@ pub fn xwing_seed_keypair(seed: Vec<u8>) -> CryptoResult<KeyPairBytes> {
     })
 }
 
-/// X-Wing encapsulation; `randomness` (64 bytes) only reproduces vectors.
+/// X-Wing encapsulation with fresh randomness.
 #[frb(sync)]
-pub fn xwing_encapsulate(
-    public_key: Vec<u8>,
-    randomness: Option<Vec<u8>>,
-) -> CryptoResult<EncapsulationBytes> {
-    let (ciphertext, shared) = match randomness {
-        None => xwing::encapsulate(&public_key),
-        Some(randomness) => {
-            let randomness = Zeroizing::new(randomness);
-            let fixed: &[u8; xwing::ENCAPSULATION_RANDOMNESS_BYTES] =
-                randomness.as_slice().try_into().map_err(|_| {
-                    PalladinCryptoException::new(
-                        "RangeError",
-                        "Invalid X-Wing encapsulation randomness length",
-                    )
-                })?;
-            xwing::encapsulate_deterministic(&public_key, fixed)
-        }
-    }
-    .map_err(primitive_error)?;
+pub fn xwing_encapsulate(public_key: Vec<u8>) -> CryptoResult<EncapsulationBytes> {
+    let (ciphertext, shared) = xwing::encapsulate(&public_key).map_err(primitive_error)?;
     Ok(EncapsulationBytes {
         ciphertext: ciphertext.to_vec(),
         shared_secret: shared.to_vec(),
@@ -252,27 +235,13 @@ pub fn mldsa65_public_key(seed: Vec<u8>) -> CryptoResult<Vec<u8>> {
         .map_err(mldsa_error)
 }
 
-/// Hedged ML-DSA-65 signing unless `randomness` (32 bytes, vectors only) is given.
+/// Hedged ML-DSA-65 signing.
 #[frb(sync)]
-pub fn mldsa65_sign(
-    seed: Vec<u8>,
-    message: Vec<u8>,
-    context: Vec<u8>,
-    randomness: Option<Vec<u8>>,
-) -> CryptoResult<Vec<u8>> {
+pub fn mldsa65_sign(seed: Vec<u8>, message: Vec<u8>, context: Vec<u8>) -> CryptoResult<Vec<u8>> {
     let seed = Zeroizing::new(seed);
-    let key = palladin_mldsa::SigningKey::from_seed(&seed).map_err(mldsa_error)?;
-    match randomness {
-        None => key.sign(&message, &context),
-        Some(randomness) => {
-            let randomness = Zeroizing::new(randomness);
-            let fixed: [u8; 32] = randomness.as_slice().try_into().map_err(|_| {
-                PalladinCryptoException::new("RangeError", "Invalid ML-DSA randomness length")
-            })?;
-            key.sign_with_randomness(&message, &context, &fixed)
-        }
-    }
-    .map_err(mldsa_error)
+    palladin_mldsa::SigningKey::from_seed(&seed)
+        .and_then(|key| key.sign(&message, &context))
+        .map_err(mldsa_error)
 }
 
 #[frb(sync)]

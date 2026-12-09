@@ -4,5 +4,6 @@ pub mod identity;
 pub mod plaintext;
 pub mod primitives;
 pub mod protocol;
+pub mod test_vectors;
 pub mod transfer;
 pub mod vault;

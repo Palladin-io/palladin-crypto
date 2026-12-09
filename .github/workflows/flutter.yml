@@ -51,7 +51,7 @@ jobs:
         run: node scripts/generate-dart-native-notices.mjs --check
       - name: Build the host core
         working-directory: rust
-        run: cargo build -p palladin-crypto-frb --locked --release
+        run: cargo build -p palladin-crypto-frb --features test-vectors --locked --release
       - run: flutter test
 
   ios:

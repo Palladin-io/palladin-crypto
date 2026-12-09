@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `core_error`, `randomness`
+// These functions are ignored because they are not marked as `pub`: `core_error`
 
 /// `PLDNID3DO` offer bytes; `transfer_id` and `challenge` are base64url.
 Uint8List pairingOffer({
@@ -26,21 +26,19 @@ Uint8List pairingOffer({
 String pairingSas({required List<int> offer}) =>
     RustLib.instance.api.crateApiTransferPairingSas(offer: offer);
 
-/// Seals the Account Secret; `encapsulation_randomness` (64 bytes) only reproduces vectors.
+/// Seals the Account Secret with fresh encapsulation randomness.
 TransferEnvelope pairingSeal({
   required String accountId,
   required String transferId,
   required String challenge,
   required List<int> recipientPublicKey,
   required List<int> accountSecret,
-  Uint8List? encapsulationRandomness,
 }) => RustLib.instance.api.crateApiTransferPairingSeal(
   accountId: accountId,
   transferId: transferId,
   challenge: challenge,
   recipientPublicKey: recipientPublicKey,
   accountSecret: accountSecret,
-  encapsulationRandomness: encapsulationRandomness,
 );
 
 Uint8List pairingOpen({

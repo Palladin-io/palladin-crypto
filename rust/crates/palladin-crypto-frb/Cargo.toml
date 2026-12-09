@@ -13,6 +13,11 @@ publish.workspace = true
 name = "palladin_crypto_frb"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+# Deterministic seals for shared-vector tests (host test builds only). Never enabled by the
+# plugin's iOS/Android builds.
+test-vectors = ["palladin-crypto/test-vectors", "palladin-crypto-primitives/test-vectors", "palladin-mldsa/test-vectors"]
+
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
 palladin-crypto.workspace = true

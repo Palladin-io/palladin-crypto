@@ -155,14 +155,11 @@ bool ed25519Verify({
 KeyPairBytes xwingSeedKeypair({required List<int> seed}) =>
     RustLib.instance.api.crateApiPrimitivesXwingSeedKeypair(seed: seed);
 
-/// X-Wing encapsulation; `randomness` (64 bytes) only reproduces vectors.
-EncapsulationBytes xwingEncapsulate({
-  required List<int> publicKey,
-  Uint8List? randomness,
-}) => RustLib.instance.api.crateApiPrimitivesXwingEncapsulate(
-  publicKey: publicKey,
-  randomness: randomness,
-);
+/// X-Wing encapsulation with fresh randomness.
+EncapsulationBytes xwingEncapsulate({required List<int> publicKey}) => RustLib
+    .instance
+    .api
+    .crateApiPrimitivesXwingEncapsulate(publicKey: publicKey);
 
 Uint8List xwingDecapsulate({
   required List<int> ciphertext,
@@ -176,17 +173,15 @@ Uint8List xwingDecapsulate({
 Uint8List mldsa65PublicKey({required List<int> seed}) =>
     RustLib.instance.api.crateApiPrimitivesMldsa65PublicKey(seed: seed);
 
-/// Hedged ML-DSA-65 signing unless `randomness` (32 bytes, vectors only) is given.
+/// Hedged ML-DSA-65 signing.
 Uint8List mldsa65Sign({
   required List<int> seed,
   required List<int> message,
   required List<int> context,
-  Uint8List? randomness,
 }) => RustLib.instance.api.crateApiPrimitivesMldsa65Sign(
   seed: seed,
   message: message,
   context: context,
-  randomness: randomness,
 );
 
 bool mldsa65Verify({

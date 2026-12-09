@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:palladin_crypto/palladin_crypto.dart';
+import 'package:palladin_crypto/test_vectors.dart';
 
 import 'vectors.dart';
 
@@ -169,7 +170,7 @@ void main() {
     for (final vector in _cases('xwing')) {
       final pair = xwingSeedKeypair(seed: hex(vector['seed']));
       expect(pair.publicKey, hex(vector['publicKey']));
-      final encapsulated = xwingEncapsulate(
+      final encapsulated = xwingEncapsulateForVectors(
         publicKey: pair.publicKey,
         randomness: hex(vector['randomness']),
       );

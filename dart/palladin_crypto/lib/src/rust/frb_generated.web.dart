@@ -12,6 +12,7 @@ import 'api/identity.dart';
 import 'api/plaintext.dart';
 import 'api/primitives.dart';
 import 'api/protocol.dart';
+import 'api/test_vectors.dart';
 import 'api/transfer.dart';
 import 'api/vault.dart';
 import 'dart:async';

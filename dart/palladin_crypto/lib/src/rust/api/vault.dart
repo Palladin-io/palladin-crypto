@@ -47,18 +47,15 @@ Uint8List deriveVaultSubkey({
   contextJson: contextJson,
 );
 
-/// `palladin-vault-xchacha-v1` payload `nonce(24) || ciphertext || tag(16)`; `nonce` only
-/// reproduces vectors, otherwise it is fresh.
+/// `palladin-vault-xchacha-v1` payload `nonce(24) || ciphertext || tag(16)` with a fresh nonce.
 Uint8List vaultXchachaSeal({
   required List<int> plaintext,
   required List<int> key,
   required List<int> aad,
-  Uint8List? nonce,
 }) => RustLib.instance.api.crateApiVaultVaultXchachaSeal(
   plaintext: plaintext,
   key: key,
   aad: aad,
-  nonce: nonce,
 );
 
 Uint8List vaultXchachaOpen({
