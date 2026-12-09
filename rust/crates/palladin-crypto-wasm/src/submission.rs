@@ -134,3 +134,32 @@ pub fn compute_approver_set_digest(approvers_json: &str) -> Result<String, JsErr
     approver_submission::compute_approver_set_digest(&json(approvers_json))
         .map_err(submission_error)
 }
+
+/// One approver key-set change. `has_current_keys` says whether the two current-key handles are
+/// the caller's opened approver keys (required to add approvers and to rotate).
+#[wasm_bindgen(js_name = buildApproverKeySetChange)]
+pub fn build_approver_key_set_change(
+    input_json: &str,
+    member_private_key: &SecretKeyHandle,
+    has_current_keys: bool,
+    current_message_key: &SecretKeyHandle,
+    current_signing_secret: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    let input = json(input_json);
+    let member = zeroize::Zeroizing::new(crate::handle::recipient_key(member_private_key)?);
+    let suite =
+        palladin_crypto::js_value::to_js_string(input.pointer("/currentKeys/messageKeySuiteId"));
+    let current = if has_current_keys {
+        Some(approver_submission::CurrentApproverKeys {
+            message_private_key: current_message_key
+                .bytes(&[KeyKind::ApproverMessagePrivateKey])?,
+            message_key_suite_id: &suite,
+            signing_secret: current_signing_secret.bytes(&[KeyKind::SigningPrivateKey])?,
+        })
+    } else {
+        None
+    };
+    approver_submission::build_approver_key_set_change(&input, &member, current.as_ref())
+        .map(|change| change.to_string())
+        .map_err(submission_error)
+}

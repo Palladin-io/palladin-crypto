@@ -3,6 +3,8 @@ import { call } from './core/wasm'
 import { keyHandleError, SecretKeyHandle, withKey, type KeyInput } from './key-handle'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { fromBase64Url } from './encoding'
+import { keyWrapperError } from './key-wrapper/suites/xwing-v1'
+import { signatureSuiteError } from './signature-suite/suites/ed25519-mldsa65-v1'
 
 export const SUBMISSION_SCHEMA = 'palladin.agent-entry-submission.v1'
 export const SUBMISSION_SCHEMA_V2 = 'palladin.agent-entry-submission.v2'
@@ -34,7 +36,9 @@ export class AgentSubmissionCryptoError extends Error {
 }
 
 const submissionError = (kind: string, detail: string): Error | undefined =>
-  kind === 'AgentSubmissionCryptoError' ? new AgentSubmissionCryptoError(detail as AgentSubmissionErrorCode) : keyHandleError(kind, detail)
+  kind === 'AgentSubmissionCryptoError'
+    ? new AgentSubmissionCryptoError(detail as AgentSubmissionErrorCode)
+    : keyWrapperError(kind, detail) ?? signatureSuiteError(kind, detail) ?? keyHandleError(kind, detail)
 
 export interface OrganizationApproverManifest {
   schema: string
@@ -178,4 +182,66 @@ export async function computeApproverSetDigest(
   approvers: readonly { memberId: string, memberKeyVersion: number, memberKeyFingerprint: string }[],
 ): Promise<string> {
   return call((core) => core.computeApproverSetDigest(toCoreJson(approvers)), submissionError)
+}
+
+/** One approver as listed by the authoritative approver set. */
+export interface ApproverRecipient {
+  memberId: string
+  memberKeyVersion: number
+  memberKeyFingerprint: string
+  memberPublicKey: string
+  /** Suite of `memberPublicKey` in the Member key directory; absent means the legacy suite. */
+  memberKeySuiteId?: string | null
+  hasWrap: boolean
+}
+
+/** Server-issued single-use binding for the next signed manifest. */
+export interface ApproverKeyChallenge {
+  issuedAt: string
+  approverSetRevision: string
+  approvers: readonly ApproverRecipient[]
+}
+
+export type ApproverKeySetChangeKind = 'bootstrap' | 'addApprovers' | 'rotate' | 'rebootstrap'
+
+export interface ApproverKeySetChangeInput {
+  kind: ApproverKeySetChangeKind
+  organizationId: string
+  /** The caller; must be a listed approver so the change never locks them out. */
+  memberId: string
+  memberKey: { keySuiteId: string, privateKey: KeyInput }
+  challenge: ApproverKeyChallenge
+  /** Required except for bootstrap: the last committed manifest. */
+  currentManifest?: OrganizationApproverManifest
+  /** Required for addApprovers and rotate: the caller's opened current keys. */
+  currentKeys?: OpenedApproverKeys
+}
+
+export interface ApproverKeySetChange {
+  manifest: OrganizationApproverManifest
+  wraps: ApproverKeyWrap[]
+}
+
+/**
+ * The manifest and wraps of one approver key-set change, built in the core: new key sets get a
+ * fresh X-Wing message key and a hybrid signing key from a fresh root, `addApprovers` re-wraps
+ * the published v3 keys and `rotate` is proven by the previous key. Private keys leave only as wraps.
+ */
+export async function buildApproverKeySetChange(input: ApproverKeySetChangeInput): Promise<ApproverKeySetChange> {
+  const { memberKey, currentKeys, ...fields } = input
+  const context = {
+    ...fields,
+    memberKeySuiteId: memberKey.keySuiteId,
+    ...(currentKeys ? { currentKeys: { messageKeySuiteId: currentKeys.messageKeySuiteId } } : {}),
+  }
+  // Without current keys the core receives empty placeholders and ignores them.
+  const message = currentKeys?.messagePrivateKey ?? SecretKeyHandle.importBytes('approver-message-private-key', new Uint8Array(0))
+  const signing = currentKeys?.signingSecret ?? SecretKeyHandle.importBytes('signing-private-key', new Uint8Array(0))
+  try {
+    return JSON.parse(withKey('member-private-key', memberKey.privateKey, (key) => call((core) => core.buildApproverKeySetChange(
+      toCoreJson(context), key, Boolean(currentKeys), message, signing,
+    ), submissionError))) as ApproverKeySetChange
+  } finally {
+    if (!currentKeys) { message.free(); signing.free() }
+  }
 }

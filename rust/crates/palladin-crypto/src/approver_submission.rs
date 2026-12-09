@@ -1520,3 +1520,269 @@ pub fn compute_approver_set_digest(approvers: &Value) -> Result<String, JsError>
         &input,
     )))
 }
+
+/// The caller's current approver keys, required to add approvers (re-wrapped as they are) and to
+/// rotate (the previous key signs the continuity).
+pub struct CurrentApproverKeys<'a> {
+    pub message_private_key: &'a [u8],
+    pub message_key_suite_id: &'a str,
+    pub signing_secret: &'a [u8],
+}
+
+fn wrapper_error(code: KeyWrapperCode) -> JsError {
+    JsError {
+        kind: "KeyWrapperError",
+        message: code.to_string(),
+    }
+}
+
+fn sign_approver_manifest(
+    signer: &Value,
+    private_key: &[u8],
+    domain: &str,
+    unsigned: &Value,
+) -> Result<String, JsError> {
+    crate::vault_signing_key::sign_vault_object(signer, private_key, &json!(domain), unsigned)
+        .map_err(|_| fail("manifest-fingerprint-mismatch"))
+}
+
+fn seal_approver_wraps(
+    recipients: &[&Value],
+    message_private_key: &[u8],
+    signing_secret: &[u8],
+    organization_id: &Value,
+    key_version: &Value,
+    approver_set_revision: &Value,
+) -> Result<Vec<Value>, JsError> {
+    let mut wraps = Vec::new();
+    for recipient in recipients {
+        let suite = present_text(recipient.get("memberKeySuiteId"))
+            .unwrap_or(LEGACY_SUITE)
+            .to_owned();
+        let public_key = decode(recipient.get("memberPublicKey"), "invalid-field", None)?;
+        for (purpose, key) in [
+            (PURPOSE_APPROVER_MESSAGE_PRIVATE, message_private_key),
+            (PURPOSE_APPROVER_HYBRID_SEED_ROOT, signing_secret),
+        ] {
+            let wrapped = crate::vault_key_wrapping::wrap_key_for_recipient(
+                key,
+                &json!({ "keySuiteId": suite, "keyKind": RECIPIENT_MEMBER, "keyVersion": recipient["memberKeyVersion"] }),
+                &public_key,
+                &json!({
+                    "purpose": purpose,
+                    "scope": { "organizationId": organization_id, "memberId": recipient["memberId"] },
+                    "resourceRevision": approver_set_revision,
+                    "wrappedKeyVersion": key_version,
+                }),
+            )?;
+            if wrapped["descriptor"].get("recipientFingerprint")
+                != recipient.get("memberKeyFingerprint")
+            {
+                return Err(fail("approver-not-recipient"));
+            }
+            wraps.push(json!({
+                "descriptor": {
+                    "wrapperSuiteId": suite, "purpose": purpose, "scopeBitmap": APPROVER_WRAP_SCOPE_BITMAP,
+                    "organizationId": organization_id, "memberId": recipient["memberId"],
+                    "resourceRevision": approver_set_revision, "wrappedKeyVersion": key_version,
+                    "recipientKeyKind": RECIPIENT_MEMBER, "recipientKeyVersion": recipient["memberKeyVersion"],
+                    "recipientFingerprint": recipient["memberKeyFingerprint"],
+                },
+                "encodedSealedKeyPackage": wrapped["encodedSealedKeyPackage"],
+            }));
+        }
+    }
+    Ok(wraps)
+}
+
+/// `value ?? fallback` for text: absent, `undefined` and `null` fall back.
+fn present_text(value: Option<&Value>) -> Option<&str> {
+    crate::js_value::defined(value)
+        .filter(|value| !value.is_null())
+        .and_then(Value::as_str)
+}
+
+fn random_32() -> Result<Zeroizing<Vec<u8>>, JsError> {
+    palladin_crypto_primitives::rng::array::<32>()
+        .map(|bytes| Zeroizing::new(bytes.to_vec()))
+        .map_err(|_| JsError {
+            kind: "Error",
+            message: "randomness unavailable".into(),
+        })
+}
+
+/// `buildApproverKeySetChange`: the v3 manifest and wraps of one approver key-set change. New key
+/// sets get a fresh X-Wing message key and a hybrid signing key derived from a fresh 32-byte
+/// root; `addApprovers` re-wraps the published v3 keys; `rotate` is proven by the previous key in
+/// its own suite. Generated private keys leave only as wraps. `input` holds `kind`,
+/// `organizationId`, `memberId`, `memberKeySuiteId`, `challenge` and `currentManifest`.
+pub fn build_approver_key_set_change(
+    input: &Value,
+    member_private_key: &[u8],
+    current_keys: Option<&CurrentApproverKeys<'_>>,
+) -> Result<Value, JsError> {
+    let kind = input["kind"].as_str().unwrap_or_default();
+    let organization_id = &input["organizationId"];
+    let challenge = &input["challenge"];
+    let member_suite = crate::js_value::to_js_string(input.get("memberKeySuiteId"));
+    let member_public =
+        key_wrapper_api::derive_recipient_public_key(&member_suite, member_private_key)
+            .map_err(wrapper_error)?;
+    let member_fingerprint = key_wrapper_api::compute_recipient_fingerprint(
+        &member_suite,
+        RECIPIENT_MEMBER as f64,
+        &member_public,
+    )
+    .map(|fingerprint| to_base64_url(&fingerprint))
+    .map_err(wrapper_error)?;
+    let approvers = challenge["approvers"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if !approvers.iter().any(|approver| {
+        approver.get("memberId") == input.get("memberId")
+            && approver["memberKeyFingerprint"].as_str() == Some(member_fingerprint.as_str())
+    }) {
+        return Err(fail("approver-not-recipient"));
+    }
+    let current = crate::js_value::defined(input.get("currentManifest"))
+        .filter(|value| crate::js_value::truthy(Some(value)));
+    if kind != "bootstrap" && current.is_none() {
+        return Err(fail("missing-field"));
+    }
+    if matches!(kind, "addApprovers" | "rotate") && current_keys.is_none() {
+        return Err(fail("missing-field"));
+    }
+    let empty = Map::new();
+    let current_map = current.and_then(Value::as_object).unwrap_or(&empty);
+    let reuse = kind == "addApprovers";
+    if reuse && frozen_manifest(current_map) {
+        return Err(fail("unsupported-version"));
+    }
+    let (message_suite, message_private, signing_secret) = match (reuse, current_keys) {
+        (true, Some(keys)) => (
+            keys.message_key_suite_id.to_owned(),
+            Zeroizing::new(keys.message_private_key.to_vec()),
+            Zeroizing::new(keys.signing_secret.to_vec()),
+        ),
+        _ => (ACTIVE_SUITE.to_owned(), random_32()?, random_32()?),
+    };
+    let current_version = current_map
+        .get("keyVersion")
+        .and_then(Value::as_f64)
+        .unwrap_or(f64::NAN);
+    let key_version = match kind {
+        "bootstrap" => json!(1),
+        _ if reuse => current_map
+            .get("keyVersion")
+            .cloned()
+            .unwrap_or(Value::Null),
+        _ => json!(current_version + 1.0),
+    };
+    let signing_private = vault_object::derive_approver_hybrid_signing_key(
+        &signing_secret,
+        organization_id,
+        &key_version,
+    )?;
+    let signing_public =
+        crate::signature_suite_api::derive_signing_public_key(&json!(HYBRID), &signing_private)
+            .map_err(|code| JsError {
+                kind: "SignatureSuiteError",
+                message: code.code().into(),
+            })?;
+    let signer = approver_publication(HYBRID, &key_version, &json!(to_base64_url(&signing_public)));
+    let message_public =
+        key_wrapper_api::derive_recipient_public_key(&message_suite, &message_private)
+            .map_err(wrapper_error)?;
+    let manifest_revision = if kind == "bootstrap" {
+        "1".to_owned()
+    } else {
+        let text = crate::js_value::to_js_string(current_map.get("manifestRevision"));
+        crate::canonical_aad::js_bigint_from_string(&text)
+            .map(|value| (value + 1).to_string())
+            .ok_or_else(|| JsError {
+                kind: "SyntaxError",
+                message: format!("Cannot convert {text} to a BigInt"),
+            })?
+    };
+    let message_fingerprint = key_wrapper_api::compute_recipient_fingerprint(
+        &message_suite,
+        RECIPIENT_APPROVER_MESSAGE as f64,
+        &message_public,
+    )
+    .map_err(wrapper_error)?;
+    let mut unsigned = json!({
+        "schema": MANIFEST_SCHEMA_V3,
+        "contractVersion": 1,
+        "protocolVersion": 2,
+        "organizationId": organization_id,
+        "keyVersion": key_version,
+        "manifestRevision": manifest_revision,
+        "approverSetRevision": challenge["approverSetRevision"],
+        "approverSetDigest": compute_approver_set_digest(&challenge["approvers"])?,
+        "messagePublicKey": to_base64_url(&message_public),
+        "messageKeyFingerprint": to_base64_url(&message_fingerprint),
+        "messageKeySuiteId": message_suite,
+        "signingKeySuiteId": HYBRID,
+        "signingPublicKey": signer["publicKey"],
+        "signingKeyFingerprint": publication_fingerprint(&signer)?,
+        "signatureSuiteId": HYBRID,
+        "issuedAt": challenge["issuedAt"],
+    });
+    if kind == "rotate" {
+        unsigned["previousSigningKeyFingerprint"] = current_map
+            .get("signingKeyFingerprint")
+            .cloned()
+            .unwrap_or(Value::Null);
+        unsigned["previousSigningKeySuiteId"] = json!(approver_signing_suite(current_map));
+    }
+    let continuity = match (kind, current_keys) {
+        ("rotate", Some(keys)) => {
+            let previous = approver_signing_private_key(current_map, keys.signing_secret)?;
+            Some(sign_approver_manifest(
+                &manifest_publication(current_map),
+                &previous,
+                CONTINUITY_SIGNATURE_DOMAIN,
+                &unsigned,
+            )?)
+        }
+        _ => None,
+    };
+    let signature = sign_approver_manifest(
+        &signer,
+        &signing_private,
+        MANIFEST_SIGNATURE_DOMAIN,
+        &unsigned,
+    )?;
+    let mut manifest = unsigned;
+    manifest["signature"] = json!(signature);
+    if let Some(continuity) = continuity {
+        manifest["continuitySignature"] = json!(continuity);
+    }
+    match (kind, current) {
+        ("rotate" | "addApprovers", Some(current)) => {
+            verify_approver_manifest_chain(
+                &[current.clone(), manifest.clone()],
+                organization_id,
+                None,
+            )?;
+        }
+        _ => verify_approver_manifest(&manifest, organization_id)?,
+    }
+    let recipients: Vec<&Value> = approvers
+        .iter()
+        .filter(|approver| !reuse || !crate::js_value::truthy(approver.get("hasWrap")))
+        .collect();
+    if recipients.is_empty() {
+        return Err(fail("approver-not-recipient"));
+    }
+    let wraps = seal_approver_wraps(
+        &recipients,
+        &message_private,
+        &signing_secret,
+        organization_id,
+        &key_version,
+        &challenge["approverSetRevision"],
+    )?;
+    Ok(json!({ "manifest": manifest, "wraps": wraps }))
+}
