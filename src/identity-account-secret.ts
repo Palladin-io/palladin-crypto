@@ -1,4 +1,4 @@
-import { call } from './core/wasm'
+import { assertWellFormedText, call } from './core/wasm'
 import { fromBase64Url } from './encoding'
 import { IDENTITY_KDF_PROFILE, type IdentityKdfMetadata, type IdentityKdfOutputs, IDENTITY_KDF_SALT_BYTES, IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES, splitOutputs } from './identity-kdf'
 import { getCryptoProvider } from './provider/active-provider'
@@ -96,6 +96,7 @@ export async function deriveIdentityV2(
   if (accountSecret.length !== ACCOUNT_SECRET_BYTES) throw new Error('account-secret-required')
   if (kdfSalt.length !== IDENTITY_KDF_SALT_BYTES) throw new TypeError('Invalid Identity KDF input length')
   decodeUuid(accountId)
+  assertWellFormedText(password)
   // Every UTF-16 code unit encodes to at least one UTF-8 byte; this bound
   // stops TextEncoder from allocating an attacker-sized buffer.
   if (password.length > IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES) throw new RangeError('password-too-long')

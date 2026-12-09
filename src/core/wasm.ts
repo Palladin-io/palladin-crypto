@@ -17,12 +17,47 @@ function decodeModule(): Uint8Array {
   return bytes
 }
 
+// wasm-bindgen encodes string arguments with TextEncoder, which silently turns a lone UTF-16
+// surrogate into U+FFFD; for a password that would change the secret, so it fails instead.
+const UNPAIRED_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+
+function malformed(value: unknown): boolean {
+  if (typeof value === 'string') return UNPAIRED_SURROGATE.test(value)
+  return Array.isArray(value) && value.some((item) => typeof item === 'string' && UNPAIRED_SURROGATE.test(item))
+}
+
+let guarded: Core | undefined
+
 export function core(): Core {
   if (!initialized) {
     bindings.initSync({ module: decodeModule() })
     initialized = true
   }
-  return bindings
+  guarded ??= new Proxy(bindings, {
+    get(target, property, receiver) {
+      const member = Reflect.get(target, property, receiver)
+      if (typeof member !== 'function' || property === 'checkTransportText') return member
+      return (...args: unknown[]) => {
+        args.forEach(assertWellFormedText)
+        return member(...args)
+      }
+    },
+  })
+  return guarded
+}
+
+/**
+ * Throws the core's own unpaired-surrogate error (the one the plaintext parser raises) for a
+ * string that is not well-formed UTF-16, before it is encoded or sent to the core.
+ */
+export function assertWellFormedText(value: unknown): void {
+  if (!malformed(value)) return
+  const text = typeof value === 'string' ? value : (value as unknown[]).find((item) => malformed(item)) as string
+  try {
+    bindings.checkTransportText(JSON.stringify(text))
+  } catch (error) {
+    rethrow(error)
+  }
 }
 
 /** Awaits once (as the former lazy library load did) and returns the initialized core. */

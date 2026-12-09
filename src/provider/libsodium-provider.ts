@@ -1,4 +1,4 @@
-import { call, core } from '../core/wasm'
+import { assertWellFormedText, call, core } from '../core/wasm'
 import type { Argon2Params, CryptoProvider, KeyPair } from './crypto-provider'
 
 /**
@@ -65,6 +65,7 @@ export class LibsodiumProvider implements CryptoProvider {
   }
 
   async deriveKey(password: string | Uint8Array, salt: Uint8Array, params: Argon2Params): Promise<Uint8Array> {
+    assertWellFormedText(password)
     const bytes = typeof password === 'string' ? new TextEncoder().encode(password) : password
     try {
       return this.wasm((wasm) => wasm.argon2id(bytes, salt, params.memorySize, params.iterations, params.parallelism, params.hashLength))

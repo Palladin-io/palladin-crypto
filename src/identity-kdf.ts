@@ -1,4 +1,4 @@
-import { call } from './core/wasm'
+import { assertWellFormedText, call } from './core/wasm'
 import { fromBase64Url } from './encoding'
 import { getCryptoProvider } from './provider/active-provider'
 import { wipe } from './sodium'
@@ -79,6 +79,7 @@ export async function deriveIdentityV1(
   if (kdfSalt.length !== IDENTITY_KDF_SALT_BYTES) {
     throw new TypeError('Invalid Identity KDF input length')
   }
+  assertWellFormedText(password)
   // Every UTF-16 code unit encodes to at least one UTF-8 byte. This cheap
   // bound prevents TextEncoder from allocating an attacker-sized buffer; the
   // encoded-length check below remains authoritative for multibyte input.
