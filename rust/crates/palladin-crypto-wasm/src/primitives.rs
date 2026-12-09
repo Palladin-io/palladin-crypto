@@ -216,3 +216,25 @@ pub fn vault_xchacha_open(payload: &[u8], key: &[u8], aad: &[u8]) -> Result<Vec<
 pub fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
     palladin_crypto_primitives::constant_time_equal(left, right)
 }
+
+/// A fresh 24-word English BIP-39 recovery phrase (256 bits of entropy).
+#[wasm_bindgen(js_name = generateRecoveryPhrase)]
+pub fn generate_recovery_phrase() -> Result<Vec<String>, JsError> {
+    palladin_crypto::recovery_phrase::generate_recovery_phrase()
+        .map(|words| words.into_iter().map(str::to_owned).collect())
+        .map_err(|_| error("Error", "randomness unavailable"))
+}
+
+#[wasm_bindgen(js_name = isValidRecoveryPhrase)]
+#[must_use]
+#[allow(clippy::needless_pass_by_value)]
+pub fn is_valid_recovery_phrase(words: Vec<String>) -> bool {
+    palladin_crypto::recovery_phrase::is_valid_recovery_phrase(&words)
+}
+
+/// Upper-case hex SHA-1 for the Pwned Passwords range lookup; not a security digest.
+#[wasm_bindgen(js_name = hibpSha1Hex)]
+#[must_use]
+pub fn hibp_sha1_hex(password: &str) -> String {
+    palladin_crypto::hibp::hibp_sha1_hex(password)
+}
