@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { createCapturedCredentialSecret } from './credential-policy'
 import { canonicalGrantPolicyFieldId, listCanonicalGrantableFieldIds, projectCanonicalGrantPayload } from './canonical-grant-payload'
-import { projectGrantPayload } from './vault-plaintext'
+import { projectGrantPayload } from './current-vault-plaintext'
 import { encodeMemberSecret, parseMemberSecret } from './current-vault-plaintext'
 
 const secret = createCapturedCredentialSecret({ label: 'Example', username: 'alice', password: 'secret',
   url: 'https://example.com', urlDomain: 'example.com' })
 
 describe('production Credential grant projection', () => {
-  it('namespaces notes without changing the older projection API', async () => {
-    expect(projectGrantPayload(secret, ['notes']).fields[0].id).toBe('notes')
+  it('namespaces notes', async () => {
+    expect((await projectGrantPayload(secret, ['notes'])).fields[0].id).toBe('credential.notes')
     expect((await projectCanonicalGrantPayload(secret, ['notes'])).fields[0].id).toBe('credential.notes')
     expect(canonicalGrantPolicyFieldId('credential', 'credential.notes')).toBe('notes')
   })

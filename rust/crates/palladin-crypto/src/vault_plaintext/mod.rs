@@ -23,7 +23,10 @@ use schema::{
     validate_member_index, validate_member_secret, validate_member_vault_metadata,
     validate_public_asset_icon,
 };
-pub use sign_in::{SIGN_IN_FIELD_TYPE, SIGN_IN_FIELD_TYPE_V2};
+pub use sign_in::{
+    SIGN_IN_FIELD_TYPE, SIGN_IN_FIELD_TYPE_V2, canonical_sign_in_discovery, is_sign_in_method_id,
+    is_sign_in_method_value, sign_in_allowed_access, sign_in_discovery_field,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum PlaintextError {
@@ -658,6 +661,15 @@ pub fn credential_host(url_or_host: &str) -> Option<String> {
 #[must_use]
 pub fn same_credential_host(left: &str, right: &str) -> bool {
     matches!((credential_host(left), credential_host(right)), (Some(left), Some(right)) if left == right)
+}
+
+/// Script execution metadata (`content.execution`) after validation, with the description
+/// trimmed as the writer stores it, or `None` when it is not well formed.
+#[must_use]
+pub fn parse_script_execution_metadata(value: &Value) -> Option<Value> {
+    let mut value = value.clone();
+    schema::script_execution_metadata(&mut value).ok()?;
+    Some(value)
 }
 
 /// `public-asset:{assetId}|{revision}|{encodeURIComponent(url)}`.

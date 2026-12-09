@@ -4,7 +4,7 @@ import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
 import { toBase64Url } from './encoding'
 import { deriveVaultSubkey } from './hkdf'
 import { randomBytes, wipe } from './sodium'
-import { encodeMemberVaultMetadata } from './vault-plaintext'
+import { encodeMemberVaultMetadata } from './current-vault-plaintext'
 import { sealVaultEnvelope } from './vault-envelope'
 import {
   openMemberVaultKey,

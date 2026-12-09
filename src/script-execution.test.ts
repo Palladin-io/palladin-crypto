@@ -22,8 +22,8 @@ import {
   type ScriptExecutionAuthorizationV1,
   type ScriptExecutionPackageScopeV1,
 } from './script-execution'
-import { encodeMemberSecret, parseGrantPayload, type MemberSecretV1 } from './vault-plaintext'
-import { loadSodium } from './sodium-loader'
+import { encodeMemberSecret, parseGrantPayload, type MemberSecretV1 } from './current-vault-plaintext'
+import { loadSodium } from './testing/libsodium'
 import * as currentPlaintext from './current-vault-plaintext'
 import { wipe } from './sodium'
 import { fromBase64Url, toBase64Url } from './encoding'
@@ -185,10 +185,9 @@ describe('Script execution package', () => {
       description: 'Legacy Script description', parameters: [], returnResultToAgent: false,
     })
   })
-  it('current Script MemberSecrets accept the registered Key URL reference without changing generic encoding', () => {
+  it('current Script MemberSecrets accept the registered Key URL reference', () => {
     const withUrl = { ...secret, content: { ...secret.content,
       refs: [{ env: 'KEY_URL', vaultId, entryId: portEntryId, fieldId: 'key.url' }] } }
-    expect(() => encodeMemberSecret(withUrl)).toThrow()
     expect(currentPlaintext.parseMemberSecret(currentPlaintext.encodeMemberSecret(withUrl))).toEqual(withUrl)
   })
   it.each(['initial', 'refresh'])('current %s packages carry exact Discovery, Key URL and derived TOTP references', async (mode) => {

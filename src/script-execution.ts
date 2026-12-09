@@ -11,8 +11,8 @@ import { call } from './core/wasm'
 import {
   SCRIPT_EXECUTION_CONTRACT_VERSION,
   SCRIPT_EXECUTION_PARAMETER_MAX_COUNT,
-  scriptExecutionMetadataSchema,
-  scriptParameterDefinitionSchema,
+  parseScriptExecutionMetadata,
+  parseScriptParameterDefinition,
   type ScriptExecutionMetadataV1,
   type ScriptParameterDefinition,
 } from './script-execution-metadata'
@@ -22,7 +22,7 @@ import {
   parseMemberSecret,
   projectGrantPayload,
   type MemberSecretV1,
-} from './vault-plaintext'
+} from './current-vault-plaintext'
 import {
   signVaultObject,
   verifyVaultSignature,
@@ -56,9 +56,17 @@ export const SCRIPT_EXECUTION_PACKAGE_SIGNATURE_DOMAIN = 'PLDNV2SIG:SCRIPT-EXECU
 export {
   SCRIPT_EXECUTION_CONTRACT_VERSION,
   SCRIPT_EXECUTION_PARAMETER_MAX_COUNT,
-  scriptExecutionMetadataSchema,
-  scriptParameterDefinitionSchema,
+  parseScriptExecutionMetadata,
+  parseScriptParameterDefinition,
 }
+
+function requireMetadata(value: unknown): ScriptExecutionMetadataV1 {
+  const parsed = parseScriptExecutionMetadata(value)
+  if (!parsed) throw new TypeError('Invalid Script execution metadata')
+  return parsed
+}
+
+const parameterDefinition = z.custom<ScriptParameterDefinition>((value) => parseScriptParameterDefinition(value) !== null)
 export type { ScriptExecutionMetadataV1, ScriptParameterDefinition }
 
 const uuid = z.string().uuid()
@@ -93,7 +101,7 @@ const manifestSchema = z.object({
   scriptEntryId: uuid,
   scriptRevision: revision,
   description: normalizedString.trim().min(1).max(4096),
-  parameters: z.array(scriptParameterDefinitionSchema).max(SCRIPT_EXECUTION_PARAMETER_MAX_COUNT),
+  parameters: z.array(parameterDefinition).max(SCRIPT_EXECUTION_PARAMETER_MAX_COUNT),
   returnResultToAgent: z.boolean(),
   interpreter: z.enum(['bash', 'sh', 'node', 'python']),
   scriptSource: normalizedString,
@@ -277,7 +285,7 @@ export function normalizeScriptExecutionMetadata(value: unknown, legacyDescripti
     contractVersion: SCRIPT_EXECUTION_CONTRACT_VERSION, description: legacyDescription.trim(),
     parameters: [], returnResultToAgent: false,
   } : value)
-  const parsed = scriptExecutionMetadataSchema.parse(normalized)
+  const parsed = requireMetadata(normalized)
   const parameters = sortedUnique(parsed.parameters, (item) => item.name, 'Script parameter names')
   validateParameterDefinitions(parameters)
   return { ...parsed, description: parsed.description.trim(), parameters }
@@ -363,7 +371,7 @@ export function validateScriptExecutionParameters(
   values: unknown,
 ): ScriptExecutionParameterValues {
   const parsedDefinitions = sortedUnique(
-    z.array(scriptParameterDefinitionSchema).max(SCRIPT_EXECUTION_PARAMETER_MAX_COUNT).parse(definitions),
+    z.array(parameterDefinition).max(SCRIPT_EXECUTION_PARAMETER_MAX_COUNT).parse(definitions),
     (item) => item.name,
     'Script parameter names',
   )
@@ -461,7 +469,7 @@ export async function assertScriptExecutionPackage(
 export async function sealScriptExecutionPackage(
   input: SealScriptExecutionPackageInput,
 ): Promise<ScriptExecutionEncryptedPackageV1> {
-  return sealPackage(input, (bytes, fields) => encodeGrantPayload(projectGrantPayload(parseMemberSecret(bytes), fields)))
+  return sealPackage(input, async (bytes, fields) => encodeGrantPayload(await projectGrantPayload(parseMemberSecret(bytes), fields)))
 }
 
 export async function sealCanonicalScriptExecutionPackage(
@@ -1053,8 +1061,7 @@ function validateReferenceEnvironmentNames(references: readonly ScriptExecutionR
 }
 
 function parseMetadata(value: unknown): ScriptExecutionMetadataV1 {
-  const parsed = scriptExecutionMetadataSchema.parse(value)
-  return { ...parsed, description: parsed.description.trim() }
+  return requireMetadata(value)
 }
 
 function validateParameterDefinitions(definitions: readonly ScriptParameterDefinition[]): void {

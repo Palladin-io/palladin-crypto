@@ -27,8 +27,9 @@ MCP-agent clients can decrypt it.
   JavaScript crypto implementations or call crypto libraries from `src/`.
 - **No remote code.** The core is embedded as base64 (`npm run build:wasm`) and
   instantiated synchronously; nothing is fetched at run time, as the extension's
-  MV3 CSP requires. `libsodium-wrappers` remains only behind the deprecated
-  public `loadSodium()` export.
+  MV3 CSP requires. `libsodium-wrappers`, `hash-wasm`, `@noble/*` and
+  `@scure/*` are dev-only, as independent references in tests and the
+  differential gate (`src/testing/`, `differential/`).
 - **Removal gate.** A TypeScript implementation is replaced only after
   `npm run test:differential` (frozen reference in `differential/reference`,
   10 000 generated cases per deterministic property, cross-implementation
@@ -68,7 +69,7 @@ src/
   core/                    # wasm loader, error mapping, JSON transport (generated/ is git-ignored)
   index.ts                 # public barrel
   provider/                # CryptoProvider contract + implementations
-  sodium-loader.ts         # lazy libsodium WASM init
+  testing/                 # test-only helpers (libsodium reference, never exported)
   argon2.ts                # KDF params + deriveKey
   identity-kdf.ts          # Frozen Identity password KDF v1 + profile guard
   identity-account-secret.ts # Identity KDF v2 (Account Secret), Secret Key, Emergency Kit QR

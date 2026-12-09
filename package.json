@@ -49,7 +49,6 @@
     "prepublishOnly": "npm run typecheck && npm run build && npm test && npm run oss:check && npm run package:check"
   },
   "dependencies": {
-    "libsodium-wrappers": "^0.8.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -61,6 +60,7 @@
     "fake-indexeddb": "6.2.6",
     "fast-check": "4.11.0",
     "hash-wasm": "^4.12.0",
+    "libsodium-wrappers": "^0.8.2",
     "tsup": "^8.5.0",
     "typescript": "~5.9.3",
     "vitest": "^4.1.9"

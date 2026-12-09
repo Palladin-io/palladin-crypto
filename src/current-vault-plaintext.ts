@@ -62,7 +62,7 @@ interface MemberSecretCommonV1 {
 }
 
 export type MemberSecretV1 = MemberSecretCommonV1 & (
-  | { entryType: 'key', content: { value: string, url: string | null, notes: string | null, customFields: CustomFieldV1[] } }
+  | { entryType: 'key', content: { value: string, url?: string | null, notes: string | null, customFields: CustomFieldV1[] } }
   | { entryType: 'credential', content: {
     username: string
     password: string

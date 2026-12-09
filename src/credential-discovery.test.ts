@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createCapturedCredentialSecret } from './credential-policy'
 import { projectCanonicalCredentialDiscovery } from './credential-discovery'
-import { projectAgentDiscovery, parseAgentDiscovery } from './vault-plaintext'
+import { projectAgentDiscovery, parseAgentDiscovery } from './current-vault-plaintext'
 import { sealCanonicalCredentialEntry, openMemberSecret } from './entry-protocol'
 import { randomBytes, wipe } from './sodium'
 import { deriveVaultSubkey } from './hkdf'
@@ -11,9 +11,9 @@ describe('current Credential discovery contract', () => {
   const secret = createCapturedCredentialSecret({ label: 'Example', username: 'alice', password: 'private-value',
     url: 'https://example.test', urlDomain: 'example.test' })
 
-  it('advertises Inject without changing the published generic projection', () => {
+  it('advertises Inject', () => {
     expect(projectCanonicalCredentialDiscovery(secret)?.capabilities).toEqual(['get', 'exec', 'inject'])
-    expect(projectAgentDiscovery(secret)?.capabilities).toEqual(['get', 'exec'])
+    expect(projectAgentDiscovery(secret)?.capabilities).toEqual(['get', 'exec', 'inject'])
     expect(JSON.stringify(projectCanonicalCredentialDiscovery(secret))).not.toContain(secret.content.password)
   })
 

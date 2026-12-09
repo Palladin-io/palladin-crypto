@@ -10,7 +10,7 @@ import {
 } from './account-recovery-challenge'
 import { fromBase64Url, toBase64Url } from './encoding'
 import { getCryptoProvider } from './provider/active-provider'
-import { loadSodium } from './sodium-loader'
+import { loadSodium } from './testing/libsodium'
 import * as publicApi from './index'
 
 const privateKey = () => fromBase64Url(vectors.recipientPrivateKey)

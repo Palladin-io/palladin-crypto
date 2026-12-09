@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as current from './current-vault-plaintext'
-import * as legacy from './vault-plaintext'
+import * as legacy from './current-vault-plaintext'
 import { createCapturedCredentialSecret, defaultCredentialAgentFieldAccess } from './credential-policy'
 import { projectCanonicalCredentialDiscovery } from './credential-discovery'
 import { sealCanonicalCredentialEntry } from './entry-protocol'
@@ -162,12 +162,12 @@ describe('multiple sign-in methods', () => {
 
 describe('strict v2 helpers', () => {
   it('accepts multiple same-provider methods without exposing their accounts', async () => {
-    const { projectSignInMethodsDiscovery, canonicalSignInMethodsDiscovery, signInMethodsDiscoverySchema } = await import('./sign-in-method')
+    const { projectSignInMethodsDiscovery, canonicalSignInMethodsDiscovery, parseSignInMethodsDiscovery } = await import('./sign-in-method')
     const fields = [OTHER, FIELD].map(id => ({ id, type: 'palladin.signin.v2', value: linked }))
     const projected = projectSignInMethodsDiscovery('credential', fields, { [FIELD]: 'discovery', [OTHER]: 'discovery' })!
     const wire = canonicalSignInMethodsDiscovery(projected.value)
     expect(wire).toBe(`{"methods":[{"entry":{"entryId":"${ENTRY}","vaultId":"${VAULT}"},"id":"${FIELD}","provider":"google"},{"entry":{"entryId":"${ENTRY}","vaultId":"${VAULT}"},"id":"${OTHER}","provider":"google"}],"schema":"palladin.signin.v2"}`)
-    expect(signInMethodsDiscoverySchema.safeParse(JSON.parse(wire)).success).toBe(true)
+    expect(parseSignInMethodsDiscovery(JSON.parse(wire))).toEqual(JSON.parse(wire))
     for (const invalid of [
       { ...projected.value, schema: 'palladin.signin.v3' },
       { ...projected.value, account: 'synthetic' },
@@ -175,7 +175,7 @@ describe('strict v2 helpers', () => {
       { ...projected.value, methods: [projected.value.methods[0], projected.value.methods[0]] },
       { ...projected.value, methods: [{ ...projected.value.methods[0], label: 'private' }] },
       { ...projected.value, methods: [{ ...projected.value.methods[0], id: 'custom:not-a-uuid' }] },
-    ]) expect(signInMethodsDiscoverySchema.safeParse(invalid).success).toBe(false)
+    ]) expect(parseSignInMethodsDiscovery(invalid)).toBeNull()
     expect(projectSignInMethodsDiscovery('key', fields, { [FIELD]: 'discovery' })).toBeNull()
     expect(projectSignInMethodsDiscovery('credential', fields, { [FIELD]: 'never', [OTHER]: 'never' })).toBeNull()
     expect(projectSignInMethodsDiscovery('credential', [fields[0]!, fields[0]!], { [OTHER]: 'discovery' })).toBeNull()
@@ -190,10 +190,10 @@ describe('strict v2 helpers', () => {
 
 describe('protocol v2 conformance fixtures', () => {
   it('accepts the language-neutral positives and rejects all negative vectors', async () => {
-    const { signInMethodsDiscoverySchema } = await import('./sign-in-method')
+    const { parseSignInMethodsDiscovery } = await import('./sign-in-method')
     const { default: fixtures } = await import('../vectors/protocol/federated-signin/v2/fixtures.json')
-    for (const value of fixtures.positive) expect(signInMethodsDiscoverySchema.safeParse(value).success).toBe(true)
-    for (const value of fixtures.negative) expect(signInMethodsDiscoverySchema.safeParse(value).success).toBe(false)
+    for (const value of fixtures.positive) expect(parseSignInMethodsDiscovery(value)).not.toBeNull()
+    for (const value of fixtures.negative) expect(parseSignInMethodsDiscovery(value)).toBeNull()
   })
 })
 

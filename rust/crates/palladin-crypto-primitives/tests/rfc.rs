@@ -221,3 +221,12 @@ fn ml_kem_768_acvp_encapsulation_and_decapsulation() {
     }
     assert_eq!(seen.values().sum::<usize>(), 45);
 }
+
+#[test]
+fn constant_time_equal_compares_length_and_contents() {
+    use palladin_crypto_primitives::constant_time_equal;
+    assert!(constant_time_equal(b"", b""));
+    assert!(constant_time_equal(&[1, 2, 3], &[1, 2, 3]));
+    assert!(!constant_time_equal(&[1, 2, 3], &[1, 2, 4]));
+    assert!(!constant_time_equal(&[1, 2, 3], &[1, 2]));
+}

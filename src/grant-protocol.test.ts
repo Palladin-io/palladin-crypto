@@ -9,7 +9,7 @@ import { wipe } from './sodium'
 import { toEnvelopeDescriptor } from './vault-envelope'
 import { generateRecipientKeyPair, openKey } from './key-wrapper/key-wrapper'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
-import type { MemberSecretV1 } from './vault-plaintext'
+import type { MemberSecretV1 } from './current-vault-plaintext'
 
 const secret: MemberSecretV1 = {
   schema: 'palladin.member-secret.v1', memberLabel: 'Database', agentLabel: 'Database',

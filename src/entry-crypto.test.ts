@@ -5,7 +5,7 @@ import {
   type EntryPlaintext,
 } from './payload-types'
 import { decryptEntry, encryptEntry } from './entry-crypto'
-import { loadSodium } from './sodium-loader'
+import { loadSodium } from './testing/libsodium'
 import { randomBytes } from './sodium'
 
 describe('entry-crypto', () => {

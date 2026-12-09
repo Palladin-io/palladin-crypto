@@ -225,3 +225,9 @@ pub fn vault_xchacha_open(payload: &[u8], key: &[u8], aad: &[u8]) -> Result<Vec<
         })
         .map_err(|_| error("Error", "ciphertext cannot be decrypted using that key"))
 }
+
+#[wasm_bindgen(js_name = constantTimeEqual)]
+#[must_use]
+pub fn constant_time_equal(left: &[u8], right: &[u8]) -> bool {
+    palladin_crypto_primitives::constant_time_equal(left, right)
+}
