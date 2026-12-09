@@ -78,3 +78,8 @@ export function sharedUnlockSealWithNonce(
 ): Uint8Array {
   return call((vectors) => vectors.sharedUnlockSealWithNonce(sharedSecret, transcript, direction, masterKey, nonce))
 }
+
+/** `[isNfc, nfc]` of each string, computed by the core's ICU4X normalizer. */
+export function nfcNormalizeAll(strings: string[]): Array<[boolean, string]> {
+  return JSON.parse(call((vectors) => vectors.nfcNormalizeAll(JSON.stringify(strings)))) as Array<[boolean, string]>
+}

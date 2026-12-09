@@ -1848,7 +1848,7 @@ fn payload_string(value: &Value, max_bytes: usize) -> Result<&str, SubmissionErr
     if text.len() > max_bytes {
         return Err(SubmissionError::FieldTooLarge);
     }
-    if !unicode_normalization::is_nfc(text) {
+    if !crate::vault_plaintext::js::is_nfc(text) {
         return Err(SubmissionError::InvalidField);
     }
     Ok(text)

@@ -92,10 +92,8 @@ fn uuid(value: &str) -> Result<(), JsError> {
 
 /// UTF-8 order of the NFC form (`compareUtf8`).
 fn utf8_order(left: &str, right: &str) -> std::cmp::Ordering {
-    use unicode_normalization::UnicodeNormalization;
-    let left: String = left.nfc().collect();
-    let right: String = right.nfc().collect();
-    left.as_bytes().cmp(right.as_bytes())
+    use crate::vault_plaintext::js::to_nfc;
+    to_nfc(left).as_bytes().cmp(to_nfc(right).as_bytes())
 }
 
 fn sorted_unique<T>(

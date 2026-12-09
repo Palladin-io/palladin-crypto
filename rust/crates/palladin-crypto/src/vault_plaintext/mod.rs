@@ -870,11 +870,10 @@ fn normalize_glyph(icon: Option<&mut Value>) {
 }
 
 fn normalize_text(value: Option<&mut Value>) {
-    use unicode_normalization::UnicodeNormalization;
     if let Some(Value::String(text)) = value
         && !js::is_nfc(text)
     {
-        let mut normalized: String = text.nfc().collect();
+        let mut normalized = js::to_nfc(text).into_owned();
         std::mem::swap(text, &mut normalized);
         normalized.zeroize();
     }
