@@ -1,7 +1,13 @@
 # @palladin/crypto
 
 Candidate shared zero-knowledge crypto package for Palladin clients: a thin
-TypeScript facade over the Palladin Rust crypto core, embedded as WebAssembly.
+TypeScript facade over the Palladin Rust crypto core, shipped as WebAssembly.
+
+```ts
+import { init } from '@palladin/crypto'
+
+await init() // bundlers resolve dist/palladin_crypto_wasm_bg.wasm; Node passes its bytes
+```
 
 The package is published to npm with signed provenance. The browser extension
 uses the reviewed registry release; remaining consumer cutovers must continue to

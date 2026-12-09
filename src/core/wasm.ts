@@ -1,20 +1,39 @@
 /**
- * The Rust core (rust/crates/palladin-crypto-wasm), embedded as base64 and
- * instantiated synchronously on first use. Nothing is fetched at run time,
- * which keeps the MV3 extension CSP (no remote code) intact.
+ * The Rust core (rust/crates/palladin-crypto-wasm), shipped as `palladin_crypto_wasm_bg.wasm`
+ * next to the bundle. `init()` loads it once, by default from
+ * `new URL('./palladin_crypto_wasm_bg.wasm', import.meta.url)`, which bundlers resolve at build
+ * time; the module is a packaged asset, never remote code (MV3 extension CSP). Environments
+ * without a bundler (Node, CommonJS, tests) pass the bytes to `init()`.
  */
 import * as bindings from './generated/palladin_crypto_wasm.js'
-import { WASM_BASE64 } from './generated/wasm-bytes'
+import initCore from './generated/palladin_crypto_wasm.js'
 
 export type Core = typeof bindings
 
-let initialized = false
+/** The wasm module: its URL, its bytes, a fetch `Response` or a compiled module. */
+export type CoreSource = URL | string | Request | Response | BufferSource | WebAssembly.Module
 
-function decodeModule(): Uint8Array {
-  const binary = atob(WASM_BASE64)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
-  return bytes
+let initialized = false
+let loading: Promise<void> | undefined
+
+function defaultSource(): URL {
+  try {
+    return new URL('./palladin_crypto_wasm_bg.wasm', import.meta.url)
+  } catch {
+    throw new Error('@palladin/crypto: pass the wasm module to init() where import.meta.url is unavailable')
+  }
+}
+
+/** Loads the core once; later calls return the same promise. Call before any synchronous API. */
+export function init(source?: CoreSource): Promise<void> {
+  if (initialized) return Promise.resolve()
+  loading ??= initCore({ module_or_path: source ?? defaultSource() })
+    .then(() => { initialized = true })
+    .catch((error: unknown) => {
+      loading = undefined
+      throw error
+    })
+  return loading
 }
 
 // wasm-bindgen encodes string arguments with TextEncoder, which silently turns a lone UTF-16
@@ -29,10 +48,7 @@ function malformed(value: unknown): boolean {
 let guarded: Core | undefined
 
 export function core(): Core {
-  if (!initialized) {
-    bindings.initSync({ module: decodeModule() })
-    initialized = true
-  }
+  if (!initialized) throw new Error('@palladin/crypto: await init() before using the core')
   guarded ??= new Proxy(bindings, {
     get(target, property, receiver) {
       const member = Reflect.get(target, property, receiver)
@@ -61,8 +77,9 @@ export function assertWellFormedText(value: unknown): void {
   }
 }
 
-/** Awaits once (as the former lazy library load did) and returns the initialized core. */
+/** Initializes the core from the default module location if needed and returns it. */
 export async function coreReady(): Promise<Core> {
+  await init()
   return core()
 }
 
