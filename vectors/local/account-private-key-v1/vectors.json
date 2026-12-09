@@ -1,0 +1,53 @@
+{
+  "contract": "palladin.account-private-key-wrapper.v1",
+  "warning": "Generated synthetic test material. Never use in production.",
+  "generator": "scripts/generate-account-private-key-vectors.mjs",
+  "format": "nonce(24) || crypto_secretbox_easy(privateKey(32), nonce, key(32)); 72 bytes, base64url",
+  "positive": [
+    {
+      "name": "master-key-wrap",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "nonce": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3",
+      "privateKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboei"
+    }
+  ],
+  "negative": [
+    {
+      "name": "wrong-key",
+      "wrappingKey": "MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjI",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboei",
+      "expectedError": "authentication"
+    },
+    {
+      "name": "nonce-flipped",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oaGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboei",
+      "expectedError": "authentication"
+    },
+    {
+      "name": "tag-flipped",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3x_y6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboei",
+      "expectedError": "authentication"
+    },
+    {
+      "name": "ciphertext-flipped",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboej",
+      "expectedError": "authentication"
+    },
+    {
+      "name": "truncated",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboc",
+      "expectedError": "length"
+    },
+    {
+      "name": "private-key-not-32-bytes",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3g27hXuJIom8YpUX7yDinVhl5EHbj2El2RPTPJ_ie_3gvq4TEHuDrohMd9OScM9n9dA",
+      "expectedError": "length"
+    }
+  ]
+}

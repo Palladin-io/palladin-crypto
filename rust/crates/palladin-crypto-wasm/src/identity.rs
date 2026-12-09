@@ -78,3 +78,31 @@ pub fn parse_emergency_kit_qr(account_id: &str, payload: &str) -> Result<Vec<u8>
 pub fn encode_crockford_bits(bytes: &[u8], bit_length: usize) -> String {
     account_kdf::encode_crockford_bits(bytes, bit_length)
 }
+
+/// `nonce || secretbox` of the 32-byte account private key under the MK or RK.
+#[wasm_bindgen(js_name = sealAccountPrivateKey)]
+pub fn seal_account_private_key(
+    private_key: &[u8],
+    wrapping_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    palladin_crypto::account_private_key::seal_account_private_key(private_key, wrapping_key)
+        .map_err(|_| {
+            error(
+                "RangeError",
+                "Account private key and wrapping key must be 32 bytes",
+            )
+        })
+}
+
+#[wasm_bindgen(js_name = openAccountPrivateKey)]
+pub fn open_account_private_key(sealed: &[u8], wrapping_key: &[u8]) -> Result<Vec<u8>, JsError> {
+    use palladin_crypto::CryptoError;
+    palladin_crypto::account_private_key::open_account_private_key(sealed, wrapping_key)
+        .map(|key| key.to_vec())
+        .map_err(|error_value| match error_value {
+            CryptoError::InvalidLength => {
+                error("RangeError", "Invalid account private key wrapper length")
+            }
+            _ => error("Error", "ciphertext cannot be decrypted using that key"),
+        })
+}

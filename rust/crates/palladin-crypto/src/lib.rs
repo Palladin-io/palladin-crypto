@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account_kdf;
+pub mod account_private_key;
 pub mod account_recovery;
 pub mod browser_session;
 pub mod canonical_aad;
@@ -283,6 +284,11 @@ impl<const N: usize> Fixed<'_, N> {
 #[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
 #[cfg_attr(feature = "test-vectors", doc = "```no_run")]
 #[doc = "let _ = palladin_mldsa::SigningKey::sign_with_randomness;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::account_private_key::seal_account_private_key_with_nonce;"]
 #[doc = "```"]
 #[doc(hidden)]
 pub mod test_vectors_gate {}
