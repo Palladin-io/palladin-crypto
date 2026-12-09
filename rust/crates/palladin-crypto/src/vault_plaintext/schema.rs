@@ -139,7 +139,7 @@ fn uuid_shape(text: &str, upper: bool) -> bool {
 }
 
 /// zod `z.string().uuid()`.
-pub(super) fn is_zod_uuid(text: &str) -> bool {
+pub(crate) fn is_zod_uuid(text: &str) -> bool {
     uuid_shape(text, true)
         || text == "00000000-0000-0000-0000-000000000000"
         || text == "ffffffff-ffff-ffff-ffff-ffffffffffff"

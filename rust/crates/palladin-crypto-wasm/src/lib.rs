@@ -12,6 +12,7 @@ mod identity;
 mod plaintext;
 mod primitives;
 mod protocol;
+mod script;
 #[cfg(feature = "test-vectors")]
 mod test_vectors;
 

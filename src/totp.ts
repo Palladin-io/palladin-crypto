@@ -1,3 +1,4 @@
+import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
 import type { TotpParams } from './payload-types'
 
@@ -15,13 +16,6 @@ import type { TotpParams } from './payload-types'
  * code are treated as secret material.
  */
 
-const DEFAULT_ALGORITHM = 'SHA1'
-const DEFAULT_DIGITS = 6
-const DEFAULT_PERIOD = 30
-
-/** RFC 4648 base32 alphabet (no padding chars in the lookup). */
-const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
-
 /**
  * Decode a base32 (RFC 4648) secret to bytes. Case-insensitive; spaces and `=`
  * padding are ignored so grouped/padded secrets pasted from authenticator apps
@@ -31,62 +25,15 @@ export function base32Decode(input: string): Uint8Array {
   return call((core) => core.base32Decode(input))
 }
 
-function normalizeAlgorithm(raw: string | null): TotpParams['algorithm'] {
-  const upper = (raw ?? '').toUpperCase().replace(/[-\s]/g, '')
-  if (upper === 'SHA256') return 'SHA256'
-  if (upper === 'SHA512') return 'SHA512'
-  return DEFAULT_ALGORITHM
-}
-
 /**
  * Parse an `otpauth://totp/...` URI into {@link TotpParams}. Returns null for
- * anything that is not a well-formed TOTP URI with a secret — the caller keeps
- * the field in an error state rather than storing a broken seed. `algorithm`,
+ * anything that is not a well-formed TOTP URI with a secret. `algorithm`,
  * `digits`, and `period` fall back to the RFC defaults (SHA1 / 6 / 30). `issuer`
  * is taken from the query param first, else the `Issuer:Account` label prefix.
  */
 export function parseOtpauthUri(uri: string): TotpParams | null {
-  let url: URL
-  try {
-    url = new URL(uri.trim())
-  } catch {
-    return null
-  }
-  if (url.protocol !== 'otpauth:') return null
-  // The host segment is the OTP type: `otpauth://totp/...`.
-  if (url.host.toLowerCase() !== 'totp') return null
-
-  const secretRaw = url.searchParams.get('secret')
-  if (!secretRaw) return null
-  const secret = secretRaw.replace(/\s/g, '').toUpperCase()
-  try {
-    base32Decode(secret)
-  } catch {
-    return null
-  }
-
-  const digitsRaw = Number(url.searchParams.get('digits'))
-  const periodRaw = Number(url.searchParams.get('period'))
-  const digits = Number.isInteger(digitsRaw) && digitsRaw >= 6 && digitsRaw <= 10 ? digitsRaw : DEFAULT_DIGITS
-  const period = Number.isInteger(periodRaw) && periodRaw > 0 ? periodRaw : DEFAULT_PERIOD
-
-  // Label is `/Issuer:Account` or `/Account`, URL-encoded.
-  const label = decodeURIComponent(url.pathname.replace(/^\//, ''))
-  const [labelIssuer, labelAccount] = label.includes(':')
-    ? [label.slice(0, label.indexOf(':')).trim(), label.slice(label.indexOf(':') + 1).trim()]
-    : [undefined, label.trim()]
-
-  const issuer = url.searchParams.get('issuer')?.trim() || labelIssuer || undefined
-  const account = labelAccount || undefined
-
-  return {
-    secret,
-    algorithm: normalizeAlgorithm(url.searchParams.get('algorithm')),
-    digits,
-    period,
-    issuer,
-    account,
-  }
+  const parsed = call((core) => core.parseOtpauthUri(String(uri)))
+  return parsed === undefined ? null : JSON.parse(parsed) as TotpParams
 }
 
 /**
@@ -97,20 +44,8 @@ export function totpParamsFromSecret(
   secret: string,
   meta?: { algorithm?: TotpParams['algorithm']; digits?: number; period?: number; issuer?: string; account?: string },
 ): TotpParams | null {
-  const clean = secret.replace(/[\s=]/g, '').toUpperCase()
-  try {
-    base32Decode(clean)
-  } catch {
-    return null
-  }
-  return {
-    secret: clean,
-    algorithm: meta?.algorithm ?? DEFAULT_ALGORITHM,
-    digits: meta?.digits ?? DEFAULT_DIGITS,
-    period: meta?.period ?? DEFAULT_PERIOD,
-    issuer: meta?.issuer,
-    account: meta?.account,
-  }
+  const parsed = call((core) => core.totpParamsFromSecret(String(secret), toCoreJson(meta ?? {})))
+  return parsed === undefined ? null : JSON.parse(parsed) as TotpParams
 }
 
 export interface TotpCode {
@@ -136,18 +71,13 @@ export async function generateTotp(
   return JSON.parse(json) as TotpCode
 }
 
+/**
+ * Key URI Format: the label is `issuer:account` when both exist, else the one
+ * that exists, else `TOTP`; components are URI-encoded and surrounding
+ * whitespace is trimmed.
+ */
 export function formatOtpauthUri(value: Omit<TotpParams, 'issuer' | 'account'> & {
   issuer?: string | null; account?: string | null
 }): string {
-  if ([value.issuer, value.account].some(part => part != null && part !== part.trim())) {
-    throw new Error('TOTP metadata cannot be represented without changes')
-  }
-  // A colon-bearing issuer belongs only in the query, not the label separator.
-  const issuerLabel = value.issuer?.includes(':') ? '' : (value.issuer ?? '')
-  const label = `${issuerLabel}:${value.account ?? ''}`
-  const query = new URLSearchParams({
-    secret: value.secret, algorithm: value.algorithm, digits: String(value.digits), period: String(value.period),
-  })
-  if (value.issuer) query.set('issuer', value.issuer)
-  return `otpauth://totp/${encodeURIComponent(label)}?${query.toString()}`
+  return call((core) => core.formatOtpauthUri(toCoreJson(value)))
 }

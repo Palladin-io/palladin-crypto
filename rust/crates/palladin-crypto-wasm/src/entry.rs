@@ -729,3 +729,16 @@ pub fn browser_session_open(
     .map(|plaintext| plaintext.to_vec())
     .map_err(core_error)
 }
+
+#[wasm_bindgen(js_name = entryShareFields)]
+#[must_use]
+pub fn entry_share_fields(secret_json: &str) -> String {
+    entry_share::share_fields(&json(secret_json)).to_string()
+}
+
+#[wasm_bindgen(js_name = createEntryShareSnapshot)]
+pub fn create_entry_share_snapshot(secret_json: &str) -> Result<String, JsError> {
+    entry_share::create_snapshot(&json(secret_json))
+        .map(|value| value.to_string())
+        .map_err(core_error)
+}
