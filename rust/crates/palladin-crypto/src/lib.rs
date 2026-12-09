@@ -3,6 +3,7 @@
 pub mod account_kdf;
 pub mod account_private_key;
 pub mod account_recovery;
+pub mod agent_request;
 pub mod browser_session;
 pub mod canonical_aad;
 pub mod device_pairing;
