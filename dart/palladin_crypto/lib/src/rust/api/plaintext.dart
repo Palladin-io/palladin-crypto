@@ -35,3 +35,13 @@ String plaintextProject({
   fieldIds: fieldIds,
   nowMs: nowMs,
 );
+
+/// The WHATWG host of a credential URL or bare host (`https://` assumed), for matching only.
+String? credentialHost({required String urlOrHost}) =>
+    RustLib.instance.api.crateApiPlaintextCredentialHost(urlOrHost: urlOrHost);
+
+bool sameCredentialHost({required String left, required String right}) =>
+    RustLib.instance.api.crateApiPlaintextSameCredentialHost(
+      left: left,
+      right: right,
+    );

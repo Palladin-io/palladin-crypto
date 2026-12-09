@@ -107,3 +107,14 @@ pub fn plaintext_project(
     };
     projected.map_err(plaintext_error)
 }
+
+/// The WHATWG host of a credential URL or bare host (`https://` assumed), for matching only.
+#[frb(sync)]
+pub fn credential_host(url_or_host: String) -> Option<String> {
+    plaintext::credential_host(&url_or_host)
+}
+
+#[frb(sync)]
+pub fn same_credential_host(left: String, right: String) -> bool {
+    plaintext::same_credential_host(&left, &right)
+}
