@@ -9,6 +9,7 @@
 import 'api/entry_share.dart';
 import 'api/error.dart';
 import 'api/identity.dart';
+import 'api/plaintext.dart';
 import 'api/primitives.dart';
 import 'api/protocol.dart';
 import 'api/transfer.dart';
