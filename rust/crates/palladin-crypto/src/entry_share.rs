@@ -2,7 +2,7 @@
 //! random link key and bound to the share, organization, Vault, Entry, source revision and
 //! expiry the server holds for the share.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::canonical_aad::JsError;
@@ -383,6 +383,160 @@ pub fn open(
     let result = snapshot_json(&parsed);
     crate::vault_plaintext::js::zeroize_json(&mut parsed);
     result
+}
+
+/// `entryShareFields`: the shareable fields of a MemberSecret and the custom fields that cannot
+/// be shared (non-text types or a malformed TOTP value).
+#[must_use]
+pub fn share_fields(source: &Value) -> Value {
+    let mut fields = Vec::new();
+    let mut unsupported = Vec::new();
+    let mut add = |id: &str, value: &Value, kind: &str, label: &str| {
+        if let Some(text) = value.as_str() {
+            fields.push(json!({ "id": id, "label": label, "value": text, "type": kind }));
+        }
+    };
+    let content = &source["content"];
+    match source["entryType"].as_str() {
+        Some("credential") => {
+            add("credential.username", &content["username"], "text", "");
+            add("credential.password", &content["password"], "concealed", "");
+            add("credential.url", &content["url"], "text", "");
+            if content["totp"].is_object()
+                && let Ok(uri) = crate::totp_uri::format_otpauth_uri(&content["totp"])
+            {
+                add("credential.totp", &json!(uri), "totp", "");
+            }
+        }
+        Some("key") => {
+            add("key.value", &content["value"], "concealed", "");
+            add("key.url", &content["url"], "text", "");
+        }
+        Some("creditCard") => {
+            add(
+                "creditCard.cardholderName",
+                &content["cardholderName"],
+                "text",
+                "",
+            );
+            add(
+                "creditCard.cardNumber",
+                &content["cardNumber"],
+                "concealed",
+                "",
+            );
+            add("creditCard.cvv", &content["cvv"], "concealed", "");
+            add(
+                "creditCard.expiryMonth",
+                &content["expiryMonth"],
+                "text",
+                "",
+            );
+            add("creditCard.expiryYear", &content["expiryYear"], "text", "");
+            add(
+                "creditCard.billingAddress",
+                &content["billingAddress"],
+                "multiline",
+                "",
+            );
+        }
+        _ => {
+            add("script.source", &content["source"], "multiline", "");
+            add("script.interpreter", &content["interpreter"], "text", "");
+        }
+    }
+    add("description", &source["description"], "multiline", "");
+    add("notes", &content["notes"], "multiline", "");
+    for field in content["customFields"].as_array().into_iter().flatten() {
+        let id = field["id"].as_str().unwrap_or_default();
+        let label = field["label"].as_str().unwrap_or_default();
+        let kind = field["type"].as_str().unwrap_or_default();
+        match kind {
+            "text" | "multiline" | "concealed" if field["value"].is_string() => {
+                add(id, &field["value"], kind, label);
+            }
+            "totp" if is_shareable_totp(&field["value"]) => {
+                match crate::totp_uri::format_otpauth_uri(&field["value"]) {
+                    Ok(uri) => add(id, &json!(uri), "totp", label),
+                    Err(_) => unsupported.push(json!({ "id": id, "label": label })),
+                }
+            }
+            _ => unsupported.push(json!({ "id": id, "label": label })),
+        }
+    }
+    json!({ "fields": fields, "unsupported": unsupported })
+}
+
+/// The custom TOTP value an Entry share can carry: a canonical base32 secret and supported
+/// algorithm, digits and period.
+fn is_shareable_totp(value: &Value) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    let allowed = [
+        "secret",
+        "algorithm",
+        "digits",
+        "period",
+        "issuer",
+        "account",
+    ];
+    let text_or_absent = |name: &str| {
+        object.get(name).is_none_or(|value| {
+            value.is_null() || value.is_string() || crate::js_value::is_undefined(Some(value))
+        })
+    };
+    object.keys().all(|key| allowed.contains(&key.as_str()))
+        && object
+            .get("secret")
+            .and_then(Value::as_str)
+            .is_some_and(|secret| {
+                !secret.is_empty()
+                    && secret
+                        .bytes()
+                        .all(|byte| byte.is_ascii_uppercase() || (b'2'..=b'7').contains(&byte))
+            })
+        && matches!(
+            object.get("algorithm").and_then(Value::as_str),
+            Some("SHA1" | "SHA256" | "SHA512")
+        )
+        && matches!(
+            object.get("digits").and_then(crate::js_value::safe_integer),
+            Some(6 | 8)
+        )
+        && object
+            .get("period")
+            .and_then(crate::js_value::safe_integer)
+            .is_some_and(|period| (15..=120).contains(&period))
+        && text_or_absent("issuer")
+        && text_or_absent("account")
+}
+
+/// `createEntryShareSnapshot`: every field of the Entry, or an error when any cannot be shared.
+pub fn create_snapshot(source: &Value) -> Result<Value, JsError> {
+    let shared = share_fields(source);
+    let fields = shared["fields"].as_array().cloned().unwrap_or_default();
+    let ids: std::collections::BTreeSet<&str> = fields
+        .iter()
+        .filter_map(|field| field["id"].as_str())
+        .collect();
+    if fields.is_empty()
+        || shared["unsupported"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        || ids.len() != fields.len()
+    {
+        return Err(JsError {
+            kind: "Error",
+            message: "Entry cannot be shared in full".into(),
+        });
+    }
+    Ok(json!({
+        "schema": "palladin.entry-share.v1",
+        "title": source["memberLabel"],
+        "entryType": source["entryType"],
+        "fields": fields,
+    }))
 }
 
 #[cfg(test)]

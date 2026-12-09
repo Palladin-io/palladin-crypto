@@ -24,7 +24,7 @@ function resolveDependency(name, parent = '') {
 }
 
 const selected = new Map();
-const pending = Object.keys(manifest.dependencies).map((name) => resolveDependency(name));
+const pending = Object.keys(manifest.dependencies ?? {}).map((name) => resolveDependency(name));
 while (pending.length > 0) {
   const dependency = pending.shift();
   if (selected.has(dependency.path)) continue;
@@ -63,9 +63,8 @@ function licenseDocuments(packagePath) {
 const notice = [
   '# Third-Party Notices',
   '',
-  'The published `@palladin/crypto` package includes the production dependencies',
-  'listed below. Versions come from `package-lock.json`; license texts are copied',
-  'verbatim from the corresponding installed package.',
+  'The published `@palladin/crypto` package has no npm runtime dependencies. It embeds',
+  'the Rust core listed below; license texts are copied verbatim from each crate.',
   '',
 ];
 for (const { name, path, entry } of dependencies) {
@@ -193,7 +192,7 @@ const sbom = {
     }),
   ],
   dependencies: [
-    { ref: rootRef, dependsOn: Object.keys(manifest.dependencies).sort().map((name) => npmPurl(name, resolveDependency(name).entry.version)) },
+    { ref: rootRef, dependsOn: Object.keys(manifest.dependencies ?? {}).sort().map((name) => npmPurl(name, resolveDependency(name).entry.version)) },
     ...dependencies.map(({ ref, children }) => ({ ref, dependsOn: [...children].sort() })),
   ],
 };

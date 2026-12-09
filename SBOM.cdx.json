@@ -28,33 +28,6 @@
   },
   "components": [
     {
-      "bom-ref": "pkg:npm/zod@4.6.7",
-      "type": "library",
-      "name": "zod",
-      "version": "4.6.7",
-      "purl": "pkg:npm/zod@4.6.7",
-      "scope": "required",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "83c5b60f6914e9af2e9ed734e777d7d6e5412b333bcaa0315bfdf3c24f37fba472176f9228eb95f9cd30043854c335753da19aa66647fab99c5333dffb7086c2"
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz"
-        }
-      ]
-    },
-    {
       "bom-ref": "pkg:cargo/aead@0.5.2",
       "type": "library",
       "name": "aead",
@@ -2452,12 +2425,6 @@
   "dependencies": [
     {
       "ref": "pkg:npm/%40palladin/crypto@0.18.0-rc.5",
-      "dependsOn": [
-        "pkg:npm/zod@4.6.7"
-      ]
-    },
-    {
-      "ref": "pkg:npm/zod@4.6.7",
       "dependsOn": []
     }
   ]

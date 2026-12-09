@@ -180,7 +180,7 @@ impl ScriptExecutionMetadata {
         if self.contract_version != CONTRACT_VERSION
             || self.description.trim().is_empty()
             || self.description != self.description.trim()
-            || self.description.len() > 4_096
+            || js_length(&self.description) > 4_096
             || !is_nfc(&self.description)
         {
             return Err(CryptoError::InvalidProfile);
@@ -837,6 +837,28 @@ fn validate_opened(
     Ok(())
 }
 
+pub(crate) fn validate_manifest_for_producer(
+    manifest: &ScriptExecutionManifest,
+) -> Result<(), CryptoError> {
+    validate_manifest(manifest)
+}
+
+pub(crate) fn validate_parameter_definitions_for_producer(
+    definitions: &[ScriptExecutionParameter],
+) -> Result<(), CryptoError> {
+    validate_parameter_definitions(definitions)
+}
+
+/// `isAllowedScriptReferenceEnvName`.
+pub(crate) fn is_allowed_env_name(value: &str) -> bool {
+    let environment = value.to_ascii_uppercase();
+    valid_name(value)
+        && !RESERVED_ENV_NAMES.contains(&environment.as_str())
+        && !RESERVED_ENV_PREFIXES
+            .iter()
+            .any(|prefix| environment.starts_with(prefix))
+}
+
 fn validate_manifest(manifest: &ScriptExecutionManifest) -> Result<(), CryptoError> {
     if manifest.schema != "palladin.script-execution-manifest.v1"
         || manifest.contract_version != CONTRACT_VERSION
@@ -848,13 +870,12 @@ fn validate_manifest(manifest: &ScriptExecutionManifest) -> Result<(), CryptoErr
         || uuid_bytes(&manifest.script_entry_id).is_err()
         || manifest.description.trim().is_empty()
         || manifest.description != manifest.description.trim()
-        || manifest.description.len() > 4_096
+        || js_length(&manifest.description) > 4_096
         || !is_nfc(&manifest.description)
         || !matches!(
             manifest.interpreter.as_str(),
             "bash" | "sh" | "node" | "python"
         )
-        || !is_nfc(&manifest.script_source)
         || manifest.references.len() > MAX_REFERENCE_COUNT
     {
         return Err(CryptoError::InvalidProfile);
@@ -869,7 +890,7 @@ fn validate_manifest(manifest: &ScriptExecutionManifest) -> Result<(), CryptoErr
             || uuid_bytes(&reference.entry_id).is_err()
             || revision(&reference.entry_revision).is_err()
             || reference.field_id.is_empty()
-            || reference.field_id.len() > 128
+            || js_length(&reference.field_id) > 128
             || !is_nfc(&reference.field_id)
             || !valid_name(&reference.env)
             || RESERVED_ENV_NAMES.contains(&environment.as_str())
@@ -899,7 +920,7 @@ fn validate_parameter_definitions(
             || previous_name.is_some_and(|previous| previous >= definition.name.as_str())
             || !names.insert(&definition.name)
             || definition.description.is_empty()
-            || definition.description.len() > 1_024
+            || js_length(&definition.description) > 1_024
             || !is_nfc(&definition.description)
             || definition
                 .minimum
@@ -980,9 +1001,9 @@ fn validate_parameter_value_without_enum(
     match definition.parameter_type {
         ScriptExecutionParameterType::String => {
             let value = value.as_str().ok_or(CryptoError::InvalidProfile)?;
+            // A parameter value is script input, kept byte for byte (no NFC).
             let length = value.chars().count() as u64;
-            if !is_nfc(value)
-                || value.len() > 8_192
+            if js_length(value) > 8_192
                 || definition
                     .min_length
                     .is_some_and(|minimum| length < minimum)
@@ -1148,6 +1169,11 @@ fn valid_name(value: &str) -> bool {
         .next()
         .is_some_and(|byte| byte == b'_' || byte.is_ascii_alphabetic())
         && bytes.all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
+}
+
+/// JavaScript `String.length` (UTF-16 code units), the unit of the TypeScript contract limits.
+fn js_length(value: &str) -> usize {
+    value.encode_utf16().count()
 }
 
 fn is_nfc(value: &str) -> bool {

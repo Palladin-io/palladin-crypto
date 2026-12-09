@@ -30,15 +30,42 @@ describe('TOTP (deterministic)', () => {
   it('otpauth parsing and formatting agree', () => {
     fc.assert(fc.property(base32, fc.option(fc.string({ maxLength: 12 }), { nil: undefined }), fc.option(fc.string({ maxLength: 12 }), { nil: undefined }), fc.string({ maxLength: 30 }), (secret, issuer, account, noise) => {
       const value = { secret, algorithm: 'SHA256' as const, digits: 8, period: 45, issuer, account }
+      same(outcome(() => current.formatOtpauthUri(value)), outcome(() => keyUriFormat(value)))
       const uri = outcome(() => reference.formatOtpauthUri(value))
-      same(outcome(() => current.formatOtpauthUri(value)), uri)
-      for (const candidate of [uri.ok ? uri.value as string : noise, noise, `otpauth://totp/${noise}?secret=${secret}`]) {
-        same(outcome(() => current.parseOtpauthUri(candidate)), outcome(() => reference.parseOtpauthUri(candidate)))
+      for (const candidate of [uri.ok ? uri.value as string : noise, current.formatOtpauthUri(value), noise, `otpauth://totp/${noise}?secret=${secret}`]) {
+        same(outcome(() => current.parseOtpauthUri(candidate)), outcome(() => adjustedReferenceParse(candidate)))
       }
       same(outcome(() => current.totpParamsFromSecret(noise)), outcome(() => reference.totpParamsFromSecret(noise)))
     }), settings())
   })
 })
+
+/** Decision A: Key URI Format label (`issuer:account`, the one present, else `TOTP`), trimmed. */
+function keyUriFormat(value: { secret: string, algorithm: string, digits: number, period: number, issuer?: string, account?: string }): string {
+  const issuer = value.issuer?.trim() || undefined
+  const account = value.account?.trim() || undefined
+  const label = issuer && account ? `${encodeURIComponent(issuer)}:${encodeURIComponent(account)}`
+    : issuer ? encodeURIComponent(issuer) : account ? encodeURIComponent(account) : 'TOTP'
+  const query = new URLSearchParams({ secret: value.secret, algorithm: value.algorithm, digits: String(value.digits), period: String(value.period) })
+  if (issuer) query.set('issuer', issuer)
+  return `otpauth://totp/${label}?${query.toString()}`
+}
+
+/**
+ * The reference parser with the decision A reading of the label: a label equal to the query
+ * issuer carries no account, and a query issuer containing `:` is recognized as the prefix.
+ */
+function adjustedReferenceParse(uri: string) {
+  const parsed = reference.parseOtpauthUri(uri)
+  if (!parsed) return parsed
+  const url = new URL(uri.trim())
+  const issuer = url.searchParams.get('issuer')?.trim()
+  if (!issuer) return parsed
+  const label = decodeURIComponent(url.pathname.replace(/^\//, ''))
+  if (label.trim() === issuer) return { ...parsed, account: undefined }
+  if (label.startsWith(`${issuer}:`)) return { ...parsed, account: label.slice(issuer.length + 1).trim() || undefined }
+  return parsed
+}
 
 describe('generators (randomized: same contract)', () => {
   const lower = /[a-z]/

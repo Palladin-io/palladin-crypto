@@ -72,6 +72,7 @@ const STANDARD_ERRORS: Record<string, new (message: string) => Error> = {
   TypeError,
   RangeError,
   SyntaxError,
+  URIError,
 }
 
 /**

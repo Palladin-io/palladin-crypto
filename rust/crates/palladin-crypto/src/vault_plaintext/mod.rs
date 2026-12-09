@@ -9,6 +9,7 @@
 pub(crate) mod js;
 
 pub use js::reject_unpaired_surrogates;
+pub(crate) use schema::is_zod_uuid;
 pub(crate) mod schema;
 mod sign_in;
 
@@ -669,7 +670,20 @@ pub fn same_credential_host(left: &str, right: &str) -> bool {
 pub fn parse_script_execution_metadata(value: &Value) -> Option<Value> {
     let mut value = value.clone();
     schema::script_execution_metadata(&mut value).ok()?;
+    drop_undefined(&mut value);
     Some(value)
+}
+
+/// Removes properties that are present but `undefined`, which the schemas treat as absent.
+fn drop_undefined(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.retain(|_, item| !crate::js_value::is_undefined(Some(item)));
+            map.values_mut().for_each(drop_undefined);
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_undefined),
+        _ => {}
+    }
 }
 
 /// `public-asset:{assetId}|{revision}|{encodeURIComponent(url)}`.
@@ -716,7 +730,7 @@ pub fn presentation_icon_reference(icon: &Value) -> Option<String> {
 
 /// `Number(text)` restricted to what a valid revision can be: a decimal safe integer.
 /// `Number(text)` when it is a safe integer (the zod `int()` check that follows).
-fn js_number(text: &str) -> Option<Value> {
+pub(crate) fn js_number(text: &str) -> Option<Value> {
     let trimmed = js::js_trim(text);
     let radix = [
         ("0x", 16),
@@ -757,7 +771,7 @@ fn js_number(text: &str) -> Option<Value> {
 }
 
 /// `encodeURIComponent`: everything except `A-Z a-z 0-9 - _ . ! ~ * ' ( )` is UTF-8 percent-encoded.
-fn encode_uri_component(value: &str) -> String {
+pub(crate) fn encode_uri_component(value: &str) -> String {
     let mut output = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
@@ -770,13 +784,16 @@ fn encode_uri_component(value: &str) -> String {
 }
 
 /// `decodeURIComponent`; `None` where JavaScript throws `URIError`.
-fn decode_uri_component(value: &str) -> Option<String> {
+pub(crate) fn decode_uri_component(value: &str) -> Option<String> {
     let bytes = value.as_bytes();
     let mut output = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%' {
-            let hex = value.get(index + 1..index + 3)?;
+            // `from_str_radix` would accept a sign ("%+4"); JavaScript requires two hex digits.
+            let hex = value
+                .get(index + 1..index + 3)
+                .filter(|hex| hex.bytes().all(|byte| byte.is_ascii_hexdigit()))?;
             output.push(u8::from_str_radix(hex, 16).ok()?);
             index += 3;
         } else {
@@ -891,6 +908,15 @@ mod tests {
         let bytes = encode_member_secret(&credential()).unwrap();
         let parsed = parse_member_secret(&bytes).unwrap();
         assert_eq!(*parsed.to_canonical_bytes().unwrap(), *bytes);
+    }
+
+    #[test]
+    fn percent_escapes_need_two_hex_digits_as_in_javascript() {
+        for malformed in ["%+4", "%-1", "% 1", "%4", "%zz", "%"] {
+            assert_eq!(decode_uri_component(malformed), None, "{malformed}");
+        }
+        assert_eq!(decode_uri_component("a%20b%C3%A9").as_deref(), Some("a bé"));
+        assert_eq!(decode_uri_component("%C3"), None);
     }
 
     #[test]
