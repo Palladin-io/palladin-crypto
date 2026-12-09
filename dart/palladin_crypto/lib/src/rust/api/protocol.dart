@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'error.dart';
+import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `composite_error`, `json`, `publication`, `suite_error`, `wrapper_error`
@@ -22,19 +23,22 @@ String keyWrapperSeal({
   publicKey: publicKey,
 );
 
-/// Opens a base64url package; descriptor and recipient come from authenticated state.
-Uint8List keyWrapperOpen({
+/// Opens a base64url package into a handle of `kind` (one of the wrapped kinds); descriptor
+/// and recipient come from authenticated state.
+SecretKeyHandle keyWrapperOpen({
   required String descriptorJson,
   required String encodedPackage,
   required String recipientJson,
   Uint8List? publicKey,
-  Uint8List? privateKey,
+  required SecretKeyHandle privateKey,
+  required String kind,
 }) => RustLib.instance.api.crateApiProtocolKeyWrapperOpen(
   descriptorJson: descriptorJson,
   encodedPackage: encodedPackage,
   recipientJson: recipientJson,
   publicKey: publicKey,
   privateKey: privateKey,
+  kind: kind,
 );
 
 Uint8List keyWrapperEncodeContext({required String descriptorJson}) => RustLib
@@ -54,7 +58,7 @@ Uint8List keyWrapperFingerprint({
 
 Uint8List keyWrapperPublicKey({
   required String suiteId,
-  required List<int> privateKey,
+  required SecretKeyHandle privateKey,
 }) => RustLib.instance.api.crateApiProtocolKeyWrapperPublicKey(
   suiteId: suiteId,
   privateKey: privateKey,

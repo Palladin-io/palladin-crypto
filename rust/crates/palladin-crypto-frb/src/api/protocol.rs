@@ -9,6 +9,8 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
+use super::handle::{handle_error, SecretKeyHandle};
+use palladin_crypto::key_handle::{KeyHandleError, KeyKind};
 
 pub(crate) fn json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or(Value::Null)
@@ -29,9 +31,8 @@ pub(crate) fn suite_error(code: SignatureSuiteError) -> PalladinCryptoException 
 pub(crate) fn publication(
     recipient_json: &str,
     public_key: Option<Vec<u8>>,
-    private_key: Option<Vec<u8>>,
+    private_key: Option<Zeroizing<Vec<u8>>>,
 ) -> Option<RecipientPublication> {
-    let private_key = private_key.map(Zeroizing::new);
     let meta = json(recipient_json);
     meta.is_object().then(|| RecipientPublication {
         key_suite_id: meta["keySuiteId"].clone(),
@@ -56,23 +57,39 @@ pub fn key_wrapper_seal(
         .map_err(wrapper_error)
 }
 
-/// Opens a base64url package; descriptor and recipient come from authenticated state.
+/// Kinds a key-wrapper package may carry.
+const WRAPPED_KINDS: [KeyKind; 3] = [
+    KeyKind::VaultKey,
+    KeyKind::VaultDiscoveryKey,
+    KeyKind::EntryKey,
+];
+
+/// Opens a base64url package into a handle of `kind` (one of the wrapped kinds); descriptor
+/// and recipient come from authenticated state.
 #[frb(sync)]
 pub fn key_wrapper_open(
     descriptor_json: String,
     encoded_package: String,
     recipient_json: String,
     public_key: Option<Vec<u8>>,
-    private_key: Option<Vec<u8>>,
-) -> CryptoResult<Vec<u8>> {
-    let recipient = publication(&recipient_json, public_key, private_key);
-    key_wrapper_api::open_key(
+    private_key: &SecretKeyHandle,
+    kind: String,
+) -> CryptoResult<SecretKeyHandle> {
+    let kind = KeyKind::from_name(&kind)
+        .filter(|kind| WRAPPED_KINDS.contains(kind))
+        .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;
+    let recipient = publication(
+        &recipient_json,
+        public_key,
+        Some(private_key.recipient_bytes()?),
+    );
+    let key = key_wrapper_api::open_key(
         &json(&descriptor_json),
         &Value::String(encoded_package),
         recipient.as_ref(),
     )
-    .map(|key| key.to_vec())
-    .map_err(wrapper_error)
+    .map_err(wrapper_error)?;
+    SecretKeyHandle::wrap(kind, Zeroizing::new(key.to_vec()))
 }
 
 #[frb(sync)]
@@ -92,8 +109,11 @@ pub fn key_wrapper_fingerprint(
 }
 
 #[frb(sync)]
-pub fn key_wrapper_public_key(suite_id: String, private_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let private_key = Zeroizing::new(private_key);
+pub fn key_wrapper_public_key(
+    suite_id: String,
+    private_key: &SecretKeyHandle,
+) -> CryptoResult<Vec<u8>> {
+    let private_key = private_key.recipient_bytes()?;
     key_wrapper_api::derive_recipient_public_key(&suite_id, &private_key).map_err(wrapper_error)
 }
 

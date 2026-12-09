@@ -333,17 +333,18 @@ abstract class RustLibApi extends BaseApi {
     required List<int> publicKey,
   });
 
-  Uint8List crateApiProtocolKeyWrapperOpen({
+  SecretKeyHandle crateApiProtocolKeyWrapperOpen({
     required String descriptorJson,
     required String encodedPackage,
     required String recipientJson,
     Uint8List? publicKey,
-    Uint8List? privateKey,
+    required SecretKeyHandle privateKey,
+    required String kind,
   });
 
   Uint8List crateApiProtocolKeyWrapperPublicKey({
     required String suiteId,
-    required List<int> privateKey,
+    required SecretKeyHandle privateKey,
   });
 
   String crateApiProtocolKeyWrapperSeal({
@@ -392,7 +393,7 @@ abstract class RustLibApi extends BaseApi {
     required int version,
     required String challenge,
     required String userId,
-    required List<int> privateKey,
+    required SecretKeyHandle privateKey,
   });
 
   MemberSearchIndex crateApiSearchOpenMemberSearchIndex({
@@ -493,7 +494,7 @@ abstract class RustLibApi extends BaseApi {
     required String recipientPublicKeyDigest,
     required String servedChallenge,
     Uint8List? recipientPublicKey,
-    Uint8List? memberPrivateKey,
+    required SecretKeyHandle memberPrivateKey,
     required double memberKeyVersion,
     String? memberKeySuiteId,
     Uint8List? accountSecret,
@@ -2338,12 +2339,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Uint8List crateApiProtocolKeyWrapperOpen({
+  SecretKeyHandle crateApiProtocolKeyWrapperOpen({
     required String descriptorJson,
     required String encodedPackage,
     required String recipientJson,
     Uint8List? publicKey,
-    Uint8List? privateKey,
+    required SecretKeyHandle privateKey,
+    required String kind,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -2353,11 +2355,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(encodedPackage, serializer);
           sse_encode_String(recipientJson, serializer);
           sse_encode_opt_list_prim_u_8_strict(publicKey, serializer);
-          sse_encode_opt_list_prim_u_8_strict(privateKey, serializer);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretKeyHandle(
+            privateKey,
+            serializer,
+          );
+          sse_encode_String(kind, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 51)!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretKeyHandle,
           decodeErrorData: sse_decode_palladin_crypto_exception,
         ),
         constMeta: kCrateApiProtocolKeyWrapperOpenConstMeta,
@@ -2367,6 +2374,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           recipientJson,
           publicKey,
           privateKey,
+          kind,
         ],
         apiImpl: this,
       ),
@@ -2382,20 +2390,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "recipientJson",
           "publicKey",
           "privateKey",
+          "kind",
         ],
       );
 
   @override
   Uint8List crateApiProtocolKeyWrapperPublicKey({
     required String suiteId,
-    required List<int> privateKey,
+    required SecretKeyHandle privateKey,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(suiteId, serializer);
-          sse_encode_list_prim_u_8_loose(privateKey, serializer);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretKeyHandle(
+            privateKey,
+            serializer,
+          );
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 52)!;
         },
         codec: SseCodec(
@@ -2664,7 +2676,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required int version,
     required String challenge,
     required String userId,
-    required List<int> privateKey,
+    required SecretKeyHandle privateKey,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -2673,7 +2685,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_8(version, serializer);
           sse_encode_String(challenge, serializer);
           sse_encode_String(userId, serializer);
-          sse_encode_list_prim_u_8_loose(privateKey, serializer);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretKeyHandle(
+            privateKey,
+            serializer,
+          );
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 60)!;
         },
         codec: SseCodec(
@@ -3227,7 +3242,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String recipientPublicKeyDigest,
     required String servedChallenge,
     Uint8List? recipientPublicKey,
-    Uint8List? memberPrivateKey,
+    required SecretKeyHandle memberPrivateKey,
     required double memberKeyVersion,
     String? memberKeySuiteId,
     Uint8List? accountSecret,
@@ -3242,7 +3257,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(recipientPublicKeyDigest, serializer);
           sse_encode_String(servedChallenge, serializer);
           sse_encode_opt_list_prim_u_8_strict(recipientPublicKey, serializer);
-          sse_encode_opt_list_prim_u_8_strict(memberPrivateKey, serializer);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSecretKeyHandle(
+            memberPrivateKey,
+            serializer,
+          );
           sse_encode_f_64(memberKeyVersion, serializer);
           sse_encode_opt_String(memberKeySuiteId, serializer);
           sse_encode_opt_list_prim_u_8_strict(accountSecret, serializer);

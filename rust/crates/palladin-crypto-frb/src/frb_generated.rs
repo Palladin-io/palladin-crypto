@@ -1877,15 +1877,37 @@ fn wire__crate__api__protocol__key_wrapper_open_impl(
             let api_encoded_package = <String>::sse_decode(&mut deserializer);
             let api_recipient_json = <String>::sse_decode(&mut deserializer);
             let api_public_key = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
-            let api_private_key = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            let api_private_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_kind = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_private_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_private_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => {
+                            api_private_key_guard = Some(api_private_key.lockable_decode_sync_ref())
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                let api_private_key_guard = api_private_key_guard.unwrap();
                 let output_ok = crate::api::protocol::key_wrapper_open(
                     api_descriptor_json,
                     api_encoded_package,
                     api_recipient_json,
                     api_public_key,
-                    api_private_key,
+                    &*api_private_key_guard,
+                    api_kind,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -1914,11 +1936,33 @@ fn wire__crate__api__protocol__key_wrapper_public_key_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_suite_id = <String>::sse_decode(&mut deserializer);
-            let api_private_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_private_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
-                let output_ok =
-                    crate::api::protocol::key_wrapper_public_key(api_suite_id, api_private_key)?;
+                let mut api_private_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_private_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => {
+                            api_private_key_guard = Some(api_private_key.lockable_decode_sync_ref())
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                let api_private_key_guard = api_private_key_guard.unwrap();
+                let output_ok = crate::api::protocol::key_wrapper_public_key(
+                    api_suite_id,
+                    &*api_private_key_guard,
+                )?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -2220,14 +2264,34 @@ fn wire__crate__api__transfer__open_account_recovery_challenge_impl(
             let api_version = <u8>::sse_decode(&mut deserializer);
             let api_challenge = <String>::sse_decode(&mut deserializer);
             let api_user_id = <String>::sse_decode(&mut deserializer);
-            let api_private_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_private_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_private_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_private_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => {
+                            api_private_key_guard = Some(api_private_key.lockable_decode_sync_ref())
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                let api_private_key_guard = api_private_key_guard.unwrap();
                 let output_ok = crate::api::transfer::open_account_recovery_challenge(
                     api_version,
                     api_challenge,
                     api_user_id,
-                    api_private_key,
+                    &*api_private_key_guard,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -2772,12 +2836,33 @@ fn wire__crate__api__transfer__qr_sign_in_seal_impl(
             let api_recipient_public_key_digest = <String>::sse_decode(&mut deserializer);
             let api_served_challenge = <String>::sse_decode(&mut deserializer);
             let api_recipient_public_key = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
-            let api_member_private_key = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            let api_member_private_key = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
+            >>::sse_decode(&mut deserializer);
             let api_member_key_version = <f64>::sse_decode(&mut deserializer);
             let api_member_key_suite_id = <Option<String>>::sse_decode(&mut deserializer);
             let api_account_secret = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let mut api_member_private_key_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_member_private_key,
+                            0,
+                            false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => {
+                            api_member_private_key_guard =
+                                Some(api_member_private_key.lockable_decode_sync_ref())
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                let api_member_private_key_guard = api_member_private_key_guard.unwrap();
                 let output_ok = crate::api::transfer::qr_sign_in_seal(
                     api_account_id,
                     api_sign_in_id,
@@ -2785,7 +2870,7 @@ fn wire__crate__api__transfer__qr_sign_in_seal_impl(
                     api_recipient_public_key_digest,
                     api_served_challenge,
                     api_recipient_public_key,
-                    api_member_private_key,
+                    &*api_member_private_key_guard,
                     api_member_key_version,
                     api_member_key_suite_id,
                     api_account_secret,

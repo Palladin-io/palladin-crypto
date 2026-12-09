@@ -46,4 +46,29 @@ void main() {
       throwsA(isA<PalladinCryptoException>()),
     );
   });
+
+  test(
+    'recipient private keys are accepted only as Member or account keys',
+    () {
+      final member = SecretKeyHandle.importBytes(
+        kindName: 'member-private-key',
+        bytes: Uint8List(32)..fillRange(0, 32, 4),
+      );
+      final master = SecretKeyHandle.importBytes(
+        kindName: 'master-key',
+        bytes: Uint8List(32)..fillRange(0, 32, 4),
+      );
+      expect(
+        keyWrapperPublicKey(suiteId: 'palladin-xwing-v1', privateKey: member),
+        hasLength(1216),
+      );
+      expect(
+        () => keyWrapperPublicKey(
+          suiteId: 'palladin-xwing-v1',
+          privateKey: master,
+        ),
+        throwsA(isA<PalladinCryptoException>()),
+      );
+    },
+  );
 }

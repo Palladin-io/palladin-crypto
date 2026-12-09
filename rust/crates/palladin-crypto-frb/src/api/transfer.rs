@@ -9,6 +9,7 @@ use palladin_crypto::qr_sign_in::{self, QrSignInMaterial, QrSignInSession};
 use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
+use super::handle::SecretKeyHandle;
 
 pub(crate) fn core_error(error_value: JsError) -> PalladinCryptoException {
     PalladinCryptoException::new(error_value.kind, error_value.message)
@@ -112,12 +113,12 @@ pub fn qr_sign_in_seal(
     recipient_public_key_digest: String,
     served_challenge: String,
     recipient_public_key: Option<Vec<u8>>,
-    member_private_key: Option<Vec<u8>>,
+    member_private_key: &SecretKeyHandle,
     member_key_version: f64,
     member_key_suite_id: Option<String>,
     account_secret: Option<Vec<u8>>,
 ) -> CryptoResult<TransferEnvelope> {
-    let member_private_key = member_private_key.map(Zeroizing::new);
+    let member_private_key = member_private_key.recipient_bytes()?;
     let account_secret = account_secret.map(Zeroizing::new);
     let session = QrSignInSession {
         account_id: &account_id,
@@ -126,7 +127,7 @@ pub fn qr_sign_in_seal(
         recipient_public_key_digest: &recipient_public_key_digest,
     };
     let material = QrSignInMaterial {
-        member_private_key: member_private_key.as_deref().map(Vec::as_slice),
+        member_private_key: Some(&member_private_key),
         member_key_version,
         member_key_suite_id: member_key_suite_id.as_deref(),
         account_secret: account_secret.as_deref().map(Vec::as_slice),
@@ -172,9 +173,9 @@ pub fn open_account_recovery_challenge(
     version: u8,
     challenge: String,
     user_id: String,
-    private_key: Vec<u8>,
+    private_key: &SecretKeyHandle,
 ) -> CryptoResult<Vec<u8>> {
-    let private_key = Zeroizing::new(private_key);
+    let private_key = private_key.recipient_bytes()?;
     let opened = if version == 1 {
         account_recovery::open_v1(&challenge, &user_id, &private_key)
     } else {

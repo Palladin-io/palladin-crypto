@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'error.dart';
+import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `core_error`
@@ -78,7 +79,7 @@ TransferEnvelope qrSignInSeal({
   required String recipientPublicKeyDigest,
   required String servedChallenge,
   Uint8List? recipientPublicKey,
-  Uint8List? memberPrivateKey,
+  required SecretKeyHandle memberPrivateKey,
   required double memberKeyVersion,
   String? memberKeySuiteId,
   Uint8List? accountSecret,
@@ -117,7 +118,7 @@ Uint8List openAccountRecoveryChallenge({
   required int version,
   required String challenge,
   required String userId,
-  required List<int> privateKey,
+  required SecretKeyHandle privateKey,
 }) => RustLib.instance.api.crateApiTransferOpenAccountRecoveryChallenge(
   version: version,
   challenge: challenge,
