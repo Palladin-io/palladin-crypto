@@ -134,8 +134,12 @@ pub fn key_wrapper_public_key(
     suite_id: String,
     private_key: &SecretKeyHandle,
 ) -> CryptoResult<Vec<u8>> {
-    let private_key = private_key.recipient_bytes()?;
-    key_wrapper_api::derive_recipient_public_key(&suite_id, &private_key).map_err(wrapper_error)
+    let private_key = private_key.bytes(&[
+        KeyKind::MemberPrivateKey,
+        KeyKind::VaultAgentMessagePrivateKey,
+        KeyKind::ApproverMessagePrivateKey,
+    ])?;
+    key_wrapper_api::derive_recipient_public_key(&suite_id, private_key).map_err(wrapper_error)
 }
 
 #[frb(sync)]
@@ -146,9 +150,12 @@ pub fn signing_key_fingerprint(publication_json: String) -> CryptoResult<Vec<u8>
 }
 
 #[frb(sync)]
-pub fn derive_signing_public_key(suite_id: String, private_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let private_key = Zeroizing::new(private_key);
-    signature_suite_api::derive_signing_public_key(&Value::String(suite_id), &private_key)
+pub fn derive_signing_public_key(
+    suite_id: String,
+    private_key: &SecretKeyHandle,
+) -> CryptoResult<Vec<u8>> {
+    let private_key = private_key.bytes(&[KeyKind::SigningPrivateKey])?;
+    signature_suite_api::derive_signing_public_key(&Value::String(suite_id), private_key)
         .map_err(suite_error)
 }
 
@@ -156,14 +163,14 @@ pub fn derive_signing_public_key(suite_id: String, private_key: Vec<u8>) -> Cryp
 #[frb(sync)]
 pub fn sign_with_suite(
     suite_id: String,
-    private_key: Vec<u8>,
+    private_key: &SecretKeyHandle,
     context_json: String,
     message: Vec<u8>,
 ) -> CryptoResult<String> {
-    let private_key = Zeroizing::new(private_key);
+    let private_key = private_key.bytes(&[KeyKind::SigningPrivateKey])?;
     signature_suite_api::sign_with_suite(
         &Value::String(suite_id),
-        &private_key,
+        private_key,
         &json(&context_json),
         &message,
     )
@@ -202,20 +209,20 @@ pub fn composite_message_representative(
 
 /// `palladin-ed25519-mldsa65-v1` public key of `ML-DSA seed || Ed25519 seed`.
 #[frb(sync)]
-pub fn composite_public_key(private_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let private_key = Zeroizing::new(private_key);
-    signature_suite_api::composite_public_key_of(&private_key).map_err(suite_error)
+pub fn composite_public_key(private_key: &SecretKeyHandle) -> CryptoResult<Vec<u8>> {
+    let private_key = private_key.bytes(&[KeyKind::SigningPrivateKey])?;
+    signature_suite_api::composite_public_key_of(private_key).map_err(suite_error)
 }
 
 /// Composite signature with a raw context (hedged ML-DSA).
 #[frb(sync)]
 pub fn composite_sign(
-    private_key: Vec<u8>,
+    private_key: &SecretKeyHandle,
     message: Vec<u8>,
     context: Vec<u8>,
 ) -> CryptoResult<Vec<u8>> {
-    let private_key = Zeroizing::new(private_key);
-    signature_suite_api::composite_sign(&private_key, &message, &context).map_err(composite_error)
+    let private_key = private_key.bytes(&[KeyKind::SigningPrivateKey])?;
+    signature_suite_api::composite_sign(private_key, &message, &context).map_err(composite_error)
 }
 
 pub(crate) fn composite_error(error_value: SignatureSuiteError) -> PalladinCryptoException {

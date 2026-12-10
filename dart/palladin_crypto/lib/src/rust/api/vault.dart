@@ -7,8 +7,9 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'protocol.dart';
 
-// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `carried_kind`, `core_error`, `envelope_key`, `json`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
+// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `carried_kind`, `core_error`, `envelope_key`, `json`, `key_kind`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
 
 /// Canonical `PLDNENV2` AAD of a descriptor model and its purpose extension.
 Uint8List encodeEnvelopeAad({
@@ -222,8 +223,8 @@ SecretKeyHandle openAgentMessagePrivateKey({
   keyVersion: keyVersion,
 );
 
-/// `decryptVaultEnvelope` of an envelope whose plaintext is a key (a VK-wrapped DEK or VDK):
-/// the key goes straight into a handle of `kind`.
+/// `decryptVaultEnvelope` of a key profile (entry-key-wrapper, vault-discovery-key,
+/// vault-private-key) straight into a handle of `kind`.
 SecretKeyHandle decryptVaultEnvelopeKey({
   required String profile,
   required String envelopeJson,
@@ -240,7 +241,7 @@ SecretKeyHandle decryptVaultEnvelopeKey({
   kind: kind,
 );
 
-/// `encryptVaultEnvelope` of a key (`wrapped`, a DEK or VDK) under `key`.
+/// `encryptVaultEnvelope` of a key handle for a key profile under `key`.
 VaultEnvelopeCiphertext encryptVaultEnvelopeKey({
   required String profile,
   required String contextJson,
@@ -252,6 +253,79 @@ VaultEnvelopeCiphertext encryptVaultEnvelopeKey({
   wrapped: wrapped,
   key: key,
 );
+
+/// The Vault Discovery key or Vault Agent Message private key under the Vault key.
+/// `expected_json` holds `organizationId`, `vaultId` and `keyVersion` from authenticated state.
+SecretKeyHandle openVaultDerivedKey({
+  required String envelopeJson,
+  required SecretKeyHandle vaultKey,
+  required String expectedJson,
+  required String kind,
+}) => RustLib.instance.api.crateApiVaultOpenVaultDerivedKey(
+  envelopeJson: envelopeJson,
+  vaultKey: vaultKey,
+  expectedJson: expectedJson,
+  kind: kind,
+);
+
+/// The Vault signing key under the Vault key, bound to its authenticated publication.
+SecretKeyHandle openVaultSigningKey({
+  required String envelopeJson,
+  required SecretKeyHandle vaultKey,
+  required String expectedJson,
+  required String publicationJson,
+}) => RustLib.instance.api.crateApiVaultOpenVaultSigningKey(
+  envelopeJson: envelopeJson,
+  vaultKey: vaultKey,
+  expectedJson: expectedJson,
+  publicationJson: publicationJson,
+);
+
+/// Seals a Vault Discovery, Agent Message or signing key under the Vault key; the key kind
+/// must be the one the descriptor purpose names. Returns the envelope JSON.
+String sealVaultDerivedKey({
+  required SecretKeyHandle vaultKey,
+  required String descriptorJson,
+  required SecretKeyHandle key,
+}) => RustLib.instance.api.crateApiVaultSealVaultDerivedKey(
+  vaultKey: vaultKey,
+  descriptorJson: descriptorJson,
+  key: key,
+);
+
+/// The entry DEK under the Vault key; `expected_json` holds `organizationId`, `vaultId` and
+/// `entryId` from authenticated state.
+SecretKeyHandle openEntryKey({
+  required String entryKeyJson,
+  required SecretKeyHandle vaultKey,
+  required String expectedJson,
+}) => RustLib.instance.api.crateApiVaultOpenEntryKey(
+  entryKeyJson: entryKeyJson,
+  vaultKey: vaultKey,
+  expectedJson: expectedJson,
+);
+
+/// Seals the entry DEK under the Vault key; returns the envelope JSON.
+String sealEntryKey({
+  required SecretKeyHandle vaultKey,
+  required String descriptorJson,
+  required SecretKeyHandle entryKey,
+}) => RustLib.instance.api.crateApiVaultSealEntryKey(
+  vaultKey: vaultKey,
+  descriptorJson: descriptorJson,
+  entryKey: entryKey,
+);
+
+GeneratedVaultSigningKey generateVaultSigningKey({required int keyVersion}) =>
+    RustLib.instance.api.crateApiVaultGenerateVaultSigningKey(
+      keyVersion: keyVersion,
+    );
+
+/// A fresh Vault Agent Message key pair under the wrapper suite `suite_id`.
+KeyPairHandle generateAgentMessageKeyPair({required String suiteId}) => RustLib
+    .instance
+    .api
+    .crateApiVaultGenerateAgentMessageKeyPair(suiteId: suiteId);
 
 /// `vaultXchachaOpen` of a payload whose plaintext is a key, straight into a handle of `kind`.
 SecretKeyHandle vaultXchachaOpenKey({
@@ -276,6 +350,14 @@ Uint8List vaultXchachaSealKey({
   key: key,
   aad: aad,
 );
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<GeneratedVaultSigningKey>>
+abstract class GeneratedVaultSigningKey implements RustOpaqueInterface {
+  String get publicationJson;
+
+  /// The private key; a second call fails.
+  SecretKeyHandle takePrivateKey();
+}
 
 /// `(nonce, ciphertext)` as unpadded base64url under a fresh nonce.
 class VaultEnvelopeCiphertext {

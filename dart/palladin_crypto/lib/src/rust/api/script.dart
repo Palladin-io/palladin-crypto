@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'error.dart';
+import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `references`, `text`
@@ -41,7 +42,7 @@ String scriptSealPackage({
   required String manifestJson,
   required ScriptPackageContext context,
   required List<int> recipientPublicKey,
-  required List<int> vaultSigningPrivateKey,
+  required SecretKeyHandle vaultSigningPrivateKey,
   required List<ScriptReferenceSecret> referenced,
   String? refreshOfJson,
 }) => RustLib.instance.api.crateApiScriptScriptSealPackage(

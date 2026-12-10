@@ -38,9 +38,9 @@ impl SecretKeyHandle {
         self.0.require(kinds).map_err(handle_error)
     }
 
-    /// A key-wrapper recipient private key: a Member key or the account private key.
+    /// A key-wrapper recipient private key: the Member private key.
     pub(crate) fn recipient_bytes(&self) -> CryptoResult<Zeroizing<Vec<u8>>> {
-        self.bytes(&[KeyKind::MemberPrivateKey, KeyKind::AccountPrivateKey])
+        self.bytes(&[KeyKind::MemberPrivateKey])
             .map(|bytes| Zeroizing::new(bytes.to_vec()))
     }
 
@@ -57,6 +57,10 @@ impl SecretKeyHandle {
 
     pub(crate) fn from_key(key: SecretKey) -> Self {
         Self(key)
+    }
+
+    pub(crate) fn key(&self) -> &SecretKey {
+        &self.0
     }
 
     pub(crate) fn key_kind(&self) -> KeyKind {

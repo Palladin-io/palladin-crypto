@@ -4,7 +4,7 @@
 
 use flutter_rust_bridge::frb;
 use palladin_crypto::canonical_aad::{self, JsError};
-use palladin_crypto::vault_entry;
+use palladin_crypto::{vault_entry, vault_keys};
 use palladin_crypto::{EncodedSuitePayload, XChaChaVaultSuite};
 use secrecy::{ExposeSecret, SecretBox};
 use serde_json::Value;
@@ -356,23 +356,14 @@ pub fn open_agent_message_private_key(
     SecretKeyHandle::wrap(KeyKind::VaultAgentMessagePrivateKey, key)
 }
 
-/// Kinds a Vault ciphertext may carry as its plaintext: a key wrapped under the Vault key.
-const CARRIED_KINDS: [KeyKind; 3] = [
-    KeyKind::VaultDiscoveryKey,
-    KeyKind::EntryKey,
-    KeyKind::ReasonKey,
-];
-
-fn carried_kind(name: &str) -> CryptoResult<KeyKind> {
-    KeyKind::from_name(name)
-        .filter(|kind| CARRIED_KINDS.contains(kind))
-        .ok_or_else(|| {
-            super::handle::handle_error(palladin_crypto::key_handle::KeyHandleError::WrongKind)
-        })
+fn key_kind(name: &str) -> CryptoResult<KeyKind> {
+    KeyKind::from_name(name).ok_or_else(|| {
+        super::handle::handle_error(palladin_crypto::key_handle::KeyHandleError::WrongKind)
+    })
 }
 
-/// `decryptVaultEnvelope` of an envelope whose plaintext is a key (a VK-wrapped DEK or VDK):
-/// the key goes straight into a handle of `kind`.
+/// `decryptVaultEnvelope` of a key profile (entry-key-wrapper, vault-discovery-key,
+/// vault-private-key) straight into a handle of `kind`.
 #[frb(sync)]
 pub fn decrypt_vault_envelope_key(
     profile: String,
@@ -382,19 +373,19 @@ pub fn decrypt_vault_envelope_key(
     minimum_generation_json: String,
     kind: String,
 ) -> CryptoResult<SecretKeyHandle> {
-    let kind = carried_kind(&kind)?;
-    let plaintext = palladin_crypto::vault_v2_protocol::decrypt_vault_envelope(
+    vault_keys::decrypt_vault_envelope_key(
         &profile,
         &json(&envelope_json),
         envelope_key(key, &profile)?,
         &json(&expected_context_json),
         &json(&minimum_generation_json),
+        key_kind(&kind)?,
     )
-    .map_err(core_error)?;
-    SecretKeyHandle::wrap(kind, plaintext)
+    .map(SecretKeyHandle::from_key)
+    .map_err(core_error)
 }
 
-/// `encryptVaultEnvelope` of a key (`wrapped`, a DEK or VDK) under `key`.
+/// `encryptVaultEnvelope` of a key handle for a key profile under `key`.
 #[frb(sync)]
 pub fn encrypt_vault_envelope_key(
     profile: String,
@@ -402,14 +393,165 @@ pub fn encrypt_vault_envelope_key(
     wrapped: &SecretKeyHandle,
     key: &SecretKeyHandle,
 ) -> CryptoResult<VaultEnvelopeCiphertext> {
-    palladin_crypto::vault_v2_protocol::encrypt_vault_envelope(
+    vault_keys::encrypt_vault_envelope_key(
         &profile,
         &json(&context_json),
-        wrapped.bytes(&CARRIED_KINDS)?,
+        wrapped.key(),
         envelope_key(key, &profile)?,
     )
     .map(|(nonce, ciphertext)| VaultEnvelopeCiphertext { nonce, ciphertext })
     .map_err(core_error)
+}
+
+/// The Vault Discovery key or Vault Agent Message private key under the Vault key.
+/// `expected_json` holds `organizationId`, `vaultId` and `keyVersion` from authenticated state.
+#[frb(sync)]
+pub fn open_vault_derived_key(
+    envelope_json: String,
+    vault_key: &SecretKeyHandle,
+    expected_json: String,
+    kind: String,
+) -> CryptoResult<SecretKeyHandle> {
+    vault_keys::open_vault_derived_key(
+        &json(&envelope_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(&expected_json),
+        key_kind(&kind)?,
+    )
+    .map(SecretKeyHandle::from_key)
+    .map_err(core_error)
+}
+
+/// The Vault signing key under the Vault key, bound to its authenticated publication.
+#[frb(sync)]
+pub fn open_vault_signing_key(
+    envelope_json: String,
+    vault_key: &SecretKeyHandle,
+    expected_json: String,
+    publication_json: String,
+) -> CryptoResult<SecretKeyHandle> {
+    vault_keys::open_vault_signing_key(
+        &json(&envelope_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(&expected_json),
+        &json(&publication_json),
+    )
+    .map(SecretKeyHandle::from_key)
+    .map_err(core_error)
+}
+
+/// Seals a Vault Discovery, Agent Message or signing key under the Vault key; the key kind
+/// must be the one the descriptor purpose names. Returns the envelope JSON.
+#[frb(sync)]
+pub fn seal_vault_derived_key(
+    vault_key: &SecretKeyHandle,
+    descriptor_json: String,
+    key: &SecretKeyHandle,
+) -> CryptoResult<String> {
+    vault_keys::seal_vault_derived_key(
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(&descriptor_json),
+        key.key(),
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(core_error)
+}
+
+/// The entry DEK under the Vault key; `expected_json` holds `organizationId`, `vaultId` and
+/// `entryId` from authenticated state.
+#[frb(sync)]
+pub fn open_entry_key(
+    entry_key_json: String,
+    vault_key: &SecretKeyHandle,
+    expected_json: String,
+) -> CryptoResult<SecretKeyHandle> {
+    vault_entry::open_entry_key(
+        &json(&entry_key_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(&expected_json),
+    )
+    .map(SecretKeyHandle::from_key)
+    .map_err(core_error)
+}
+
+/// Seals the entry DEK under the Vault key; returns the envelope JSON.
+#[frb(sync)]
+pub fn seal_entry_key(
+    vault_key: &SecretKeyHandle,
+    descriptor_json: String,
+    entry_key: &SecretKeyHandle,
+) -> CryptoResult<String> {
+    vault_entry::seal_entry_key(
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(&descriptor_json),
+        entry_key.key(),
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(core_error)
+}
+
+/// A fresh hybrid Vault signing key: its publication JSON and the private key, taken once.
+#[frb(opaque)]
+pub struct GeneratedVaultSigningKey {
+    publication_json: String,
+    private_key: Option<SecretKeyHandle>,
+}
+
+impl GeneratedVaultSigningKey {
+    #[frb(sync, getter)]
+    pub fn publication_json(&self) -> String {
+        self.publication_json.clone()
+    }
+
+    /// The private key; a second call fails.
+    #[frb(sync)]
+    pub fn take_private_key(&mut self) -> CryptoResult<SecretKeyHandle> {
+        self.private_key.take().ok_or_else(|| {
+            super::handle::handle_error(palladin_crypto::key_handle::KeyHandleError::WrongKind)
+        })
+    }
+}
+
+#[frb(sync)]
+pub fn generate_vault_signing_key(key_version: u32) -> CryptoResult<GeneratedVaultSigningKey> {
+    let (publication, key) =
+        vault_keys::generate_vault_signing_key(&Value::from(key_version)).map_err(core_error)?;
+    Ok(GeneratedVaultSigningKey {
+        publication_json: publication.to_string(),
+        private_key: Some(SecretKeyHandle::from_key(key)),
+    })
+}
+
+/// A fresh Vault Agent Message key pair under the wrapper suite `suite_id`.
+#[frb(sync)]
+pub fn generate_agent_message_key_pair(
+    suite_id: String,
+) -> CryptoResult<super::protocol::KeyPairHandle> {
+    let (public_key, key) =
+        vault_keys::generate_agent_message_key_pair(&suite_id).map_err(core_error)?;
+    Ok(super::protocol::KeyPairHandle::new(
+        public_key,
+        SecretKeyHandle::from_key(key),
+    ))
+}
+
+/// Kinds a `palladin-vault-xchacha-v1` payload may carry as its plaintext.
+const CARRIED_KINDS: [KeyKind; 3] = [
+    KeyKind::VaultDiscoveryKey,
+    KeyKind::EntryKey,
+    KeyKind::ReasonKey,
+];
+
+fn carried_kind(name: &str) -> CryptoResult<KeyKind> {
+    key_kind(name).and_then(|kind| {
+        if CARRIED_KINDS.contains(&kind) {
+            Ok(kind)
+        } else {
+            Err(super::handle::handle_error(
+                palladin_crypto::key_handle::KeyHandleError::WrongKind,
+            ))
+        }
+    })
 }
 
 /// `vaultXchachaOpen` of a payload whose plaintext is a key, straight into a handle of `kind`.

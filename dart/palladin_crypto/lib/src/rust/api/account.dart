@@ -7,26 +7,23 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'protocol.dart';
 
 // These functions are ignored because they are not marked as `pub`: `account_error`
 
-Uint8List sealAccountPrivateKey({
+/// Wraps the Member private key (X-Wing seed, or the X25519 key of an older account) under
+/// the MK or RK.
+Uint8List sealMemberPrivateKey({
   required SecretKeyHandle privateKey,
   required SecretKeyHandle wrappingKey,
-}) => RustLib.instance.api.crateApiAccountSealAccountPrivateKey(
+}) => RustLib.instance.api.crateApiAccountSealMemberPrivateKey(
   privateKey: privateKey,
   wrappingKey: wrappingKey,
 );
 
-SecretKeyHandle openAccountPrivateKey({
+SecretKeyHandle openMemberPrivateKey({
   required List<int> sealed,
   required SecretKeyHandle wrappingKey,
-}) => RustLib.instance.api.crateApiAccountOpenAccountPrivateKey(
+}) => RustLib.instance.api.crateApiAccountOpenMemberPrivateKey(
   sealed: sealed,
   wrappingKey: wrappingKey,
 );
-
-/// A fresh account key pair: the 32-byte public key and the private key as a handle.
-KeyPairHandle generateAccountKeyPair() =>
-    RustLib.instance.api.crateApiAccountGenerateAccountKeyPair();

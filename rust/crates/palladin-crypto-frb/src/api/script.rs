@@ -7,8 +7,10 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use super::error::CryptoResult;
+use super::handle::SecretKeyHandle;
 use super::protocol::json;
 use super::transfer::core_error;
+use palladin_crypto::key_handle::KeyKind;
 
 /// One referenced Entry: its exact opened MemberSecret bytes.
 pub struct ScriptReferenceSecret {
@@ -80,11 +82,11 @@ pub fn script_seal_package(
     manifest_json: String,
     context: ScriptPackageContext,
     recipient_public_key: Vec<u8>,
-    vault_signing_private_key: Vec<u8>,
+    vault_signing_private_key: &SecretKeyHandle,
     referenced: Vec<ScriptReferenceSecret>,
     refresh_of_json: Option<String>,
 ) -> CryptoResult<String> {
-    let signing_key = Zeroizing::new(vault_signing_private_key);
+    let signing_key = vault_signing_private_key.bytes(&[KeyKind::SigningPrivateKey])?;
     let manifest_text = Zeroizing::new(manifest_json);
     let manifest = json(&manifest_text);
     let publication = context
@@ -100,7 +102,7 @@ pub fn script_seal_package(
         recipient_key_suite_id: &context.recipient_key_suite_id,
         recipient_public_key: &recipient_public_key,
         vault_signing_key_version: context.vault_signing_key_version,
-        vault_signing_private_key: &signing_key,
+        vault_signing_private_key: signing_key,
         vault_signing_publication: publication.as_ref(),
         entries: references(referenced),
         now_ms: context.now_ms,

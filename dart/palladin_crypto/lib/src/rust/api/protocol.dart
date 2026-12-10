@@ -72,7 +72,7 @@ Uint8List signingKeyFingerprint({required String publicationJson}) => RustLib
 
 Uint8List deriveSigningPublicKey({
   required String suiteId,
-  required List<int> privateKey,
+  required SecretKeyHandle privateKey,
 }) => RustLib.instance.api.crateApiProtocolDeriveSigningPublicKey(
   suiteId: suiteId,
   privateKey: privateKey,
@@ -81,7 +81,7 @@ Uint8List deriveSigningPublicKey({
 /// Returns the encoded signature envelope (hedged ML-DSA).
 String signWithSuite({
   required String suiteId,
-  required List<int> privateKey,
+  required SecretKeyHandle privateKey,
   required String contextJson,
   required List<int> message,
 }) => RustLib.instance.api.crateApiProtocolSignWithSuite(
@@ -116,14 +116,14 @@ Uint8List compositeMessageRepresentative({
 );
 
 /// `palladin-ed25519-mldsa65-v1` public key of `ML-DSA seed || Ed25519 seed`.
-Uint8List compositePublicKey({required List<int> privateKey}) => RustLib
+Uint8List compositePublicKey({required SecretKeyHandle privateKey}) => RustLib
     .instance
     .api
     .crateApiProtocolCompositePublicKey(privateKey: privateKey);
 
 /// Composite signature with a raw context (hedged ML-DSA).
 Uint8List compositeSign({
-  required List<int> privateKey,
+  required SecretKeyHandle privateKey,
   required List<int> message,
   required List<int> context,
 }) => RustLib.instance.api.crateApiProtocolCompositeSign(

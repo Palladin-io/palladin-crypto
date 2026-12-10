@@ -24,54 +24,49 @@ void main() {
     );
   });
 
-  test('the account private key wrapper takes and returns handles', () {
+  test('the Member private key wrapper takes and returns handles', () {
     final master = SecretKeyHandle.importBytes(
       kindName: 'master-key',
       bytes: Uint8List(32)..fillRange(0, 32, 2),
     );
     final privateKey = SecretKeyHandle.importBytes(
-      kindName: 'account-private-key',
+      kindName: 'member-private-key',
       bytes: Uint8List(32)..fillRange(0, 32, 3),
     );
-    final sealed = sealAccountPrivateKey(
+    final sealed = sealMemberPrivateKey(
       privateKey: privateKey,
       wrappingKey: master,
     );
     expect(sealed, hasLength(72));
-    final opened = openAccountPrivateKey(sealed: sealed, wrappingKey: master);
-    expect(opened.kind, 'account-private-key');
+    final opened = openMemberPrivateKey(sealed: sealed, wrappingKey: master);
+    expect(opened.kind, 'member-private-key');
     expect(exportKeyBytes(key: opened), exportKeyBytes(key: privateKey));
     // A key of the wrong kind is refused before any cryptography.
     expect(
-      () => openAccountPrivateKey(sealed: sealed, wrappingKey: privateKey),
+      () => openMemberPrivateKey(sealed: sealed, wrappingKey: privateKey),
       throwsA(isA<PalladinCryptoException>()),
     );
   });
 
-  test(
-    'recipient private keys are accepted only as Member or account keys',
-    () {
-      final member = SecretKeyHandle.importBytes(
-        kindName: 'member-private-key',
-        bytes: Uint8List(32)..fillRange(0, 32, 4),
-      );
-      final master = SecretKeyHandle.importBytes(
-        kindName: 'master-key',
-        bytes: Uint8List(32)..fillRange(0, 32, 4),
-      );
-      expect(
-        keyWrapperPublicKey(suiteId: 'palladin-xwing-v1', privateKey: member),
-        hasLength(1216),
-      );
-      expect(
-        () => keyWrapperPublicKey(
-          suiteId: 'palladin-xwing-v1',
-          privateKey: master,
-        ),
-        throwsA(isA<PalladinCryptoException>()),
-      );
-    },
-  );
+  test('recipient private keys are accepted only as Member keys', () {
+    final member = SecretKeyHandle.importBytes(
+      kindName: 'member-private-key',
+      bytes: Uint8List(32)..fillRange(0, 32, 4),
+    );
+    final master = SecretKeyHandle.importBytes(
+      kindName: 'master-key',
+      bytes: Uint8List(32)..fillRange(0, 32, 4),
+    );
+    expect(
+      keyWrapperPublicKey(suiteId: 'palladin-xwing-v1', privateKey: member),
+      hasLength(1216),
+    );
+    expect(
+      () =>
+          keyWrapperPublicKey(suiteId: 'palladin-xwing-v1', privateKey: master),
+      throwsA(isA<PalladinCryptoException>()),
+    );
+  });
 
   test('matches compares kind and bytes without exporting them', () {
     SecretKeyHandle key(String kind, int fill) => SecretKeyHandle.importBytes(
@@ -111,9 +106,16 @@ void main() {
       member.publicKey,
     );
     expect(member.takePrivateKey, throwsA(isA<PalladinCryptoException>()));
-    final account = generateAccountKeyPair();
-    expect(account.publicKey, hasLength(32));
-    expect(account.takePrivateKey().kind, 'account-private-key');
+    final messageKey = generateAgentMessageKeyPair(
+      suiteId: 'palladin-xwing-v1',
+    );
+    expect(
+      keyWrapperPublicKey(
+        suiteId: 'palladin-xwing-v1',
+        privateKey: messageKey.takePrivateKey(),
+      ),
+      messageKey.publicKey,
+    );
   });
 
   test('an Agent message key opens nothing but a ReasonDEK', () {

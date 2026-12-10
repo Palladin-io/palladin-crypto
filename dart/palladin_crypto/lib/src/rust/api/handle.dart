@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bytes`, `from_key`, `handle_error`, `key_kind`, `kind`, `recipient_bytes`, `wrap`
+// These functions are ignored because they are not marked as `pub`: `bytes`, `from_key`, `handle_error`, `key_kind`, `key`, `kind`, `recipient_bytes`, `wrap`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>>
 abstract class SecretKeyHandle implements RustOpaqueInterface {
