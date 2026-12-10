@@ -110,6 +110,7 @@ export {
   sealQrSignInEnvelope,
   parseQrSignInApprovedClaim,
   openQrSignInEnvelope,
+  openQrSignInMaterialHandle,
   createQrSignInBrowserSession,
   assertQrSignInMemberKey,
 } from './qr-sign-in'
