@@ -83,3 +83,14 @@ export function sharedUnlockSealWithNonce(
 export function nfcNormalizeAll(strings: string[]): Array<[boolean, string]> {
   return JSON.parse(call((vectors) => vectors.nfcNormalizeAll(JSON.stringify(strings)))) as Array<[boolean, string]>
 }
+
+/** XChaCha20-Poly1305 IETF `ciphertext || tag` of `message` under `aad` and an explicit nonce. */
+export function aeadXChaChaSealWithNonce(message: Uint8Array, aad: Uint8Array, nonce: Uint8Array, key: Uint8Array): Uint8Array {
+  return call((vectors) => vectors.vaultXchachaSealWithNonce(key, message, aad, nonce)).slice(24)
+}
+
+/** libsodium `crypto_box_seed_keypair`: the X25519 private key is `SHA-512(seed)[0..32]`. */
+export function x25519SeedKeyPair(seed: Uint8Array): { publicKey: Uint8Array, privateKey: Uint8Array } {
+  const pair = call((vectors) => vectors.x25519SeedKeyPair(seed))
+  return { privateKey: pair.slice(0, 32), publicKey: pair.slice(32) }
+}

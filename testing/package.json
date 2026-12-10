@@ -1,0 +1,20 @@
+{
+  "name": "@palladin/crypto-testing",
+  "version": "0.18.0-rc.5",
+  "private": true,
+  "description": "Test-only build of the Palladin crypto core that reproduces protocol vectors from caller-supplied nonces and randomness. Never a production dependency.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": ["dist"],
+  "sideEffects": false
+}
