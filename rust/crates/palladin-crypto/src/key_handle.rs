@@ -15,9 +15,8 @@ pub enum KeyKind {
     VaultKey,
     VaultDiscoveryKey,
     EntryKey,
-    /// The account's X25519 box private key (wrapped under the MK or RK).
-    AccountPrivateKey,
-    /// A Member key-wrapper recipient private key (X25519 key or X-Wing seed).
+    /// A Member key-wrapper recipient private key (X-Wing seed, or the X25519 key of a legacy
+    /// account), also the account private key wrapped under the MK or RK.
     MemberPrivateKey,
     /// A signature-suite private key (Ed25519 seed, or Ed25519 and ML-DSA-65 seeds).
     SigningPrivateKey,
@@ -25,6 +24,8 @@ pub enum KeyKind {
     VaultAgentMessagePrivateKey,
     /// The DEK of one encrypted Agent access reason.
     ReasonKey,
+    /// The organization approver message private key (opens submission DEKs).
+    ApproverMessagePrivateKey,
 }
 
 impl KeyKind {
@@ -36,11 +37,11 @@ impl KeyKind {
             Self::VaultKey => "vault-key",
             Self::VaultDiscoveryKey => "vault-discovery-key",
             Self::EntryKey => "entry-key",
-            Self::AccountPrivateKey => "account-private-key",
             Self::MemberPrivateKey => "member-private-key",
             Self::SigningPrivateKey => "signing-private-key",
             Self::VaultAgentMessagePrivateKey => "vault-agent-message-private-key",
             Self::ReasonKey => "reason-key",
+            Self::ApproverMessagePrivateKey => "approver-message-private-key",
         }
     }
 
@@ -52,11 +53,11 @@ impl KeyKind {
             Self::VaultKey,
             Self::VaultDiscoveryKey,
             Self::EntryKey,
-            Self::AccountPrivateKey,
             Self::MemberPrivateKey,
             Self::SigningPrivateKey,
             Self::VaultAgentMessagePrivateKey,
             Self::ReasonKey,
+            Self::ApproverMessagePrivateKey,
         ]
         .into_iter()
         .find(|kind| kind.name() == name)

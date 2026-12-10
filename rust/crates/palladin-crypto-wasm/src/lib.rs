@@ -15,6 +15,7 @@ mod plaintext;
 mod primitives;
 mod protocol;
 mod script;
+mod submission;
 #[cfg(feature = "test-vectors")]
 mod test_vectors;
 

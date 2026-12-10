@@ -122,3 +122,13 @@ export async function openMemberVaultMetadata(
   return JSON.parse(withKey('vault-key', vaultKey, (key) =>
     call((core) => core.openMemberVaultMetadata(toCoreJson(vault), key), coreError))) as MemberVaultMetadataV1
 }
+
+/** Seals under the Vault-key subkey of the descriptor, with its VK-version binding if present. */
+export async function sealVaultDerivedEnvelope<TBinding>(
+  rootKey: KeyInput,
+  envelopeDescriptor: VaultEnvelopeContract<TBinding>['descriptor'],
+  plaintext: Uint8Array,
+): Promise<VaultEnvelopeContract<TBinding>> {
+  return JSON.parse(withKey('vault-key', rootKey, (key) =>
+    call((core) => core.sealVaultDerivedEnvelope(key, toCoreJson(envelopeDescriptor), plaintext), coreError))) as VaultEnvelopeContract<TBinding>
+}

@@ -1,11 +1,16 @@
 //! The account private key wrapper: `nonce(24) || crypto_secretbox(privateKey(32))` under the
 //! Master Key (MK) or the Recovery Key (RK). Written at registration, password change and
-//! recovery; the current account format, read and written only through this module.
+//! recovery; the current account format, read and written only through this module. The wrapped
+//! key is the Member recipient private key: an X-Wing seed, or the X25519 key of a legacy
+//! account; its suite comes from the account's publication, never from this wrapper.
 
 use palladin_crypto_primitives::{rng, secretbox};
 use zeroize::Zeroizing;
 
 use crate::CryptoError;
+use crate::key_handle::{KeyKind, SecretKey};
+
+const WRAPPING_KINDS: [KeyKind; 2] = [KeyKind::MasterKey, KeyKind::RecoveryKey];
 
 const NONCE_BYTES: usize = 24;
 const KEY_BYTES: usize = 32;
@@ -13,17 +18,34 @@ const PRIVATE_KEY_BYTES: usize = 32;
 /// Nonce, 16-byte Poly1305 tag and the 32-byte private key.
 pub const SEALED_BYTES: usize = NONCE_BYTES + 16 + PRIVATE_KEY_BYTES;
 
-/// A new account X25519 key pair: the public key and the private key handle (registration).
-pub fn generate_account_key_pair() -> Result<([u8; 32], crate::key_handle::SecretKey), CryptoError>
-{
-    let (private_key, public_key) = palladin_crypto_primitives::x25519::generate()
-        .map_err(|_| CryptoError::RandomGenerationFailed)?;
-    let handle = crate::key_handle::SecretKey::new(
-        crate::key_handle::KeyKind::AccountPrivateKey,
-        Zeroizing::new(private_key.to_vec()),
+/// Wraps the Member private key handle under the MK or RK handle.
+pub fn seal_member_private_key(
+    private_key: &SecretKey,
+    wrapping_key: &SecretKey,
+) -> Result<Vec<u8>, CryptoError> {
+    seal_account_private_key(
+        private_key
+            .require(&[KeyKind::MemberPrivateKey])
+            .map_err(|_| CryptoError::InvalidLength)?,
+        wrapping_key
+            .require(&WRAPPING_KINDS)
+            .map_err(|_| CryptoError::InvalidLength)?,
     )
-    .map_err(|_| CryptoError::InvalidLength)?;
-    Ok((public_key, handle))
+}
+
+/// Opens the wrapper with the MK or RK handle into the Member private key handle.
+pub fn open_member_private_key(
+    sealed: &[u8],
+    wrapping_key: &SecretKey,
+) -> Result<SecretKey, CryptoError> {
+    let wrapping_key = wrapping_key
+        .require(&WRAPPING_KINDS)
+        .map_err(|_| CryptoError::InvalidLength)?;
+    SecretKey::new(
+        KeyKind::MemberPrivateKey,
+        open_account_private_key(sealed, wrapping_key)?,
+    )
+    .map_err(|_| CryptoError::InvalidLength)
 }
 
 /// Wraps a 32-byte account private key under the MK or RK with a fresh nonce.
@@ -97,6 +119,32 @@ mod tests {
                 open_account_private_key(&bytes(&case["sealed"]), &bytes(&case["wrappingKey"]))
                     .unwrap();
             assert_eq!(opened.as_slice(), bytes(&case["privateKey"]).as_slice());
+            let wrapping_kind = if case["name"].as_str().unwrap().contains("recovery") {
+                KeyKind::RecoveryKey
+            } else {
+                KeyKind::MasterKey
+            };
+            let wrapping =
+                SecretKey::new(wrapping_kind, Zeroizing::new(bytes(&case["wrappingKey"]))).unwrap();
+            let member = open_member_private_key(&bytes(&case["sealed"]), &wrapping).unwrap();
+            assert_eq!(member.kind(), KeyKind::MemberPrivateKey);
+            assert_eq!(
+                crate::key_wrapper_api::derive_recipient_public_key(
+                    case["publicKeySuiteId"].as_str().unwrap(),
+                    member.require(&[KeyKind::MemberPrivateKey]).unwrap()
+                )
+                .unwrap(),
+                bytes(&case["publicKey"])
+            );
+            assert_eq!(
+                open_account_private_key(
+                    &seal_member_private_key(&member, &wrapping).unwrap(),
+                    &bytes(&case["wrappingKey"])
+                )
+                .unwrap()
+                .as_slice(),
+                member.require(&[KeyKind::MemberPrivateKey]).unwrap()
+            );
             #[cfg(feature = "test-vectors")]
             {
                 let nonce: [u8; NONCE_BYTES] = bytes(&case["nonce"]).try_into().unwrap();

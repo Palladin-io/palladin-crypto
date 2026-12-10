@@ -400,7 +400,10 @@ fn maximum_ciphertext_bytes(profile_name: &str) -> Option<usize> {
 }
 
 /// `decodeBase64Url(value, maximumBytes)` of the TypeScript client, error for error.
-fn decode_base64_url_js(value: Option<&Value>, maximum: Option<usize>) -> Result<Vec<u8>, JsError> {
+pub(crate) fn decode_base64_url_js(
+    value: Option<&Value>,
+    maximum: Option<usize>,
+) -> Result<Vec<u8>, JsError> {
     let type_error = || JsError {
         kind: "TypeError",
         message: "base64url value must be a string".into(),
@@ -424,8 +427,13 @@ fn decode_base64_url_js(value: Option<&Value>, maximum: Option<usize>) -> Result
             message: "The string to be decoded is not correctly encoded.".into(),
         });
     }
-    let bytes = crate::encoding::from_base64_url(text, None)
-        .map_err(|_| error("invalid unpadded base64url"))?;
+    let bytes = crate::encoding::from_base64_url(text, None).map_err(|code| {
+        error(if code == crate::encoding::EncodingError::NonCanonical {
+            "non-canonical base64url"
+        } else {
+            "invalid unpadded base64url"
+        })
+    })?;
     if maximum.is_some_and(|maximum| bytes.len() > maximum) {
         return Err(error("decoded payload exceeds limit"));
     }

@@ -4,8 +4,10 @@ pub mod account_kdf;
 pub mod account_private_key;
 pub mod account_recovery;
 pub mod agent_request;
+pub mod approver_submission;
 pub mod browser_session;
 pub mod canonical_aad;
+pub mod create_vault;
 pub mod device_pairing;
 pub mod encoding;
 pub mod entry_share;
@@ -44,6 +46,8 @@ pub mod unicode {
     pub use crate::vault_plaintext::js::{is_nfc, to_nfc};
 }
 pub mod vault_entry;
+pub mod vault_key_wrapping;
+pub mod vault_keys;
 pub mod vault_object;
 pub mod vault_plaintext;
 mod vault_signing;
