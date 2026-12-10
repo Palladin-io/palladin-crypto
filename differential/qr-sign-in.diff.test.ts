@@ -1,10 +1,11 @@
 /**
- * Removal gate, step 5: QR sign-in v1 (offer, SAS, material transfer).
+ * Removal gate, step 5: QR sign-in v1 (QR payload, offer, SAS, material transfer, Member key check).
  */
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import * as current from '../src/index'
 import * as reference from './reference/src/index'
+import { xwingPublicKey } from './reference/src/key-wrapper/suites/xwing-kem'
 import { RUNS, exact, outcome, outcomeAsync, settings } from './harness'
 
 const b64 = (length: number) => exact(length).map((value) => reference.toBase64Url(value))
@@ -48,5 +49,39 @@ describe('QR sign-in', () => {
         }
       },
     ), settings(Math.min(RUNS, 2_000)))
+  })
+
+  it('QR payloads and key digests agree', async () => {
+    const pair = await reference.generateQrSignInKeyPair()
+    const part = (length: number) => fc.oneof({ weight: 8, arbitrary: b64(length) }, { weight: 1, arbitrary: b64(length + 1) }, { weight: 1, arbitrary: fc.string({ maxLength: 4 }) })
+    fc.assert(fc.property(part(16), part(32), part(32), fc.constantFrom('palladin-qr:v1:', 'palladin-pair:v2:r:', ''), fc.nat(3), fc.nat(1300),
+      (signInId, challenge, digest, prefix, mutation, length) => {
+        let payload = `${prefix}${signInId}.${challenge}.${digest}`
+        if (mutation === 1) payload = `${reference.QR_SIGN_IN_QR_PREFIX}${signInId}.${challenge}.${digest}`
+        if (mutation === 2) payload = `${reference.QR_SIGN_IN_QR_PREFIX}${signInId}.${challenge}`
+        if (mutation === 3) payload = `${reference.QR_SIGN_IN_QR_PREFIX}${signInId}.${challenge}.${digest}.x`
+        expect(outcome(() => current.parseQrSignInQr(payload))).toEqual(outcome(() => reference.parseQrSignInQr(payload)))
+        const publicKey = pair.publicKey.subarray(0, Math.min(length, pair.publicKey.length))
+        const request = { signInId, challenge, keyPair: { privateKey: pair.privateKey, publicKey } }
+        expect(outcome(() => current.encodeQrSignInQr(request))).toEqual(outcome(() => reference.encodeQrSignInQr(request)))
+        expect(outcome(() => current.qrSignInRecipientKeyDigest(publicKey))).toEqual(outcome(() => reference.qrSignInRecipientKeyDigest(publicKey)))
+      }), settings())
+  })
+
+  it('the opened Member key is checked against the account alike', async () => {
+    await fc.assert(fc.asyncProperty(exact(32), exact(32), fc.integer({ min: 1, max: 3 }), fc.constantFrom('palladin-xwing-v1', 'palladin-x25519-sealed-box-v1'),
+      fc.constantFrom('none', 'key', 'version', 'suite', 'length'),
+      async (seed, accountSecret, memberKeyVersion, memberKeySuiteId, mutation) => {
+        const memberPublicKey = (await reference.generateQrSignInKeyPair()).publicKey
+        const ownPublicKey = xwingPublicKey(seed)
+        const account = {
+          memberPublicKey: mutation === 'key' ? memberPublicKey : mutation === 'length' ? ownPublicKey.slice(1) : ownPublicKey,
+          memberKeyVersion: mutation === 'version' ? memberKeyVersion + 1 : memberKeyVersion,
+          memberKeySuiteId: mutation === 'suite' ? 'palladin-xwing-v2' : memberKeySuiteId,
+        }
+        const material = () => ({ memberPrivateKey: new Uint8Array(seed), memberKeyVersion, memberKeySuiteId, accountSecret: new Uint8Array(accountSecret) })
+        expect(outcome(() => current.assertQrSignInMemberKey(material(), account)))
+          .toEqual(outcome(() => reference.assertQrSignInMemberKey(material(), account)))
+      }), settings(Math.min(RUNS, 2_000)))
   })
 })

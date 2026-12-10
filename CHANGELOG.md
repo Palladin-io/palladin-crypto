@@ -83,6 +83,8 @@ validation now runs in the core; `src/` is a thin facade. Mobile (Dart, through
 - Keys under the Vault key as handles: `openVaultDerivedKey`, `openVaultSigningKey`,
   `sealVaultDerivedKey`, `openEntryKey`, `sealEntryKey`, `decryptVaultEnvelopeKey`,
   `encryptVaultEnvelopeKey`, `generateAgentMessageKeyPair`, `generateVaultSigningKey`.
+- `openQrSignInMaterialHandle`: opens an approved QR sign-in claim and checks the Member key
+  against the account in one step; the Member private key is a handle.
 - Encrypted Vault/Entry icons: `encryptPresentationAsset`, `decryptPresentationAsset`,
   `validatePresentationAsset`, `PresentationAssetError`, `MAXIMUM_ICON_PLAINTEXT_BYTES`,
   `MAXIMUM_ENCRYPTED_ASSET_BYTES`.

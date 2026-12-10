@@ -296,6 +296,133 @@ pub fn open(
     Ok(plaintext)
 }
 
+const QR_PREFIX: &str = "palladin-qr-sign-in:v1:";
+const QR_MAXIMUM_LENGTH: usize = 160;
+
+/// The fields of a scanned QR code; each decodes to its exact length.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ScannedQr {
+    pub sign_in_id: String,
+    pub challenge: String,
+    pub recipient_public_key_digest: String,
+}
+
+/// Canonical base64url SHA-256 of a one-time recipient public key, as carried in the QR code.
+pub fn recipient_key_digest(recipient_public_key: &[u8]) -> Result<String, JsError> {
+    if recipient_public_key.len() != xwing::PUBLIC_KEY_BYTES {
+        return Err(qr("recipient-key-digest-mismatch"));
+    }
+    Ok(to_base64_url(&hash::sha256(recipient_public_key)))
+}
+
+/// The browser's QR payload; the key digest comes from its own one-time public key.
+pub fn encode_qr(
+    sign_in_id: &str,
+    challenge: &str,
+    recipient_public_key: &[u8],
+) -> Result<String, JsError> {
+    let digest = recipient_key_digest(recipient_public_key)?;
+    exact(sign_in_id, SIGN_IN_ID_BYTES, "malformed-qr")?;
+    exact(challenge, CHALLENGE_BYTES, "malformed-qr")?;
+    Ok(format!("{QR_PREFIX}{sign_in_id}.{challenge}.{digest}"))
+}
+
+/// Parses a scanned QR code; device-pairing codes and any malformed payload fail closed.
+pub fn parse_qr(payload: &str) -> Result<ScannedQr, JsError> {
+    let body = (payload.encode_utf16().count() <= QR_MAXIMUM_LENGTH)
+        .then(|| payload.strip_prefix(QR_PREFIX))
+        .flatten()
+        .ok_or_else(|| qr("malformed-qr"))?;
+    let parts: Vec<&str> = body.split('.').collect();
+    let [sign_in_id, challenge, digest] = parts.as_slice() else {
+        return Err(qr("malformed-qr"));
+    };
+    exact(sign_in_id, SIGN_IN_ID_BYTES, "malformed-qr")?;
+    exact(challenge, CHALLENGE_BYTES, "malformed-qr")?;
+    exact(digest, DIGEST_BYTES, "malformed-qr")?;
+    Ok(ScannedQr {
+        sign_in_id: (*sign_in_id).to_owned(),
+        challenge: (*challenge).to_owned(),
+        recipient_public_key_digest: (*digest).to_owned(),
+    })
+}
+
+/// The account's current Member key from authenticated account state, never from the claim.
+#[derive(Debug, Clone, Copy)]
+pub struct AccountMemberKey<'a> {
+    pub public_key: &'a [u8],
+    pub key_version: f64,
+    pub suite_id: &'a str,
+}
+
+/// `assertQrSignInMemberKey`: the opened seed, version and suite must be the account's current
+/// Member key.
+pub fn assert_member_key(
+    seed: &[u8],
+    key_version: f64,
+    suite_id: &str,
+    account: &AccountMemberKey<'_>,
+) -> Result<(), JsError> {
+    #[allow(clippy::float_cmp)]
+    let matches = account.public_key.len() == xwing::PUBLIC_KEY_BYTES
+        && key_version == account.key_version
+        && suite_id == account.suite_id
+        && ALLOWED_MEMBER_KEY_SUITES.contains(&account.suite_id)
+        && xwing::XWingKeyPair::from_seed(seed).is_ok_and(|pair| {
+            bool::from(subtle::ConstantTimeEq::ct_eq(
+                pair.public_key().as_slice(),
+                account.public_key,
+            ))
+        });
+    if matches {
+        Ok(())
+    } else {
+        Err(qr("member-key-mismatch"))
+    }
+}
+
+/// The opened sign-in material with the Member private key as a handle.
+pub struct OpenedMaterial {
+    pub member_private_key: crate::key_handle::SecretKey,
+    pub member_key_version: u32,
+    pub member_key_suite_id: String,
+    pub account_secret: Zeroizing<Vec<u8>>,
+}
+
+/// Opens an approved claim and checks the Member key against the account's current key.
+pub fn open_material(
+    session_without_digest: &QrSignInSession<'_>,
+    seed: &[u8],
+    kem_ciphertext: &str,
+    ciphertext: &str,
+    account: &AccountMemberKey<'_>,
+) -> Result<OpenedMaterial, JsError> {
+    let plaintext = open(session_without_digest, seed, kem_ciphertext, ciphertext)?;
+    let version = u32::from_be_bytes(
+        plaintext[xwing::SEED_BYTES..SUITE_LENGTH_OFFSET]
+            .try_into()
+            .unwrap_or_default(),
+    );
+    let suite_length = usize::from(plaintext[SUITE_LENGTH_OFFSET]);
+    let suite_end = SUITE_LENGTH_OFFSET + 1 + suite_length;
+    let suite = std::str::from_utf8(&plaintext[SUITE_LENGTH_OFFSET + 1..suite_end])
+        .unwrap_or_default()
+        .to_owned();
+    let member_seed = &plaintext[..xwing::SEED_BYTES];
+    assert_member_key(member_seed, f64::from(version), &suite, account)?;
+    let member_private_key = crate::key_handle::SecretKey::new(
+        crate::key_handle::KeyKind::MemberPrivateKey,
+        Zeroizing::new(member_seed.to_vec()),
+    )
+    .map_err(|_| qr("malformed-material"))?;
+    Ok(OpenedMaterial {
+        member_private_key,
+        member_key_version: version,
+        member_key_suite_id: suite,
+        account_secret: Zeroizing::new(plaintext[suite_end..].to_vec()),
+    })
+}
+
 impl Clone for QrSignInSession<'_> {
     fn clone(&self) -> Self {
         *self
@@ -338,5 +465,79 @@ mod tests {
                 .message,
             "challenge-mismatch"
         );
+    }
+
+    #[test]
+    fn opened_material_is_a_member_key_handle_only_for_the_account_key() {
+        let pair = xwing::XWingKeyPair::from_seed(&[8; 32]).unwrap();
+        let sign_in = to_base64_url(&[1; 16]);
+        let challenge = to_base64_url(&[2; 32]);
+        let qr = encode_qr(&sign_in, &challenge, pair.public_key()).unwrap();
+        let scanned = parse_qr(&qr).unwrap();
+        assert_eq!(
+            scanned.recipient_public_key_digest,
+            recipient_key_digest(pair.public_key()).unwrap()
+        );
+        assert_eq!(
+            parse_qr(&format!("{qr}.x")).unwrap_err().message,
+            "malformed-qr"
+        );
+        assert_eq!(
+            parse_qr(&qr.replace("palladin-qr-sign-in:v1:", "palladin-pair:v2:r:"))
+                .unwrap_err()
+                .message,
+            "malformed-qr"
+        );
+        let session = QrSignInSession {
+            account_id: "11111111-1111-4111-8111-111111111111",
+            sign_in_id: &scanned.sign_in_id,
+            challenge: &scanned.challenge,
+            recipient_public_key_digest: &scanned.recipient_public_key_digest,
+        };
+        let member = xwing::XWingKeyPair::from_seed(&[3; 32]).unwrap();
+        let material = QrSignInMaterial {
+            member_private_key: Some(&[3; 32]),
+            member_key_version: 4.0,
+            member_key_suite_id: Some("palladin-xwing-v1"),
+            account_secret: Some(&[5; 32]),
+        };
+        let (kem, ciphertext) =
+            seal(&session, &challenge, Some(pair.public_key()), &material).unwrap();
+        let browser = QrSignInSession {
+            recipient_public_key_digest: "",
+            ..session
+        };
+        let account = AccountMemberKey {
+            public_key: member.public_key(),
+            key_version: 4.0,
+            suite_id: "palladin-xwing-v1",
+        };
+        let opened = open_material(&browser, &[8; 32], &kem, &ciphertext, &account).unwrap();
+        assert_eq!(
+            opened.member_private_key.kind(),
+            crate::key_handle::KeyKind::MemberPrivateKey
+        );
+        assert_eq!(opened.member_key_version, 4);
+        assert_eq!(opened.member_key_suite_id, "palladin-xwing-v1");
+        assert_eq!(opened.account_secret.as_slice(), &[5; 32]);
+        let other = xwing::XWingKeyPair::from_seed(&[6; 32]).unwrap();
+        for account in [
+            AccountMemberKey {
+                public_key: other.public_key(),
+                ..account
+            },
+            AccountMemberKey {
+                key_version: 5.0,
+                ..account
+            },
+        ] {
+            assert_eq!(
+                open_material(&browser, &[8; 32], &kem, &ciphertext, &account)
+                    .err()
+                    .unwrap()
+                    .message,
+                "member-key-mismatch"
+            );
+        }
     }
 }

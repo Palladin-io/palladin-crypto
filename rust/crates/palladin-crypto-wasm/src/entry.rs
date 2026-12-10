@@ -290,6 +290,149 @@ pub fn qr_sign_in_open(
         .map_err(core_error)
 }
 
+/// `[signInId, challenge, recipientPublicKeyDigest]` of a scanned QR code.
+#[wasm_bindgen(js_name = qrSignInParseQr)]
+pub fn qr_sign_in_parse_qr(payload: &str) -> Result<Vec<String>, JsError> {
+    qr_sign_in::parse_qr(payload)
+        .map(|qr| vec![qr.sign_in_id, qr.challenge, qr.recipient_public_key_digest])
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = qrSignInEncodeQr)]
+pub fn qr_sign_in_encode_qr(
+    sign_in_id: &str,
+    challenge: &str,
+    recipient_public_key: &[u8],
+) -> Result<String, JsError> {
+    qr_sign_in::encode_qr(sign_in_id, challenge, recipient_public_key).map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = qrSignInRecipientKeyDigest)]
+pub fn qr_sign_in_recipient_key_digest(recipient_public_key: &[u8]) -> Result<String, JsError> {
+    qr_sign_in::recipient_key_digest(recipient_public_key).map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = qrSignInAssertMemberKey)]
+pub fn qr_sign_in_assert_member_key(
+    seed: &[u8],
+    member_key_version: f64,
+    member_key_suite_id: &str,
+    account_public_key: &[u8],
+    account_key_version: f64,
+    account_suite_id: &str,
+) -> Result<(), JsError> {
+    qr_sign_in::assert_member_key(
+        seed,
+        member_key_version,
+        member_key_suite_id,
+        &qr_sign_in::AccountMemberKey {
+            public_key: account_public_key,
+            key_version: account_key_version,
+            suite_id: account_suite_id,
+        },
+    )
+    .map_err(core_error)
+}
+
+/// Opened QR sign-in material whose Member private key is a handle, taken once.
+#[wasm_bindgen]
+pub struct QrSignInOpenedMaterial {
+    member_private_key: Option<SecretKeyHandle>,
+    member_key_version: u32,
+    member_key_suite_id: String,
+    account_secret: Zeroizing<Vec<u8>>,
+}
+
+#[wasm_bindgen]
+impl QrSignInOpenedMaterial {
+    #[wasm_bindgen(getter, js_name = memberKeyVersion)]
+    #[must_use]
+    pub fn member_key_version(&self) -> u32 {
+        self.member_key_version
+    }
+
+    #[wasm_bindgen(getter, js_name = memberKeySuiteId)]
+    #[must_use]
+    pub fn member_key_suite_id(&self) -> String {
+        self.member_key_suite_id.clone()
+    }
+
+    /// The Account Secret; the caller wipes its copy.
+    #[wasm_bindgen(getter, js_name = accountSecret)]
+    #[must_use]
+    pub fn account_secret(&self) -> Vec<u8> {
+        self.account_secret.to_vec()
+    }
+
+    #[wasm_bindgen(js_name = takeMemberPrivateKey)]
+    pub fn take_member_private_key(&mut self) -> Result<SecretKeyHandle, JsError> {
+        self.member_private_key.take().ok_or_else(|| {
+            crate::handle::handle_error(palladin_crypto::key_handle::KeyHandleError::WrongKind)
+        })
+    }
+}
+
+/// Opens an approved claim and checks the Member key against the account's current key.
+#[wasm_bindgen(js_name = qrSignInOpenMaterial)]
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+pub fn qr_sign_in_open_material(
+    session: Vec<String>,
+    seed: &[u8],
+    kem_ciphertext: &str,
+    ciphertext: &str,
+    account_public_key: &[u8],
+    account_key_version: f64,
+    account_suite_id: &str,
+) -> Result<QrSignInOpenedMaterial, JsError> {
+    let opened = qr_sign_in::open_material(
+        &qr_session(&session),
+        seed,
+        kem_ciphertext,
+        ciphertext,
+        &qr_sign_in::AccountMemberKey {
+            public_key: account_public_key,
+            key_version: account_key_version,
+            suite_id: account_suite_id,
+        },
+    )
+    .map_err(core_error)?;
+    Ok(QrSignInOpenedMaterial {
+        member_private_key: Some(SecretKeyHandle::from_key(opened.member_private_key)),
+        member_key_version: opened.member_key_version,
+        member_key_suite_id: opened.member_key_suite_id,
+        account_secret: opened.account_secret,
+    })
+}
+
+/// `[flow, transferId, digest or challenge]` of a scanned pairing QR code.
+#[wasm_bindgen(js_name = pairingParseQr)]
+pub fn pairing_parse_qr(payload: &str) -> Result<Vec<String>, JsError> {
+    device_pairing::parse_qr(payload)
+        .map(|(flow, transfer_id, value)| vec![flow.name().to_owned(), transfer_id, value])
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = pairingEncodeQr)]
+pub fn pairing_encode_qr(flow: &str, transfer_id: &str, value: &str) -> Result<String, JsError> {
+    let flow = device_pairing::QrFlow::from_name(flow)
+        .ok_or_else(|| crate::error("PairingError", "malformed-qr"))?;
+    device_pairing::encode_qr(flow, transfer_id, value).map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = pairingRecipientKeyDigest)]
+pub fn pairing_recipient_key_digest(recipient_public_key: &[u8]) -> Result<String, JsError> {
+    device_pairing::recipient_key_digest(recipient_public_key).map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = pairingAssertScannedRecipient)]
+pub fn pairing_assert_scanned_recipient(
+    scanned_digest: &str,
+    recipient_public_key: &[u8],
+) -> Result<(), JsError> {
+    device_pairing::assert_scanned_recipient(scanned_digest, recipient_public_key)
+        .map_err(core_error)
+}
+
 use palladin_crypto::inject_session::{self, ReadyInput};
 
 /// The 112-byte session material after the host signature and session id verify.

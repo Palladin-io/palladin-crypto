@@ -1,10 +1,7 @@
 import { shortAuthenticationString } from './device-pairing'
-import { call } from './core/wasm'
+import { call, coreReady } from './core/wasm'
 import { keyHandleError, SecretKeyHandle, withKey, type KeyInput } from './key-handle'
-import { fromBase64Url, toBase64Url } from './encoding'
-import { generateXWingSeed, XWING_PUBLIC_KEY_BYTES, XWING_SEED_BYTES, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
-import { equalBytes } from './key-wrapper/suites/x25519-sealed-box-v1'
-import { sha256Digest } from './portable-sha256'
+import { generateXWingSeed, XWING_SEED_BYTES, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
 import { getCryptoProvider } from './provider/active-provider'
 import { singleUseSession } from './single-use-session'
 import { wipe } from './sodium'
@@ -103,30 +100,9 @@ export interface SealQrSignInInput {
   sasConfirmed: true
 }
 
-const ALLOWED_MEMBER_KEY_SUITES: readonly string[] = ['palladin-xwing-v1']
-const QR_MAXIMUM_LENGTH = 160
-const SIGN_IN_ID_BYTES = 16
-const CHALLENGE_BYTES = 32
-const DIGEST_BYTES = 32
 const MEMBER_KEY_VERSION_OFFSET = XWING_SEED_BYTES
 const SUITE_LENGTH_OFFSET = MEMBER_KEY_VERSION_OFFSET + 4
 const SUITE_OFFSET = SUITE_LENGTH_OFFSET + 1
-
-function exact(value: unknown, length: number, code: QrSignInErrorCode): Uint8Array {
-  try {
-    if (typeof value === 'string') {
-      const bytes = fromBase64Url(value, length)
-      if (bytes.length === length) return bytes
-    }
-  } catch { /* mapped below */ }
-  throw new QrSignInError(code)
-}
-
-
-
-
-
-
 
 /** Browser: fresh one-time X-Wing key pair; never persisted. */
 export async function generateQrSignInKeyPair(): Promise<QrSignInKeyPair> {
@@ -137,40 +113,29 @@ export async function generateQrSignInKeyPair(): Promise<QrSignInKeyPair> {
 
 /** Canonical base64url SHA-256 of a one-time recipient public key, as carried in the QR code. */
 export function qrSignInRecipientKeyDigest(recipientPublicKey: Uint8Array): string {
-  if (!(recipientPublicKey instanceof Uint8Array) || recipientPublicKey.length !== XWING_PUBLIC_KEY_BYTES) {
-    throw new QrSignInError('recipient-key-digest-mismatch')
-  }
-  return toBase64Url(sha256Digest(recipientPublicKey))
+  return call((core) => core.qrSignInRecipientKeyDigest(bytes(recipientPublicKey)), qrError)
 }
 
 /** Browser: QR payload for its own request; the key digest is computed from its own key pair. */
 export function encodeQrSignInQr(request: QrSignInRequest): string {
-  const recipientPublicKeyDigest = qrSignInRecipientKeyDigest(request.keyPair.publicKey)
-  exact(request.signInId, SIGN_IN_ID_BYTES, 'malformed-qr')
-  exact(request.challenge, CHALLENGE_BYTES, 'malformed-qr')
-  return `${QR_SIGN_IN_QR_PREFIX}${request.signInId}.${request.challenge}.${recipientPublicKeyDigest}`
+  return call((core) => core.qrSignInEncodeQr(text(request.signInId), text(request.challenge), bytes(request.keyPair.publicKey)), qrError)
 }
 
 /** Phone: parses a scanned QR code; device-pairing codes and any malformed payload fail closed. */
 export function parseQrSignInQr(payload: string): QrSignInQr {
-  if (typeof payload !== 'string' || payload.length > QR_MAXIMUM_LENGTH || !payload.startsWith(QR_SIGN_IN_QR_PREFIX)) {
-    throw new QrSignInError('malformed-qr')
-  }
-  const parts = payload.slice(QR_SIGN_IN_QR_PREFIX.length).split('.')
-  if (parts.length !== 3) throw new QrSignInError('malformed-qr')
-  const [signInId, challenge, recipientPublicKeyDigest] = parts
-  exact(signInId, SIGN_IN_ID_BYTES, 'malformed-qr')
-  exact(challenge, CHALLENGE_BYTES, 'malformed-qr')
-  exact(recipientPublicKeyDigest, DIGEST_BYTES, 'malformed-qr')
+  const [signInId, challenge, recipientPublicKeyDigest] = call((core) => core.qrSignInParseQr(text(payload)), qrError)
   return { signInId, challenge, recipientPublicKeyDigest }
 }
+
+/** A non-string field can never decode; the core reports it with the contract code. */
+const text = (value: unknown): string => (typeof value === 'string' ? value : '\u0000')
+const bytes = (value: unknown): Uint8Array => (value instanceof Uint8Array ? value : new Uint8Array(0))
+const versionNumber = (value: unknown): number => (typeof value === 'number' ? value : Number.NaN)
 
 const qrError = (kind: string, detail: string): Error | undefined =>
   kind === 'QrSignInError' ? new QrSignInError(detail as QrSignInErrorCode) : undefined
 const qrOrHandleError = (kind: string, detail: string): Error | undefined => qrError(kind, detail) ?? keyHandleError(kind, detail)
 
-/** A non-string field can never decode; the core reports it with the contract code. */
-const text = (value: unknown): string => (typeof value === 'string' ? value : '\u0000')
 
 function sessionFields(session: QrSignInSession): string[] {
   return [String(session.accountId), text(session.signInId), text(session.challenge), text(session.recipientPublicKeyDigest)]
@@ -284,21 +249,47 @@ export async function openQrSignInEnvelope(
 }
 
 export function assertQrSignInMemberKey(material: QrSignInMaterial, account: QrSignInAccountMemberKey): void {
-  let matches = false
   try {
-    matches = account.memberPublicKey instanceof Uint8Array
-      && account.memberPublicKey.length === XWING_PUBLIC_KEY_BYTES
-      && material.memberKeyVersion === account.memberKeyVersion
-      && material.memberKeySuiteId === account.memberKeySuiteId
-      && ALLOWED_MEMBER_KEY_SUITES.includes(account.memberKeySuiteId)
-      && equalBytes(xwingPublicKey(material.memberPrivateKey), account.memberPublicKey)
-  } catch {
-    matches = false
+    call((core) => core.qrSignInAssertMemberKey(
+      bytes(material.memberPrivateKey), versionNumber(material.memberKeyVersion), text(material.memberKeySuiteId),
+      bytes(account.memberPublicKey), versionNumber(account.memberKeyVersion), text(account.memberKeySuiteId),
+    ), qrError)
+  } catch (error) {
+    if (material.memberPrivateKey instanceof Uint8Array) wipe(material.memberPrivateKey)
+    if (material.accountSecret instanceof Uint8Array) wipe(material.accountSecret)
+    throw error
   }
-  if (matches) return
-  if (material.memberPrivateKey instanceof Uint8Array) wipe(material.memberPrivateKey)
-  if (material.accountSecret instanceof Uint8Array) wipe(material.accountSecret)
-  throw new QrSignInError('member-key-mismatch')
+}
+
+/**
+ * Browser: {@link openQrSignInEnvelope} and {@link assertQrSignInMemberKey} in one step, with the
+ * Member private key as a handle. `account` is the account's current Member key from
+ * authenticated account state.
+ */
+export async function openQrSignInMaterialHandle(
+  request: QrSignInRequest,
+  boundAccountId: string,
+  approved: QrSignInApprovedClaim,
+  account: QrSignInAccountMemberKey,
+): Promise<Omit<QrSignInMaterial, 'memberPrivateKey'> & { memberPrivateKey: SecretKeyHandle }> {
+  assertApprovedClaimFields(approved)
+  if (approved.accountId !== boundAccountId) throw new QrSignInError('claimed-account-mismatch')
+  await coreReady()
+  const session = [String(boundAccountId), text(request.signInId), text(request.challenge), '']
+  const opened = call((core) => core.qrSignInOpenMaterial(
+    session, bytes(request.keyPair.privateKey), text(approved.kemCiphertext), text(approved.ciphertext),
+    bytes(account.memberPublicKey), versionNumber(account.memberKeyVersion), text(account.memberKeySuiteId),
+  ), qrError)
+  try {
+    return {
+      memberPrivateKey: opened.takeMemberPrivateKey(),
+      memberKeyVersion: opened.memberKeyVersion,
+      memberKeySuiteId: opened.memberKeySuiteId,
+      accountSecret: opened.accountSecret,
+    }
+  } finally {
+    opened.free()
+  }
 }
 
 export interface QrSignInBrowserSession {

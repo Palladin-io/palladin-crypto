@@ -1,5 +1,5 @@
 /**
- * Removal gate, step 5: account recovery challenge v2. Challenges are produced with the
+ * Removal gate, step 5: account recovery challenges v1 and v2. Challenges are produced with the
  * reference primitives; tampered challenges, users and keys must give the same outcome.
  */
 import fc from 'fast-check'
@@ -10,6 +10,7 @@ import { sealWithSingleUseKey, xwingEncapsulateWithRandomness, xwingPublicKey } 
 import { deriveHkdfSha256, sha256Digest } from './reference/src/portable-sha256'
 import { concatBytes, decodeUuid } from './reference/src/vault-v2-bytes'
 import { toBase64Url } from './reference/src/encoding'
+import { LibsodiumProvider } from './reference/src/provider/libsodium-provider'
 import { RUNS, exact, outcomeAsync, settings, uuid } from './harness'
 
 const magic = new TextEncoder().encode('PLDNRCV2')
@@ -42,6 +43,37 @@ describe('account recovery challenge v2', () => {
         if (mutation === 'keyLength') key = seed.subarray(0, 31)
         const left = await outcomeAsync(() => current.openAccountRecoveryChallengeV2(text, user, key))
         const right = await outcomeAsync(() => reference.openAccountRecoveryChallengeV2(text, user, key))
+        expect(left).toEqual(right)
+        if (mutation === 'none') expect(left).toEqual(await outcomeAsync(async () => proof))
+      }), settings(Math.min(RUNS, 2_000)))
+  })
+})
+
+describe('account recovery challenge v1', () => {
+  it('opens identically and rejects the same tampering', async () => {
+    const sodium = new LibsodiumProvider()
+    await sodium.ready()
+    const magicV1 = new TextEncoder().encode('PLDNRCV1')
+    const validUser = uuid.filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))
+    await fc.assert(fc.asyncProperty(exact(32), validUser, exact(32),
+      fc.constantFrom('none', 'body', 'user', 'key', 'short', 'padding', 'keyLength', 'magic'), uuid, fc.nat(138),
+      async (privateKey, userId, proof, mutation, otherUser, position) => {
+        const publicKey = sodium.scalarMultBase(privateKey)
+        const prefix = mutation === 'magic' ? new TextEncoder().encode('PLDNRCV2') : magicV1
+        let text = toBase64Url(sodium.boxSeal(concatBytes(prefix, decodeUuid(userId), proof), publicKey))
+        let user = userId
+        let key = privateKey
+        if (mutation === 'body') {
+          const index = position % (text.length - 1)
+          text = text.slice(0, index) + (text[index] === 'A' ? 'B' : 'A') + text.slice(index + 1)
+        }
+        if (mutation === 'user') user = otherUser
+        if (mutation === 'key') key = privateKey.map((byte, index) => (index === 0 ? byte ^ 1 : byte))
+        if (mutation === 'short') text = text.slice(0, -4)
+        if (mutation === 'padding') text = `${text}=`
+        if (mutation === 'keyLength') key = privateKey.subarray(0, 31)
+        const left = await outcomeAsync(() => current.openAccountRecoveryChallenge(text, user, key))
+        const right = await outcomeAsync(() => reference.openAccountRecoveryChallenge(text, user, key))
         expect(left).toEqual(right)
         if (mutation === 'none') expect(left).toEqual(await outcomeAsync(async () => proof))
       }), settings(Math.min(RUNS, 2_000)))

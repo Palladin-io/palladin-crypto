@@ -83,6 +83,108 @@ fn transcript_hash(
     Ok(hash::sha256(&input))
 }
 
+const QR_RECIPIENT_PREFIX: &str = "palladin-pair:v2:r:";
+const QR_SENDER_PREFIX: &str = "palladin-pair:v2:s:";
+const QR_MAXIMUM_LENGTH: usize = 128;
+const DIGEST_BYTES: usize = 32;
+
+/// Which device shows the pairing QR code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QrFlow {
+    /// The QR carries the recipient public key digest.
+    RecipientShowsQr,
+    /// The QR carries the challenge.
+    SenderShowsQr,
+}
+
+impl QrFlow {
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "recipient-shows-qr" => Some(Self::RecipientShowsQr),
+            "sender-shows-qr" => Some(Self::SenderShowsQr),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::RecipientShowsQr => "recipient-shows-qr",
+            Self::SenderShowsQr => "sender-shows-qr",
+        }
+    }
+
+    const fn prefix(self) -> &'static str {
+        match self {
+            Self::RecipientShowsQr => QR_RECIPIENT_PREFIX,
+            Self::SenderShowsQr => QR_SENDER_PREFIX,
+        }
+    }
+
+    const fn value_bytes(self) -> usize {
+        match self {
+            Self::RecipientShowsQr => DIGEST_BYTES,
+            Self::SenderShowsQr => CHALLENGE_BYTES,
+        }
+    }
+}
+
+/// `{flow}{transferId}.{digest or challenge}`.
+pub fn encode_qr(flow: QrFlow, transfer_id: &str, value: &str) -> Result<String, JsError> {
+    exact(transfer_id, TRANSFER_ID_BYTES, "malformed-qr")?;
+    exact(value, flow.value_bytes(), "malformed-qr")?;
+    Ok(format!("{}{transfer_id}.{value}", flow.prefix()))
+}
+
+/// The flow, transfer id and digest or challenge of a scanned pairing QR code.
+pub fn parse_qr(payload: &str) -> Result<(QrFlow, String, String), JsError> {
+    if payload.encode_utf16().count() > QR_MAXIMUM_LENGTH {
+        return Err(pairing("malformed-qr"));
+    }
+    for flow in [QrFlow::RecipientShowsQr, QrFlow::SenderShowsQr] {
+        let Some(body) = payload.strip_prefix(flow.prefix()) else {
+            continue;
+        };
+        let parts: Vec<&str> = body.split('.').collect();
+        let [transfer_id, value] = parts.as_slice() else {
+            break;
+        };
+        exact(transfer_id, TRANSFER_ID_BYTES, "malformed-qr")?;
+        exact(value, flow.value_bytes(), "malformed-qr")?;
+        return Ok((flow, (*transfer_id).to_owned(), (*value).to_owned()));
+    }
+    Err(pairing("malformed-qr"))
+}
+
+/// Canonical base64url SHA-256 of a recipient public key, as carried in the recipient QR.
+pub fn recipient_key_digest(recipient_public_key: &[u8]) -> Result<String, JsError> {
+    if recipient_public_key.len() != xwing::PUBLIC_KEY_BYTES {
+        return Err(pairing("recipient-key-digest-mismatch"));
+    }
+    Ok(to_base64_url(&hash::sha256(recipient_public_key)))
+}
+
+/// The digest scanned from the recipient's QR must name the key the backend relays.
+pub fn assert_scanned_recipient(
+    scanned_digest: &str,
+    recipient_public_key: &[u8],
+) -> Result<(), JsError> {
+    let scanned = exact(
+        scanned_digest,
+        DIGEST_BYTES,
+        "recipient-key-digest-mismatch",
+    )?;
+    if bool::from(subtle::ConstantTimeEq::ct_eq(
+        scanned.as_slice(),
+        hash::sha256(recipient_public_key).as_slice(),
+    )) {
+        Ok(())
+    } else {
+        Err(pairing("recipient-key-digest-mismatch"))
+    }
+}
+
 /// `PLDNID3DO || u16 2 || accountId || transferId || challenge || SHA-256(recipient key)`.
 pub fn encode_offer(
     session: &PairingSession<'_>,
@@ -224,5 +326,34 @@ mod tests {
         );
         let sas = short_authentication_string(&encode_offer(&session, pair.public_key()).unwrap());
         assert_eq!(sas.len(), 11);
+    }
+
+    #[test]
+    fn qr_payloads_and_the_scanned_digest_bind_the_recipient_key() {
+        let pair = xwing::XWingKeyPair::from_seed(&[4; 32]).unwrap();
+        let other = xwing::XWingKeyPair::from_seed(&[5; 32]).unwrap();
+        let transfer = to_base64_url(&[1; 16]);
+        let digest = recipient_key_digest(pair.public_key()).unwrap();
+        let qr = encode_qr(QrFlow::RecipientShowsQr, &transfer, &digest).unwrap();
+        assert_eq!(
+            parse_qr(&qr).unwrap(),
+            (QrFlow::RecipientShowsQr, transfer.clone(), digest.clone())
+        );
+        let challenge = to_base64_url(&[2; 32]);
+        let sender = encode_qr(QrFlow::SenderShowsQr, &transfer, &challenge).unwrap();
+        assert_eq!(parse_qr(&sender).unwrap().0, QrFlow::SenderShowsQr);
+        assert_eq!(
+            parse_qr("palladin-qr-sign-in:v1:a.b.c")
+                .unwrap_err()
+                .message,
+            "malformed-qr"
+        );
+        assert!(assert_scanned_recipient(&digest, pair.public_key()).is_ok());
+        assert_eq!(
+            assert_scanned_recipient(&digest, other.public_key())
+                .unwrap_err()
+                .message,
+            "recipient-key-digest-mismatch"
+        );
     }
 }

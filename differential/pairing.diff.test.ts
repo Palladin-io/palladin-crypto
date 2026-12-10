@@ -42,4 +42,34 @@ describe('device pairing', () => {
       }
     }), settings(Math.min(RUNS, 2_000)))
   })
+
+  it('QR payloads, key digests and the scanned-digest check agree', async () => {
+    const pair = await reference.generatePairingKeyPair()
+    const part = (length: number) => fc.oneof({ weight: 8, arbitrary: exact(length).map((value) => reference.toBase64Url(value)) },
+      { weight: 1, arbitrary: exact(length + 1).map((value) => reference.toBase64Url(value)) }, { weight: 1, arbitrary: fc.string({ maxLength: 4 }) })
+    await fc.assert(fc.asyncProperty(part(16), part(32), fc.constantFrom('palladin-pair:v2:r:', 'palladin-pair:v2:s:', 'palladin-qr:v1:', ''),
+      fc.constantFrom('recipient-shows-qr', 'sender-shows-qr', 'other'), fc.nat(1300), fc.boolean(), fc.boolean(),
+      async (transferId, value, prefix, flow, length, extra, matchingDigest) => {
+        const payload = `${prefix}${transferId}.${value}${extra ? '.x' : ''}`
+        expect(outcome(() => current.parsePairingQr(payload))).toEqual(outcome(() => reference.parsePairingQr(payload)))
+        const qr = flow === 'recipient-shows-qr'
+          ? { flow, transferId, recipientPublicKeyDigest: value }
+          : { flow, transferId, challenge: value }
+        const encoded = outcome(() => current.encodePairingQr(qr as never))
+        // Intended divergence: the frozen web module prefixed an unknown flow with "undefined";
+        // the core refuses it.
+        if (flow === 'other') expect(encoded).toEqual(outcome(() => { throw new reference.PairingError('malformed-qr') }))
+        else expect(encoded).toEqual(outcome(() => reference.encodePairingQr(qr as never)))
+        const publicKey = pair.publicKey.subarray(0, Math.min(length, pair.publicKey.length))
+        expect(outcome(() => current.pairingRecipientKeyDigest(publicKey))).toEqual(outcome(() => reference.pairingRecipientKeyDigest(publicKey)))
+        const digest = matchingDigest ? reference.pairingRecipientKeyDigest(pair.publicKey) : value
+        const input = {
+          accountId: '00112233-4455-4677-8899-aabbccddeeff', transferId, challenge: reference.toBase64Url(new Uint8Array(32)),
+          recipientPublicKey: pair.publicKey, sasConfirmed: true as const, flow, scannedRecipientPublicKeyDigest: digest,
+        }
+        const left = await outcomeAsync(() => current.sealAccountSecretForPairing(input as never, new Uint8Array(32)))
+        const right = await outcomeAsync(() => reference.sealAccountSecretForPairing(input as never, new Uint8Array(32)))
+        expect(left.ok ? 'ok' : left).toEqual(right.ok ? 'ok' : right)
+      }), settings(Math.min(RUNS, 2_000)))
+  })
 })
