@@ -67,6 +67,20 @@ validation now runs in the core; `src/` is a thin facade. Mobile (Dart, through
   migrate, its bytes. Byte key inputs and outputs will be removed in the next breaking release.
   The Master Key bytes leave the core only through `exportMasterKeyForDeviceEnvelope` for a
   native biometric envelope.
+- **`credentialHost` returns a host only for an http(s) URL or a bare host** (`host`,
+  `host:port/path`). Text with any other scheme (`mailto:`, `javascript:`, `foo://`) has no
+  host, so a userinfo part can no longer turn it into one.
+- **Removed `sealGeneratorHistory`, `openGeneratorHistory`, `GENERATOR_HISTORY_MAX_BYTES`**
+  and their types. No client uses the local generator history any more.
+- **The account private key is the Member private key** (`member-private-key`); there is no
+  `account-private-key` kind and no `generateAccountKeyPairHandle`.
+- **Script reference payloads** have their own parser, `parseScriptReferencePayload`.
+  `parseGrantPayload` stays the stricter Grant contract and refuses the Discovery fields an
+  explicit Script reference may carry.
+- **Crypto outside the core.** `storeAccountSecretOnDevice`, `loadAccountSecretFromDevice` and
+  `deleteAccountSecretFromDevice` are the only cryptography left in TypeScript: the wrapping key
+  is a non-extractable WebCrypto key kept in IndexedDB, which by design never leaves the browser
+  and so cannot be handled inside the wasm core.
 
 ### Added
 
@@ -77,12 +91,16 @@ validation now runs in the core; `src/` is a thin facade. Mobile (Dart, through
   `generateSigningKeyPairHandle`, `deriveApproverHybridSigningKeyHandle`,
   `exportMasterKeyForDeviceEnvelope`, `importMasterKeyFromDeviceEnvelope`.
 - Account private key wrapper: `sealAccountPrivateKey`, `openAccountPrivateKey`. The wrapped
-  key is the Member private key (`member-private-key`): an X-Wing seed, or the X25519 key of a
-  legacy account. There is no separate account key kind or generator; use
+  key is the Member private key: an X-Wing seed, or the X25519 key of a legacy account; use
   `generateRecipientKeyPairHandle`.
 - Keys under the Vault key as handles: `openVaultDerivedKey`, `openVaultSigningKey`,
   `sealVaultDerivedKey`, `openEntryKey`, `sealEntryKey`, `decryptVaultEnvelopeKey`,
   `encryptVaultEnvelopeKey`, `generateAgentMessageKeyPair`, `generateVaultSigningKey`.
+- `MemberKeyAuthority` for `openVaultProjectionHandle` and `openMemberVaultKeyHandle`: the
+  Member key version and suite from the authenticated account; the public key is derived in the
+  core.
+- Shared unlock: `seal` takes a Master Key handle, `openHandle` returns one.
+- `parseScriptReferencePayload`.
 - `openQrSignInMaterialHandle`: opens an approved QR sign-in claim and checks the Member key
   against the account in one step; the Member private key is a handle.
 - Encrypted Vault/Entry icons: `encryptPresentationAsset`, `decryptPresentationAsset`,

@@ -8,6 +8,8 @@ import { encodeMemberVaultMetadata } from './current-vault-plaintext'
 import { sealVaultEnvelope } from './vault-envelope'
 import {
   openMemberVaultKey,
+  openMemberVaultKeyHandle,
+  openVaultProjectionHandle,
   openMemberVaultMetadata,
   openVaultProjection,
   sealMemberVaultMetadata,
@@ -109,6 +111,24 @@ describe('openVaultProjection', () => {
       expect(vaultKey).toEqual(fixture.vaultKey)
       expect((await openMemberVaultMetadata(fixture.projection, vaultKey)).name).toBe('Personal')
       wipe(vaultKey)
+    } finally {
+      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey as Uint8Array)
+    }
+  })
+
+  it('opens with the account Member key version and refuses a version taken from anywhere else', async () => {
+    const fixture = await createEncryptedVaultProjection()
+    const authority = { keySuiteId: fixture.memberKey.keySuiteId, keyVersion: fixture.memberKey.keyVersion, privateKey: fixture.memberKey.privateKey! }
+    try {
+      const opened = await openVaultProjectionHandle(fixture.projection, authority, memberId)
+      expect(opened.vaultKey.exportBytes()).toEqual(fixture.vaultKey)
+      opened.vaultKey.free()
+      // The envelope names its own recipient version; an account whose current Member key has
+      // another version must not open it.
+      await expect(openVaultProjectionHandle(fixture.projection, { ...authority, keyVersion: authority.keyVersion + 1 }, memberId))
+        .rejects.toThrow('recipient-mismatch')
+      await expect(openMemberVaultKeyHandle(fixture.projection.memberVaultKey, { ...authority, keyVersion: authority.keyVersion + 1 }))
+        .rejects.toThrow('recipient-mismatch')
     } finally {
       wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey as Uint8Array)
     }

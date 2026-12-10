@@ -1,6 +1,7 @@
 import { toCoreJson } from './core/json'
 import { call, coreReady } from './core/wasm'
 import { getCryptoProvider } from './provider/active-provider'
+import { exportAndFree, SecretKeyHandle, type KeyInput } from './key-handle'
 import { fromBase64Url, toBase64Url } from './encoding'
 import {
   generateXWingSeed, XWING_PUBLIC_KEY_BYTES, xwingEncapsulate, xwingPublicKey,
@@ -151,6 +152,9 @@ function rethrow(error: unknown): never {
 
 export interface SharedUnlockRecipientParticipant {
   readonly publicKey: string
+  /** The Master Key as a handle. */
+  openHandle(envelope: unknown): Promise<SecretKeyHandle>
+  /** Transitional byte form of {@link openHandle} (the caller wipes it). */
   open(envelope: unknown): Promise<Uint8Array>
   dispose(): void
 }
@@ -177,11 +181,9 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
     publicKey,
     dispose: state.dispose,
     bind(expectedInput, authorizedTranscriptHash) {
-      return state.bind(expectedInput, (expected, check, take) => ({
-        publicKey,
-        dispose: state.dispose,
-        async open(envelope) {
-          let plain: Uint8Array | undefined
+      return state.bind(expectedInput, (expected, check, take) => {
+        async function openHandle(envelope: unknown): Promise<SecretKeyHandle> {
+          let plain: SecretKeyHandle | undefined
           try {
             take()
             const received = toCoreJson(envelope)
@@ -197,16 +199,22 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
             plain = undefined
             return result
           } catch (error) { return rethrow(error) }
-          finally { if (plain) wipe(plain); state.dispose() }
-        },
-      }))
+          finally { if (plain) plain.free(); state.dispose() }
+        }
+        return {
+          publicKey,
+          dispose: state.dispose,
+          openHandle,
+          open: async (envelope) => exportAndFree(await openHandle(envelope)),
+        }
+      })
     },
   }
 }
 
 export interface SharedUnlockSourceParticipant {
   readonly kemCiphertext: string
-  seal(masterKey: Uint8Array): Promise<SharedUnlockEnvelope>
+  seal(masterKey: KeyInput): Promise<SharedUnlockEnvelope>
   dispose(): void
 }
 /** One encapsulation to the recipient key received over the verified browser route,
@@ -244,19 +252,25 @@ export async function createSharedUnlockSourceOffer(options: OfferOptions & { re
           dispose: state.dispose,
           async seal(masterKey) {
             // Copy before any await so caller mutation cannot change the encrypted MK.
-            let plain: Uint8Array | undefined
+            let plain: SecretKeyHandle | undefined
             try {
               take()
-              if (!(masterKey instanceof Uint8Array) || masterKey.length !== 32) invalid('shape')
-              plain = new Uint8Array(masterKey)
+              if (masterKey instanceof SecretKeyHandle) {
+                if (masterKey.kind !== 'master-key') invalid('shape')
+              } else if (!(masterKey instanceof Uint8Array) || masterKey.length !== 32) {
+                invalid('shape')
+              } else {
+                plain = SecretKeyHandle.importBytes('master-key', masterKey)
+              }
               await coreReady()
               check()
-              const sealed = call((core) => core.sharedUnlockSeal(sharedSecret, transcript, expected.direction, plain!), sharedUnlockError)
+              const key = plain ?? (masterKey as SecretKeyHandle)
+              const sealed = call((core) => core.sharedUnlockSeal(sharedSecret, transcript, expected.direction, key), sharedUnlockError)
               return { protocol: SHARED_UNLOCK_PROTOCOL, suite: SHARED_UNLOCK_SUITE,
                 context: { ...expected }, recipientPublicKey, kemCiphertext,
                 nonce: toBase64Url(sealed.subarray(0, 24)), ciphertext: toBase64Url(sealed.subarray(24)) }
             } catch (error) { return rethrow(error) }
-            finally { if (plain) wipe(plain); state.dispose() }
+            finally { if (plain) plain.free(); state.dispose() }
           },
         }
       })

@@ -132,6 +132,12 @@ Never change the behaviour of an existing operation (KDF params, wire formats) â
 it breaks already-stored data and other clients. See [`AGENTS.md`](./AGENTS.md)
 for the full rules and [`SECURITY.md`](./SECURITY.md) for responsible disclosure.
 
+All cryptography runs in the Rust core (wasm), with one exception: the browser device wrapper
+(`storeAccountSecretOnDevice`, `loadAccountSecretFromDevice`,
+`deleteAccountSecretFromDevice`) encrypts the Account Secret under a non-extractable WebCrypto
+AES-GCM key kept in IndexedDB. Such a key never leaves the browser by design, so the core cannot
+hold it; the wrapper stays a WebCrypto adapter.
+
 Rust dependency exceptions in [`rust/deny.toml`](./rust/deny.toml) are dated and
 enforced by `scripts/check_advisory_expiry.py`. RUSTSEC-2026-0173 (unmaintained
 `proc-macro-error2`) is ignored until 2027-03-31: it is a compile-time

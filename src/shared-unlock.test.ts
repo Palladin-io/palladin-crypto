@@ -1,3 +1,4 @@
+import { SecretKeyHandle } from './key-handle'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import rawFixture from '../vectors/protocol/shared-unlock/v2/fixtures.json'
 import rawNegative from '../vectors/protocol/shared-unlock/v2/negative-fixtures.json'
@@ -137,6 +138,21 @@ for (const vector of fixture.positive) {
       const masterKey = bytes(vector.synthetic.masterKey)
       const envelope = await source.bind(expected, transcriptHash).seal(masterKey)
       expect(await offer.bind(expected, transcriptHash).open(envelope)).toEqual(masterKey)
+    })
+    it('round-trips a Master Key handle without bytes and refuses another key kind', async () => {
+      const offer = await createSharedUnlockRecipientOffer({ assertCurrent: () => {}, now: () => vector.nowMs })
+      const source = await createSharedUnlockSourceOffer({ recipientPublicKey: offer.publicKey, assertCurrent: () => {}, now: () => vector.nowMs })
+      const transcriptHash = await hashSharedUnlockTranscript(expected, offer.publicKey, source.kemCiphertext)
+      const masterKey = SecretKeyHandle.importBytes('master-key', bytes(vector.synthetic.masterKey))
+      const envelope = await source.bind(expected, transcriptHash).seal(masterKey)
+      const opened = await offer.bind(expected, transcriptHash).openHandle(envelope)
+      expect(opened.kind).toBe('master-key')
+      expect(opened.matches(masterKey)).toBe(true)
+      const other = await createSharedUnlockSourceOffer({ recipientPublicKey: offer.publicKey, assertCurrent: () => {}, now: () => vector.nowMs })
+      const vaultKey = SecretKeyHandle.importBytes('vault-key', bytes(vector.synthetic.masterKey))
+      const otherHash = await hashSharedUnlockTranscript(expected, offer.publicKey, other.kemCiphertext)
+      expect(await codeOf(() => other.bind(expected, otherHash).seal(vaultKey))).toBe('shape')
+      for (const handle of [masterKey, opened, vaultKey]) handle.free()
     })
     it('rejects replay, including concurrent consume', async () => {
       const participant = await recipient()

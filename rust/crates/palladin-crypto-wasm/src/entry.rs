@@ -518,6 +518,16 @@ fn member_publication(
     private_key: Option<Vec<u8>>,
 ) -> Option<RecipientPublication> {
     let meta = json(recipient_json);
+    // Without a public key the recipient is the caller's own Member key: its public key comes
+    // from the private key and its version from the authenticated account state.
+    let public_key = public_key.or_else(|| {
+        let suite = meta["keySuiteId"].as_str()?;
+        palladin_crypto::key_wrapper_api::derive_recipient_public_key(
+            suite,
+            private_key.as_deref()?,
+        )
+        .ok()
+    });
     meta.is_object().then(|| RecipientPublication {
         key_suite_id: meta["keySuiteId"].clone(),
         key_kind: meta["keyKind"].clone(),
@@ -764,10 +774,15 @@ pub fn shared_unlock_seal(
     shared_secret: &[u8],
     transcript: &[u8],
     direction: &str,
-    master_key: &[u8],
+    master_key: &SecretKeyHandle,
 ) -> Result<Vec<u8>, JsError> {
-    shared_unlock::seal(shared_secret, transcript, direction, master_key)
-        .map_err(shared_unlock_error)
+    shared_unlock::seal(
+        shared_secret,
+        transcript,
+        direction,
+        master_key.bytes(&[KeyKind::MasterKey])?,
+    )
+    .map_err(shared_unlock_error)
 }
 
 #[wasm_bindgen(js_name = sharedUnlockCheckEnvelope)]
@@ -794,7 +809,7 @@ pub fn shared_unlock_open_envelope(
     expected_json: &str,
     recipient_public_key: &str,
     authorized_hash_json: &str,
-) -> Result<Vec<u8>, JsError> {
+) -> Result<SecretKeyHandle, JsError> {
     shared_unlock::open_envelope(
         seed,
         &json(envelope_json),
@@ -802,8 +817,8 @@ pub fn shared_unlock_open_envelope(
         recipient_public_key,
         &json(authorized_hash_json),
     )
-    .map(|plaintext| plaintext.to_vec())
     .map_err(shared_unlock_error)
+    .and_then(|plaintext| SecretKeyHandle::wrap(KeyKind::MasterKey, plaintext))
 }
 
 use palladin_crypto::entry_share;
