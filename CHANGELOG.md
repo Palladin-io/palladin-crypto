@@ -76,7 +76,13 @@ validation now runs in the core; `src/` is a thin facade. Mobile (Dart, through
   `openKeyHandle`, `openMemberVaultKeyHandle`, `openVaultProjectionHandle`,
   `generateSigningKeyPairHandle`, `deriveApproverHybridSigningKeyHandle`,
   `exportMasterKeyForDeviceEnvelope`, `importMasterKeyFromDeviceEnvelope`.
-- Account private key wrapper: `sealAccountPrivateKey`, `openAccountPrivateKey`.
+- Account private key wrapper: `sealAccountPrivateKey`, `openAccountPrivateKey`. The wrapped
+  key is the Member private key (`member-private-key`): an X-Wing seed, or the X25519 key of a
+  legacy account. There is no separate account key kind or generator; use
+  `generateRecipientKeyPairHandle`.
+- Keys under the Vault key as handles: `openVaultDerivedKey`, `openVaultSigningKey`,
+  `sealVaultDerivedKey`, `openEntryKey`, `sealEntryKey`, `decryptVaultEnvelopeKey`,
+  `encryptVaultEnvelopeKey`, `generateAgentMessageKeyPair`, `generateVaultSigningKey`.
 - Encrypted Vault/Entry icons: `encryptPresentationAsset`, `decryptPresentationAsset`,
   `validatePresentationAsset`, `PresentationAssetError`, `MAXIMUM_ICON_PLAINTEXT_BYTES`,
   `MAXIMUM_ENCRYPTED_ASSET_BYTES`.

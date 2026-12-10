@@ -142,7 +142,6 @@ pub fn key_wrapper_public_key(
 ) -> Result<Vec<u8>, JsError> {
     let private_key = private_key.bytes(&[
         KeyKind::MemberPrivateKey,
-        KeyKind::AccountPrivateKey,
         KeyKind::VaultAgentMessagePrivateKey,
         KeyKind::ApproverMessagePrivateKey,
     ])?;

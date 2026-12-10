@@ -249,7 +249,7 @@ pub fn qr_sign_in_seal(
         &session,
         served_challenge,
         recipient_public_key.as_deref(),
-        Some(member_private_key.bytes(&[KeyKind::MemberPrivateKey, KeyKind::AccountPrivateKey])?),
+        Some(member_private_key.bytes(&[KeyKind::MemberPrivateKey])?),
         member_key_version,
         member_key_suite_id.as_deref(),
         account_secret,

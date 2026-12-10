@@ -81,29 +81,17 @@ pub fn encode_crockford_bits(bytes: &[u8], bit_length: usize) -> String {
     account_kdf::encode_crockford_bits(bytes, bit_length)
 }
 
-/// A new account X25519 key pair (registration).
-#[wasm_bindgen(js_name = generateAccountKeyPair)]
-pub fn generate_account_key_pair() -> Result<crate::handle::KeyPairHandle, JsError> {
-    let (public_key, private_key) =
-        palladin_crypto::account_private_key::generate_account_key_pair()
-            .map_err(|_| error("Error", "randomness unavailable"))?;
-    Ok(crate::handle::KeyPairHandle::new(
-        public_key.to_vec(),
-        SecretKeyHandle::from_key(private_key),
-    ))
-}
-
-const WRAPPING_KINDS: [KeyKind; 2] = [KeyKind::MasterKey, KeyKind::RecoveryKey];
-
-/// `nonce || secretbox` of the 32-byte account private key under the MK or RK.
+/// `nonce || secretbox` of the Member private key (the account private key) under the MK or RK.
 #[wasm_bindgen(js_name = sealAccountPrivateKey)]
 pub fn seal_account_private_key(
     private_key: &SecretKeyHandle,
     wrapping_key: &SecretKeyHandle,
 ) -> Result<Vec<u8>, JsError> {
-    palladin_crypto::account_private_key::seal_account_private_key(
-        private_key.bytes(&[KeyKind::AccountPrivateKey])?,
-        wrapping_key.bytes(&WRAPPING_KINDS)?,
+    private_key.bytes(&[KeyKind::MemberPrivateKey])?;
+    wrapping_key.bytes(&[KeyKind::MasterKey, KeyKind::RecoveryKey])?;
+    palladin_crypto::account_private_key::seal_member_private_key(
+        private_key.key(),
+        wrapping_key.key(),
     )
     .map_err(|_| {
         error(
@@ -113,23 +101,22 @@ pub fn seal_account_private_key(
     })
 }
 
+/// The account private key as a Member private key handle.
 #[wasm_bindgen(js_name = openAccountPrivateKey)]
 pub fn open_account_private_key(
     sealed: &[u8],
     wrapping_key: &SecretKeyHandle,
 ) -> Result<SecretKeyHandle, JsError> {
     use palladin_crypto::CryptoError;
-    let key = palladin_crypto::account_private_key::open_account_private_key(
-        sealed,
-        wrapping_key.bytes(&WRAPPING_KINDS)?,
-    )
-    .map_err(|error_value| match error_value {
-        CryptoError::InvalidLength => {
-            error("RangeError", "Invalid account private key wrapper length")
-        }
-        _ => error("Error", "ciphertext cannot be decrypted using that key"),
-    })?;
-    SecretKeyHandle::wrap(KeyKind::AccountPrivateKey, key)
+    wrapping_key.bytes(&[KeyKind::MasterKey, KeyKind::RecoveryKey])?;
+    palladin_crypto::account_private_key::open_member_private_key(sealed, wrapping_key.key())
+        .map(SecretKeyHandle::from_key)
+        .map_err(|error_value| match error_value {
+            CryptoError::InvalidLength => {
+                error("RangeError", "Invalid account private key wrapper length")
+            }
+            _ => error("Error", "ciphertext cannot be decrypted using that key"),
+        })
 }
 
 /// The Identity KDF outputs: the auth credential for the server and the Master Key handle,

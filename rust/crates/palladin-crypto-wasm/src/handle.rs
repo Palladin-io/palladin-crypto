@@ -22,7 +22,7 @@ fn kind(name: &str) -> Result<KeyKind, JsError> {
 /// A key-wrapper recipient private key for the byte-oriented publication types.
 pub(crate) fn recipient_key(handle: &SecretKeyHandle) -> Result<Vec<u8>, JsError> {
     handle
-        .bytes(&[KeyKind::MemberPrivateKey, KeyKind::AccountPrivateKey])
+        .bytes(&[KeyKind::MemberPrivateKey])
         .map(<[u8]>::to_vec)
 }
 

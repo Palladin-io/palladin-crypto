@@ -11,8 +11,6 @@ import { deriveSigningPublicKey, generateSigningKeyPairHandle } from './signatur
 import recoveryVectors from '../vectors/local/recovery-key-v1/vectors.json'
 import { deriveRecoveryKeyHandle } from './argon2'
 import { deriveRecipientPublicKey, generateRecipientKeyPairHandle } from './key-wrapper/key-wrapper'
-import { generateAccountKeyPairHandle } from './account-private-key'
-import { LibsodiumProvider } from './provider/libsodium-provider'
 import { exportMasterKeyForDeviceEnvelope, importMasterKeyFromDeviceEnvelope, KeyHandleError, SecretKeyHandle } from './key-handle'
 
 const accountId = '0190a3c4-1111-7aaa-8bbb-000000000001'
@@ -41,7 +39,7 @@ describe('secret key handles', () => {
     const master = importMasterKeyFromDeviceEnvelope(opened)
     expect(opened.every((byte) => byte === 0)).toBe(true)
     const privateKey = openAccountPrivateKeyHandle(fromBase64Url(vector.sealed), master)
-    expect(privateKey.kind).toBe('account-private-key')
+    expect(privateKey.kind).toBe('member-private-key')
     expect(openAccountPrivateKey(sealAccountPrivateKey(privateKey, master), master)).toEqual(fromBase64Url(vector.privateKey))
     expect(() => exportMasterKeyForDeviceEnvelope(privateKey)).toThrow(KeyHandleError)
     expect(() => sealAccountPrivateKey(master, master)).toThrow(expect.objectContaining({ code: 'key-kind' }))
@@ -87,17 +85,15 @@ describe('secret key handles', () => {
     for (const handle of [recoveryKey, same, otherKind]) handle.free()
   })
 
-  it('generate Member and account key pairs whose private keys stay in the core', async () => {
+  it('generate a Member key pair whose private key the account wrapper seals and reopens as the same kind', async () => {
     const member = await generateRecipientKeyPairHandle()
     expect(member.privateKey.kind).toBe('member-private-key')
     expect(await deriveRecipientPublicKey(member.keySuiteId, member.privateKey)).toEqual(member.publicKey)
-    const account = await generateAccountKeyPairHandle()
-    expect(account.privateKey.kind).toBe('account-private-key')
-    const master = SecretKeyHandle.importBytes('master-key', new Uint8Array(32).fill(4))
-    const privateBytes = openAccountPrivateKey(sealAccountPrivateKey(account.privateKey, master), master)
-    const provider = new LibsodiumProvider()
-    await provider.ready()
-    expect(provider.scalarMultBase(privateBytes)).toEqual(account.publicKey)
-    for (const handle of [member.privateKey, account.privateKey, master]) handle.free()
+    const recovery = SecretKeyHandle.importBytes('recovery-key', new Uint8Array(32).fill(4))
+    const reopened = openAccountPrivateKeyHandle(sealAccountPrivateKey(member.privateKey, recovery, 'recovery-key'), recovery, 'recovery-key')
+    expect(reopened.kind).toBe('member-private-key')
+    expect(reopened.matches(member.privateKey)).toBe(true)
+    expect(await deriveRecipientPublicKey(member.keySuiteId, reopened)).toEqual(member.publicKey)
+    for (const handle of [member.privateKey, reopened, recovery]) handle.free()
   })
 })
