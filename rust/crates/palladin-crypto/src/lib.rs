@@ -47,6 +47,7 @@ pub mod unicode {
 }
 pub mod vault_entry;
 pub mod vault_key_wrapping;
+pub mod vault_keys;
 pub mod vault_object;
 pub mod vault_plaintext;
 mod vault_signing;

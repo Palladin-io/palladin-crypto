@@ -571,6 +571,35 @@ pub fn open_member_vault_key(
     })
 }
 
+/// The Entry DEK of an `entryDekByVk` envelope, for the caller's Entry coordinates, as a handle.
+pub fn open_entry_key(
+    entry_key: &Value,
+    vault_key: &[u8],
+    expected: &Value,
+) -> Result<crate::key_handle::SecretKey, JsError> {
+    let descriptor = entry_key.get("descriptor").unwrap_or(&Value::Null);
+    assert_entry_envelope(descriptor, expected, ENTRY_DEK_BY_VK)?;
+    let wrap_key = derived(vault_key, descriptor)?;
+    let wrapping = json!({ "wrappingVkVersion": descriptor["binding"]["wrappingVaultKeyVersion"] });
+    let dek = open_vault_envelope(entry_key, wrap_key.as_slice(), Some(&wrapping))?;
+    crate::key_handle::SecretKey::new(crate::key_handle::KeyKind::EntryKey, dek)
+        .map_err(|_| error("Entry DEK must be 32 bytes"))
+}
+
+/// Seals an Entry DEK handle under the Vault key for an `entryDekByVk` descriptor.
+pub fn seal_entry_key(
+    vault_key: &[u8],
+    descriptor: &Value,
+    entry_key: &crate::key_handle::SecretKey,
+) -> Result<Value, JsError> {
+    let dek = entry_key
+        .require(&[crate::key_handle::KeyKind::EntryKey])
+        .map_err(|_| error("key-kind"))?;
+    let wrap_key = derived(vault_key, descriptor)?;
+    let wrapping = json!({ "wrappingVkVersion": descriptor["binding"]["wrappingVaultKeyVersion"] });
+    seal_vault_envelope(descriptor, dek, wrap_key.as_slice(), Some(&wrapping))
+}
+
 /// `sealVaultDerivedEnvelope`: seals under the Vault-key (or other root) subkey of the
 /// descriptor, with the VK-version binding when the descriptor carries one.
 pub fn seal_vault_derived_envelope(

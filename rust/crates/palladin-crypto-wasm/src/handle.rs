@@ -35,6 +35,10 @@ impl SecretKeyHandle {
         SecretKey::new(kind, bytes).map(Self).map_err(handle_error)
     }
 
+    pub(crate) fn key(&self) -> &SecretKey {
+        &self.0
+    }
+
     pub(crate) fn bytes(&self, kinds: &[KeyKind]) -> Result<&[u8], JsError> {
         self.0.require(kinds).map_err(handle_error)
     }
@@ -115,6 +119,38 @@ impl KeyPairHandle {
     #[must_use]
     pub fn public_key(&self) -> Vec<u8> {
         self.public_key.clone()
+    }
+
+    #[wasm_bindgen(js_name = takePrivateKey)]
+    pub fn take_private_key(&mut self) -> Result<SecretKeyHandle, JsError> {
+        self.private_key
+            .take()
+            .ok_or_else(|| handle_error(KeyHandleError::WrongKind))
+    }
+}
+
+/// A signing key publication with its private key handle, taken once.
+#[wasm_bindgen]
+pub struct PublishedSigningKey {
+    publication: String,
+    private_key: Option<SecretKeyHandle>,
+}
+
+impl PublishedSigningKey {
+    pub(crate) fn new(publication: String, private_key: SecretKeyHandle) -> Self {
+        Self {
+            publication,
+            private_key: Some(private_key),
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl PublishedSigningKey {
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn publication(&self) -> String {
+        self.publication.clone()
     }
 
     #[wasm_bindgen(js_name = takePrivateKey)]

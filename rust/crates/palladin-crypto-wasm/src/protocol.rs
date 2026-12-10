@@ -9,7 +9,9 @@ use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
 
 use crate::error;
-use crate::handle::{KeyPairHandle, SecretKeyHandle, handle_error, recipient_key};
+use crate::handle::{
+    KeyPairHandle, PublishedSigningKey, SecretKeyHandle, handle_error, recipient_key,
+};
 use palladin_crypto::key_handle::{KeyHandleError, KeyKind};
 
 pub(crate) fn json(text: &str) -> Value {
@@ -138,11 +140,13 @@ pub fn key_wrapper_public_key(
     suite_id: &str,
     private_key: &SecretKeyHandle,
 ) -> Result<Vec<u8>, JsError> {
-    key_wrapper_api::derive_recipient_public_key(
-        suite_id,
-        &Zeroizing::new(recipient_key(private_key)?),
-    )
-    .map_err(wrapper_error)
+    let private_key = private_key.bytes(&[
+        KeyKind::MemberPrivateKey,
+        KeyKind::AccountPrivateKey,
+        KeyKind::VaultAgentMessagePrivateKey,
+        KeyKind::ApproverMessagePrivateKey,
+    ])?;
+    key_wrapper_api::derive_recipient_public_key(suite_id, private_key).map_err(wrapper_error)
 }
 
 /// A new Member recipient key pair of `suite_id` (registration, Member key rotation).
@@ -686,4 +690,154 @@ pub fn seal_vault_derived_envelope(
     )
     .map(|envelope| envelope.to_string())
     .map_err(vault_protocol_error)
+}
+
+use palladin_crypto::vault_keys;
+
+fn kind_named(name: &str) -> Result<KeyKind, JsError> {
+    KeyKind::from_name(name).ok_or_else(|| handle_error(KeyHandleError::WrongKind))
+}
+
+/// The Vault Discovery key or Vault Agent Message private key (`kind`) under the Vault key, as a
+/// handle. `expected_json` holds `organizationId`, `vaultId` and `keyVersion` from authenticated state.
+#[wasm_bindgen(js_name = openVaultDerivedKey)]
+pub fn open_vault_derived_key(
+    envelope_json: &str,
+    vault_key: &SecretKeyHandle,
+    expected_json: &str,
+    kind: &str,
+) -> Result<SecretKeyHandle, JsError> {
+    vault_keys::open_vault_derived_key(
+        &json(envelope_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(expected_json),
+        kind_named(kind)?,
+    )
+    .map(SecretKeyHandle::from_key)
+    .map_err(vault_protocol_error)
+}
+
+/// The Vault signing key under the Vault key, bound to its authenticated publication.
+#[wasm_bindgen(js_name = openVaultSigningKey)]
+pub fn open_vault_signing_key(
+    envelope_json: &str,
+    vault_key: &SecretKeyHandle,
+    expected_json: &str,
+    publication_json: &str,
+) -> Result<SecretKeyHandle, JsError> {
+    vault_keys::open_vault_signing_key(
+        &json(envelope_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(expected_json),
+        &json(publication_json),
+    )
+    .map(SecretKeyHandle::from_key)
+    .map_err(vault_protocol_error)
+}
+
+/// A fresh hybrid Vault signing key of `key_version` (Vault creation, rotation).
+#[wasm_bindgen(js_name = generateVaultSigningKey)]
+pub fn generate_vault_signing_key(key_version_json: &str) -> Result<PublishedSigningKey, JsError> {
+    let (publication, key) = vault_keys::generate_vault_signing_key(&json(key_version_json))
+        .map_err(vault_protocol_error)?;
+    Ok(PublishedSigningKey::new(
+        publication.to_string(),
+        SecretKeyHandle::from_key(key),
+    ))
+}
+
+#[wasm_bindgen(js_name = sealVaultDerivedKey)]
+pub fn seal_vault_derived_key(
+    vault_key: &SecretKeyHandle,
+    descriptor_json: &str,
+    key: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    vault_keys::seal_vault_derived_key(
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(descriptor_json),
+        key.key(),
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(vault_protocol_error)
+}
+
+/// The Entry DEK of an `entryDekByVk` envelope for the caller's coordinates, as a handle.
+#[wasm_bindgen(js_name = openEntryKey)]
+pub fn open_entry_key(
+    entry_key_json: &str,
+    vault_key: &SecretKeyHandle,
+    expected_json: &str,
+) -> Result<SecretKeyHandle, JsError> {
+    palladin_crypto::vault_entry::open_entry_key(
+        &json(entry_key_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(expected_json),
+    )
+    .map(SecretKeyHandle::from_key)
+    .map_err(vault_protocol_error)
+}
+
+#[wasm_bindgen(js_name = sealEntryKey)]
+pub fn seal_entry_key(
+    vault_key: &SecretKeyHandle,
+    descriptor_json: &str,
+    entry_key: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    palladin_crypto::vault_entry::seal_entry_key(
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(descriptor_json),
+        entry_key.key(),
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(vault_protocol_error)
+}
+
+/// A per-envelope key profile opened into a handle of `kind`.
+#[wasm_bindgen(js_name = decryptVaultEnvelopeKey)]
+pub fn decrypt_vault_envelope_key(
+    profile: &str,
+    envelope_json: &str,
+    key: &SecretKeyHandle,
+    expected_context_json: &str,
+    minimum_generation_json: &str,
+    kind: &str,
+) -> Result<SecretKeyHandle, JsError> {
+    vault_keys::decrypt_vault_envelope_key(
+        profile,
+        &json(envelope_json),
+        key.bytes(&ENVELOPE_KEY_KINDS)?,
+        &json(expected_context_json),
+        &json(minimum_generation_json),
+        kind_named(kind)?,
+    )
+    .map(SecretKeyHandle::from_key)
+    .map_err(vault_protocol_error)
+}
+
+#[wasm_bindgen(js_name = encryptVaultEnvelopeKey)]
+pub fn encrypt_vault_envelope_key(
+    profile: &str,
+    context_json: &str,
+    key: &SecretKeyHandle,
+    wrapping_key: &SecretKeyHandle,
+) -> Result<Vec<String>, JsError> {
+    vault_keys::encrypt_vault_envelope_key(
+        profile,
+        &json(context_json),
+        key.key(),
+        wrapping_key.bytes(&ENVELOPE_KEY_KINDS)?,
+    )
+    .map(|(nonce, ciphertext)| vec![nonce, ciphertext])
+    .map_err(vault_protocol_error)
+}
+
+/// A new Vault Agent Message key pair (Vault creation, rotation).
+#[wasm_bindgen(js_name = generateAgentMessageKeyPair)]
+pub fn generate_agent_message_key_pair(suite_id: &str) -> Result<KeyPairHandle, JsError> {
+    let (public_key, private_key) =
+        vault_keys::generate_agent_message_key_pair(suite_id).map_err(vault_protocol_error)?;
+    Ok(KeyPairHandle::new(
+        public_key,
+        SecretKeyHandle::from_key(private_key),
+    ))
 }
