@@ -80,7 +80,12 @@ export function buildCanonicalGrantEnvelopeV2(input: BuildGrantEnvelopeInput) {
   return buildGrantEnvelope(input, 2)
 }
 
-async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2) {
+/** GrantPayload v3 (v2 plus custom field labels). Requires a v3-capable Agent runtime. */
+export function buildCanonicalGrantEnvelopeV3(input: BuildGrantEnvelopeInput) {
+  return buildGrantEnvelope(input, 3)
+}
+
+async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2 | 3) {
   const { secret, ...fields } = input
   // `Date.parse` semantics stay in TypeScript; the core receives the resulting instant.
   // An unparsable expiry is reported by the core at the contract's position in the checks.
