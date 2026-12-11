@@ -230,3 +230,14 @@ pub fn x25519_seed_key_pair(seed: &[u8]) -> Result<Vec<u8>, JsError> {
     pair.extend_from_slice(&public_key);
     Ok(pair)
 }
+
+/// The AgentDiscovery plaintext under the Vault Discovery key, as the agent opens it.
+#[wasm_bindgen(js_name = openAgentDiscoveryEnvelope)]
+pub fn open_agent_discovery_envelope(
+    envelope_json: &str,
+    vault_discovery_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    vault_entry::open_agent_discovery_envelope(&json(envelope_json), vault_discovery_key)
+        .map(|plaintext| plaintext.to_vec())
+        .map_err(core_error)
+}

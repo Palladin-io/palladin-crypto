@@ -1,3 +1,4 @@
+import { openScriptExecutionPackageAsAgent } from './test-vectors'
 import { describe, expect, it } from 'vitest'
 import { generateRecipientKeyPair } from './key-wrapper/key-wrapper'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
@@ -222,6 +223,8 @@ describe('Script execution package', () => {
         expect(sealed.grantId).toBe(input.grantId)
       }
       opened = await openScriptExecutionPackage(sealed, recipient, expectedContext(signer.publicKey, sealed, sealed.scriptRevision))
+      // The agent simulation of the test package opens the same package to the same result.
+      expect(openScriptExecutionPackageAsAgent(sealed, recipient, expectedContext(signer.publicKey, sealed, sealed.scriptRevision))).toEqual(opened)
       // A discovery field is runtime-only in a Script reference (script-execution v1 modeBinding),
       // which the closed per-field GrantPayload v1 parser does not admit.
       const user = JSON.parse(new TextDecoder().decode(opened.entries.find((entry) => entry.entryId === userEntryId)!.encodedGrantPayload))

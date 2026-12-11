@@ -1,3 +1,4 @@
+import { openAgentDiscoveryAsAgent } from './test-vectors'
 import { describe, expect, it, vi } from 'vitest'
 import { openCurrentMemberSecret, openMemberIndex, openMemberSecret, sealCanonicalEntry, sealCurrentCanonicalEntry } from './entry-protocol'
 import { deriveVaultSubkey } from './hkdf'
@@ -38,6 +39,8 @@ describe('canonical Entry protocol', () => {
         .resolves.toMatchObject({ entryType: 'key', memberLabel: 'API key' })
       expect(envelopes.agentDiscovery).not.toBeNull()
       expect(JSON.stringify(projectAgentDiscovery(secret))).not.toContain('https://example.test/key')
+      expect(openAgentDiscoveryAsAgent(envelopes.agentDiscovery as never, discoveryKey)).toEqual(projectAgentDiscovery(secret))
+      expect(() => openAgentDiscoveryAsAgent(envelopes.agentDiscovery as never, vaultKey)).toThrow()
       await expect(projectGrantPayload(secret, ['key.url'])).resolves.toMatchObject({
         fields: [{ id: 'key.url', kind: 'url', mode: 'value', value: 'https://example.test/key' }],
       })

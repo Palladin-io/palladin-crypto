@@ -109,7 +109,9 @@ validation now runs in the core; `src/` is a thin facade. Mobile (Dart, through
 - `@palladin/crypto-testing` (`testing/`, `npm run build:testing`): a separate, test-only
   devDependency released at the same version, with the `test-vectors` core build for consumers'
   fixture tests: explicit-nonce and explicit-randomness seals, `aeadXChaChaSealWithNonce`,
-  `x25519SeedKeyPair`. Never a production dependency.
+  `x25519SeedKeyPair`, and agent simulation (`generateAgentKeyPair`,
+  `openScriptExecutionPackageAsAgent`, `openGrantEnvelopeAsAgent`, `openAgentDiscoveryAsAgent`).
+  Never a production dependency.
 - `openQrSignInMaterialHandle` is exported from the package entry.
 - `openQrSignInMaterialHandle`: opens an approved QR sign-in claim and checks the Member key
   against the account in one step; the Member private key is a handle.

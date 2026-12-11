@@ -25,6 +25,16 @@ import { aeadXChaChaSealWithNonce, x25519SeedKeyPair } from '@palladin/crypto-te
 | `sharedUnlockSealWithNonce(…)` | Shared unlock Master Key envelope |
 | `nfcNormalizeAll(strings)` | The core's NFC check and normalization |
 
+Agent and server simulation for end-to-end harnesses. Keys here are plain bytes of this
+package's own core and never mix with `@palladin/crypto` handles:
+
+| Export | Purpose |
+|--------|---------|
+| `generateAgentKeyPair(keySuiteId?)` | A fresh agent encryption key pair |
+| `openScriptExecutionPackageAsAgent(package, agent, expected)` | A Script execution package as the recipient agent opens it |
+| `openGrantEnvelopeAsAgent(envelope, agent, expected)` | The GrantPayload bytes of a delivery-bound Grant envelope |
+| `openAgentDiscoveryAsAgent(envelope, vaultDiscoveryKey)` | An Entry's AgentDiscovery under the Vault Discovery key |
+
 The module embeds its own core and initializes it on first use; it does not need `init()`.
 Errors are instances of this package's own copies of the error classes, so match them by
 `name` and `code`, not with `instanceof` against `@palladin/crypto`.
