@@ -40,6 +40,7 @@ pub fn plaintext_encode(kind: String, value_json: String) -> CryptoResult<Vec<u8
         "agentDiscovery" => plaintext::encode_agent_discovery(&value),
         "grantPayload" => plaintext::encode_grant_payload(&value),
         "grantPayloadV2" => plaintext::encode_grant_payload_v2(&value),
+        "grantPayloadV3" => plaintext::encode_grant_payload_v3(&value),
         "scriptReferencePayload" => plaintext::encode_script_reference_payload(&value),
         _ => {
             return Err(PalladinCryptoException::new(
@@ -62,6 +63,7 @@ pub fn plaintext_parse(kind: String, bytes: Vec<u8>) -> CryptoResult<String> {
         "agentDiscovery" => plaintext::parse_agent_discovery(&bytes),
         "grantPayload" => plaintext::parse_grant_payload(&bytes),
         "grantPayloadV2" => plaintext::parse_grant_payload_v2(&bytes),
+        "grantPayloadV3" => plaintext::parse_grant_payload_v3(&bytes),
         _ => {
             return Err(PalladinCryptoException::new(
                 "TypeError",
@@ -82,29 +84,31 @@ pub fn plaintext_project(
 ) -> CryptoResult<String> {
     let secret_json = Zeroizing::new(secret_json);
     let secret = plaintext::checked_member_secret(&json(&secret_json)).map_err(plaintext_error)?;
-    let projected = match kind.as_str() {
-        "memberIndex" => plaintext::project_member_index(&secret).map(|value| to_json(&value)),
-        "agentDiscovery" => plaintext::project_agent_discovery(&secret)
-            .map(|value| value.map_or_else(|| "null".to_owned(), |value| to_json(&value))),
-        "grantPayload" => plaintext::project_grant_payload(&secret, &field_ids, now_ms)
-            .map(|value| to_json(&value)),
-        "grantPayloadV2" => {
-            plaintext::project_grant_payload_v2(&secret, &field_ids).map(|value| to_json(&value))
-        }
-        "scriptReferencePayload" => {
-            plaintext::project_script_reference_payload(&secret, &field_ids, now_ms)
-                .map(|value| to_json(&value))
-        }
-        "grantableFieldIds" => {
-            Ok(Value::from(plaintext::list_grantable_field_ids(&secret)).to_string())
-        }
-        _ => {
-            return Err(PalladinCryptoException::new(
-                "TypeError",
-                "Unknown Vault plaintext projection",
-            ));
-        }
-    };
+    let projected =
+        match kind.as_str() {
+            "memberIndex" => plaintext::project_member_index(&secret).map(|value| to_json(&value)),
+            "agentDiscovery" => plaintext::project_agent_discovery(&secret)
+                .map(|value| value.map_or_else(|| "null".to_owned(), |value| to_json(&value))),
+            "grantPayload" => plaintext::project_grant_payload(&secret, &field_ids, now_ms)
+                .map(|value| to_json(&value)),
+            "grantPayloadV2" => plaintext::project_grant_payload_v2(&secret, &field_ids)
+                .map(|value| to_json(&value)),
+            "grantPayloadV3" => plaintext::project_grant_payload_v3(&secret, &field_ids)
+                .map(|value| to_json(&value)),
+            "scriptReferencePayload" => {
+                plaintext::project_script_reference_payload(&secret, &field_ids, now_ms)
+                    .map(|value| to_json(&value))
+            }
+            "grantableFieldIds" => {
+                Ok(Value::from(plaintext::list_grantable_field_ids(&secret)).to_string())
+            }
+            _ => {
+                return Err(PalladinCryptoException::new(
+                    "TypeError",
+                    "Unknown Vault plaintext projection",
+                ));
+            }
+        };
     projected.map_err(plaintext_error)
 }
 
