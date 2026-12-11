@@ -139,10 +139,12 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   `assertMinimumGeneration`, `VAULT_PROTOCOL_VERSION`, `VAULT_ALGORITHM_SUITE`, and the byte
   helpers `concatBytes`, `encodeU16`, `encodeU32`, `encodeU64`, `encodeUtf8`, `encodeHex`,
   `decodeHex`, `decodeUuid`, `encodeBase64Url`, `decodeBase64Url`.
-- GrantPayload v3 (v2 plus the Member's label on every granted custom field, as in 0.17.3):
-  `projectGrantPayloadV3`, `encodeGrantPayloadV3`, `parseGrantPayloadV3`,
-  `projectCanonicalGrantPayloadV3`, `buildCanonicalGrantEnvelopeV3`. A decomposed label is carried
-  in NFC, as the MemberSecret model normalizes structural text.
+- GrantPayload v3 (v2 plus the Member's label on every granted custom field), carried over from
+  0.17.3 (#48, maintenance line `release/0.17.x`, merged into this line) and implemented in the
+  Rust core: `projectGrantPayloadV3`, `encodeGrantPayloadV3`, `parseGrantPayloadV3`,
+  `projectCanonicalGrantPayloadV3`, `buildCanonicalGrantEnvelopeV3`. Unlike 0.17.3, the whole
+  MemberSecret is validated before projection, and a decomposed label is carried in NFC, as the
+  MemberSecret model normalizes structural text.
 - Grant and Script payloads: `projectGrantPayloadV2`, `encodeGrantPayloadV2`,
   `parseGrantPayloadV2`, `projectScriptReferencePayload`, `encodeScriptReferencePayload`,
   `parseScriptReferencePayload`, `grantPayloadPolicyFieldId`.
