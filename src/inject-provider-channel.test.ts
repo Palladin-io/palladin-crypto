@@ -4,11 +4,11 @@ import { fromBase64Url } from './encoding'
 import {
   InjectChannelError,
   createInjectClientSession,
-  createInjectClientSessionWithMaterial,
   parseInjectSessionOffer,
   type InjectSecureFrame,
   type InjectSessionReady,
 } from './inject-provider-channel'
+import { createInjectClientSessionWithMaterial } from './testing/protocol-vectors'
 
 const hex = (value: string) => Uint8Array.from(value.match(/../g) ?? [], (pair) => parseInt(pair, 16))
 const utf8 = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))

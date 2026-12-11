@@ -1,8 +1,5 @@
 import { call } from './core/wasm'
-import { fromBase64Url, toBase64Url } from './encoding'
-import { generateXWingSeed, XWING_PUBLIC_KEY_BYTES, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
-import { equalBytes } from './key-wrapper/suites/x25519-sealed-box-v1'
-import { sha256Digest } from './portable-sha256'
+import { generateXWingSeed, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
 import { getCryptoProvider } from './provider/active-provider'
 import { singleUseSession } from './single-use-session'
 
@@ -57,21 +54,11 @@ export interface PairingEnvelope {
   ciphertext: string
 }
 
-const QR_PREFIX = { 'recipient-shows-qr': 'palladin-pair:v2:r:', 'sender-shows-qr': 'palladin-pair:v2:s:' } as const
-const TRANSFER_ID_BYTES = 16
-const CHALLENGE_BYTES = 32
-const DIGEST_BYTES = 32
 const ENVELOPE_FIELDS = 'ciphertext,kemCiphertext'
 
-function exact(value: unknown, length: number, code: PairingErrorCode): Uint8Array {
-  try {
-    if (typeof value === 'string') {
-      const bytes = fromBase64Url(value, length)
-      if (bytes.length === length) return bytes
-    }
-  } catch { /* mapped below */ }
-  throw new PairingError(code)
-}
+/** A non-string field can never decode; the core reports it with the contract code. */
+const text = (value: unknown): string => (typeof value === 'string' ? value : '\u0000')
+const bytes = (value: unknown): Uint8Array => (value instanceof Uint8Array ? value : new Uint8Array(0))
 
 export async function generatePairingKeyPair(): Promise<PairingKeyPair> {
   await getCryptoProvider().ready()
@@ -81,31 +68,19 @@ export async function generatePairingKeyPair(): Promise<PairingKeyPair> {
 
 export function encodePairingQr(qr: PairingQr): string {
   const value = qr.flow === 'recipient-shows-qr' ? qr.recipientPublicKeyDigest : qr.challenge
-  exact(qr.transferId, TRANSFER_ID_BYTES, 'malformed-qr')
-  exact(value, qr.flow === 'recipient-shows-qr' ? DIGEST_BYTES : CHALLENGE_BYTES, 'malformed-qr')
-  return `${QR_PREFIX[qr.flow]}${qr.transferId}.${value}`
+  return call((core) => core.pairingEncodeQr(text(qr.flow), text(qr.transferId), text(value)), pairingError)
 }
 
 export function parsePairingQr(payload: string): PairingQr {
-  if (typeof payload !== 'string' || payload.length > 128) throw new PairingError('malformed-qr')
-  for (const flow of ['recipient-shows-qr', 'sender-shows-qr'] as const) {
-    if (!payload.startsWith(QR_PREFIX[flow])) continue
-    const parts = payload.slice(QR_PREFIX[flow].length).split('.')
-    if (parts.length !== 2) break
-    const [transferId, value] = parts
-    exact(transferId, TRANSFER_ID_BYTES, 'malformed-qr')
-    exact(value, flow === 'sender-shows-qr' ? CHALLENGE_BYTES : DIGEST_BYTES, 'malformed-qr')
-    return flow === 'sender-shows-qr'
-      ? { flow, transferId, challenge: value }
-      : { flow, transferId, recipientPublicKeyDigest: value }
-  }
-  throw new PairingError('malformed-qr')
+  const [flow, transferId, value] = call((core) => core.pairingParseQr(text(payload)), pairingError)
+  return flow === 'sender-shows-qr'
+    ? { flow, transferId, challenge: value }
+    : { flow: 'recipient-shows-qr', transferId, recipientPublicKeyDigest: value }
 }
 
 /** Canonical base64url SHA-256 of a recipient public key, as carried in the recipient QR. */
 export function pairingRecipientKeyDigest(recipientPublicKey: Uint8Array): string {
-  if (recipientPublicKey.length !== XWING_PUBLIC_KEY_BYTES) throw new PairingError('recipient-key-digest-mismatch')
-  return toBase64Url(sha256Digest(recipientPublicKey))
+  return call((core) => core.pairingRecipientKeyDigest(bytes(recipientPublicKey)), pairingError)
 }
 
 const pairingError = (kind: string, detail: string): Error | undefined =>
@@ -150,8 +125,7 @@ export async function sealAccountSecretForPairing(
 ): Promise<PairingEnvelope> {
   if (input.sasConfirmed !== true) throw new PairingError('sas-not-confirmed')
   if (input.flow === 'recipient-shows-qr') {
-    const scanned = exact(input.scannedRecipientPublicKeyDigest, DIGEST_BYTES, 'recipient-key-digest-mismatch')
-    if (!equalBytes(scanned, sha256Digest(input.recipientPublicKey))) throw new PairingError('recipient-key-digest-mismatch')
+    call((core) => core.pairingAssertScannedRecipient(text(input.scannedRecipientPublicKeyDigest), bytes(input.recipientPublicKey)), pairingError)
   } else if (input.flow !== 'sender-shows-qr') {
     throw new PairingError('malformed-qr')
   }

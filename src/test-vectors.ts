@@ -3,11 +3,15 @@
  * takes caller-supplied randomness. The published package never imports this module and its
  * embedded core has none of these exports.
  */
-import * as bindings from './core/generated-test/palladin_crypto_wasm.js'
-import { WASM_BASE64 } from './core/generated-test/wasm-bytes'
-import { rethrow } from './core/wasm'
+import { testVectorsCall as call } from './testing/test-core'
 import { KeyWrapperError, type KeyWrapperErrorCode } from './key-wrapper/registry'
 import { signatureSuiteError } from './signature-suite/suites/ed25519-mldsa65-v1'
+import { toCoreJson } from './core/json'
+import { decodeOpenedScriptPackage } from './script-execution-opened'
+import type {
+  OpenedScriptExecutionPackageV1, ScriptExecutionEncryptedPackageV1, ScriptExecutionPackageExpectedContextV1,
+} from './script-execution'
+import type { AgentDiscoveryV1 } from './current-vault-plaintext'
 
 // No import of the X-Wing suite modules: tests mock them and load this module from the mock.
 const keyWrapperError = (kind: string, detail: string): Error | undefined =>
@@ -15,24 +19,6 @@ const keyWrapperError = (kind: string, detail: string): Error | undefined =>
 
 const XWING_PUBLIC_KEY_BYTES = 1216
 const XWING_CIPHERTEXT_BYTES = 1120
-
-let initialized = false
-
-function core(): typeof bindings {
-  if (!initialized) {
-    bindings.initSync({ module: Uint8Array.from(atob(WASM_BASE64), (character) => character.charCodeAt(0)) })
-    initialized = true
-  }
-  return bindings
-}
-
-function call<T>(operation: (vectors: typeof bindings) => T, custom?: (kind: string, detail: string) => Error | undefined): T {
-  try {
-    return operation(core())
-  } catch (error) {
-    return rethrow(error, custom)
-  }
-}
 
 export function xwingEncapsulateWithRandomness(publicKey: Uint8Array, randomness: Uint8Array): { kemCiphertext: Uint8Array, sharedSecret: Uint8Array } {
   if (publicKey.length !== XWING_PUBLIC_KEY_BYTES) throw new RangeError('Invalid X-Wing public key length')
@@ -82,4 +68,146 @@ export function sharedUnlockSealWithNonce(
 /** `[isNfc, nfc]` of each string, computed by the core's ICU4X normalizer. */
 export function nfcNormalizeAll(strings: string[]): Array<[boolean, string]> {
   return JSON.parse(call((vectors) => vectors.nfcNormalizeAll(JSON.stringify(strings)))) as Array<[boolean, string]>
+}
+
+/** XChaCha20-Poly1305 IETF `ciphertext || tag` of `message` under `aad` and an explicit nonce. */
+export function aeadXChaChaSealWithNonce(message: Uint8Array, aad: Uint8Array, nonce: Uint8Array, key: Uint8Array): Uint8Array {
+  return call((vectors) => vectors.vaultXchachaSealWithNonce(key, message, aad, nonce)).slice(24)
+}
+
+/** libsodium `crypto_box_seed_keypair`: the X25519 private key is `SHA-512(seed)[0..32]`. */
+export function x25519SeedKeyPair(seed: Uint8Array): { publicKey: Uint8Array, privateKey: Uint8Array } {
+  const pair = call((vectors) => vectors.x25519SeedKeyPair(seed))
+  return { privateKey: pair.slice(0, 32), publicKey: pair.slice(32) }
+}
+
+
+// --- Agent and server simulation for consumers' end-to-end harnesses ---
+// Agent keys here are plain bytes of this test core; they never mix with `@palladin/crypto` handles.
+
+export interface TestAgentKey {
+  keySuiteId: string
+  publicKey: Uint8Array
+  privateKey: Uint8Array
+}
+
+const AGENT_ENCRYPTION = 1
+const base64Url = (bytes: Uint8Array): string => call((vectors) => vectors.toBase64Url(bytes))
+const fromBase64Url = (text: string): Uint8Array => call((vectors) => vectors.fromBase64Url(text, undefined))
+
+/** A fresh agent encryption key pair (X-Wing by default). */
+export function generateAgentKeyPair(keySuiteId = 'palladin-xwing-v1'): TestAgentKey {
+  const pair = call((vectors) => vectors.generateMemberKeyPair(keySuiteId), keyWrapperError)
+  try {
+    const handle = pair.takePrivateKey()
+    try {
+      return { keySuiteId, publicKey: pair.publicKey, privateKey: handle.exportBytes() }
+    } finally {
+      handle.free()
+    }
+  } finally {
+    pair.free()
+  }
+}
+
+function withAgentKey<T>(agent: Pick<TestAgentKey, 'privateKey'>, operation: (key: ReturnType<typeof importAgentKey>) => T): T {
+  const key = importAgentKey(agent.privateKey)
+  try {
+    return operation(key)
+  } finally {
+    key.free()
+  }
+}
+const importAgentKey = (bytes: Uint8Array) => call((vectors) => vectors.SecretKeyHandle.importBytes('member-private-key', bytes))
+
+/** `openScriptExecutionPackage` as the recipient agent: the manifest and the grant payloads. */
+export function openScriptExecutionPackageAsAgent(
+  encryptedPackage: ScriptExecutionEncryptedPackageV1,
+  agent: Pick<TestAgentKey, 'keySuiteId' | 'privateKey'>,
+  expectedContext: ScriptExecutionPackageExpectedContextV1,
+): OpenedScriptExecutionPackageV1 {
+  const { vaultSigningPublicKey, ...expected } = expectedContext
+  const output = call((vectors) => vectors.scriptOpenPackage(
+    toCoreJson(encryptedPackage), agent.keySuiteId, agent.privateKey,
+    toCoreJson({ ...expected, ...(vaultSigningPublicKey instanceof Uint8Array ? { vaultSigningPublicKey: base64Url(vaultSigningPublicKey) } : {}) }),
+  ))
+  return decodeOpenedScriptPackage(output)
+}
+
+/** The bindings the agent expects for one delivery-bound GRANULAR Grant envelope. */
+export interface ExpectedAgentGrant {
+  organizationId: string
+  vaultId: string
+  entryId: string
+  grantId: string
+  agentId: string
+  resourceRevision: string
+  keyVersion: number
+  memberKeyGeneration: number
+  entryRevision: string
+  methods: number
+  deliveryPolicy: number
+  fieldIds: string[]
+  /** Present only when the Grant limits its uses. */
+  remainingUses?: number
+}
+
+/** Opens a delivery-bound Grant envelope as the agent and returns the GrantPayload bytes. */
+export function openGrantEnvelopeAsAgent(
+  envelope: { wrappedGrantDek: { encodedSealedKeyPackage: string }, encodedSuitePayload: string },
+  agent: TestAgentKey & { keyVersion: number },
+  expected: ExpectedAgentGrant,
+): Uint8Array {
+  const descriptor = {
+    protocolVersion: 2, cryptoSuiteId: 'palladin-vault-xchacha-v1', purpose: 10,
+    organizationId: expected.organizationId, vaultId: expected.vaultId, entryId: expected.entryId,
+    grantOrRequestId: expected.grantId, agentId: expected.agentId, resourceRevision: BigInt(expected.resourceRevision),
+    keyVersion: expected.keyVersion, memberKeyGeneration: expected.memberKeyGeneration,
+  }
+  const fingerprint = call((vectors) => vectors.keyWrapperFingerprint(agent.keySuiteId, AGENT_ENCRYPTION, agent.publicKey), keyWrapperError)
+  const commitment = call((vectors) => vectors.computeFieldSetCommitment(JSON.stringify(expected.fieldIds)))
+  const aad = call((vectors) => vectors.encodeDeliveryBoundGrantAad(toCoreJson(descriptor), toCoreJson({
+    entryRevision: BigInt(expected.entryRevision), wrapperSuiteId: agent.keySuiteId, recipientKeyVersion: agent.keyVersion,
+    recipientKeyFingerprint: fingerprint, methods: expected.methods, deliveryPolicy: expected.deliveryPolicy,
+    fieldSetCommitment: commitment, ...(expected.remainingUses === undefined ? {} : { remainingUses: expected.remainingUses }),
+  })))
+  const parentHash = call((vectors) => vectors.sha256(aad))
+  const wrapper = {
+    protocolVersion: 2, wrapperSuiteId: agent.keySuiteId, purpose: 4,
+    scope: { organizationId: expected.organizationId, vaultId: expected.vaultId, entryId: expected.entryId,
+      grantOrRequestId: expected.grantId, agentId: expected.agentId },
+    resourceRevision: expected.resourceRevision, wrappedKeyVersion: expected.keyVersion,
+    memberKeyGeneration: expected.memberKeyGeneration, recipientKeyKind: AGENT_ENCRYPTION, recipientKeyVersion: agent.keyVersion,
+    recipientFingerprint: base64Url(fingerprint), parentDescriptorHash: base64Url(parentHash),
+  }
+  return withAgentKey(agent, (privateKey) => {
+    const dek = call((vectors) => vectors.keyWrapperOpen(
+      toCoreJson(wrapper), toCoreJson(envelope.wrappedGrantDek.encodedSealedKeyPackage),
+      toCoreJson({ keySuiteId: agent.keySuiteId, keyKind: AGENT_ENCRYPTION, keyVersion: agent.keyVersion }), agent.publicKey, privateKey, 'vault-key',
+    ), keyWrapperError)
+    const dekBytes = dek.exportBytes()
+    dek.free()
+    const { resourceRevision, ...kdf } = descriptor
+    void resourceRevision
+    const key = call((vectors) => vectors.deriveVaultSubkey(dekBytes, toCoreJson(kdf)))
+    try {
+      return call((vectors) => vectors.vaultXChaChaOpen(fromBase64Url(envelope.encodedSuitePayload), key, aad))
+    } finally {
+      dekBytes.fill(0)
+      key.fill(0)
+    }
+  })
+}
+
+/** The AgentDiscovery of an Entry, opened with the Vault Discovery key bytes. */
+export function openAgentDiscoveryAsAgent(
+  envelope: { descriptor: { purpose: number } } & Record<string, unknown>,
+  vaultDiscoveryKey: Uint8Array,
+): AgentDiscoveryV1 {
+  const plaintext = call((vectors) => vectors.openAgentDiscoveryEnvelope(toCoreJson(envelope), vaultDiscoveryKey))
+  try {
+    return JSON.parse(call((vectors) => vectors.plaintextParse('agentDiscovery', plaintext))) as AgentDiscoveryV1
+  } finally {
+    plaintext.fill(0)
+  }
 }

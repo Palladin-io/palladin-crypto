@@ -110,6 +110,7 @@ export {
   sealQrSignInEnvelope,
   parseQrSignInApprovedClaim,
   openQrSignInEnvelope,
+  openQrSignInMaterialHandle,
   createQrSignInBrowserSession,
   assertQrSignInMemberKey,
 } from './qr-sign-in'
@@ -220,7 +221,6 @@ export * from './shared-unlock'
 export * from './envelope'
 export * from './hkdf'
 export * from './portable-sha256'
-export * from './generator-history'
 export * from './vault-envelope'
 export * from './account-recovery-challenge'
 export * from './current-vault-plaintext'

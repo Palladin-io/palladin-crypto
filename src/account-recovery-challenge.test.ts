@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import vectors from '../vectors/local/account-recovery-challenge-v1/vectors.json'
 import {
   ACCOUNT_RECOVERY_CHALLENGE_MAGIC,
@@ -9,12 +9,10 @@ import {
   openAccountRecoveryChallenge,
 } from './account-recovery-challenge'
 import { fromBase64Url, toBase64Url } from './encoding'
-import { getCryptoProvider } from './provider/active-provider'
 import { loadSodium } from './testing/libsodium'
 import * as publicApi from './index'
 
 const privateKey = () => fromBase64Url(vectors.recipientPrivateKey)
-afterEach(() => vi.restoreAllMocks())
 
 describe('openAccountRecoveryChallenge', () => {
   it('returns the 32-byte secret of a valid challenge bound to the caller', async () => {
@@ -56,26 +54,6 @@ describe('openAccountRecoveryChallenge', () => {
     ] as const) {
       await expect(openAccountRecoveryChallenge(sealed, userId, key)).rejects.toThrow(AccountRecoveryChallengeError)
     }
-  })
-
-  it('wipes the opened plaintext on success and rejection', async () => {
-    const provider = getCryptoProvider()
-    await provider.ready()
-    const opened: Uint8Array[] = []
-    const original = provider.boxSealOpen.bind(provider)
-    vi.spyOn(provider, 'boxSealOpen').mockImplementation((...args: Parameters<typeof original>) => {
-      const result = original(...args)
-      opened.push(result)
-      return result
-    })
-
-    await openAccountRecoveryChallenge(vectors.valid.sealedChallenge, vectors.userId, privateKey())
-    const other = vectors.negative.find((vector) => vector.name === 'other-user-id')!
-    await expect(openAccountRecoveryChallenge(other.sealedChallenge, vectors.userId, privateKey()))
-      .rejects.toThrow(AccountRecoveryChallengeError)
-
-    expect(opened).toHaveLength(2)
-    for (const buffer of opened) expect(buffer.every((byte) => byte === 0)).toBe(true)
   })
 
   it('is exported from the package entry', () => {

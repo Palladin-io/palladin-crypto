@@ -306,6 +306,22 @@ fn derived(root: &[u8], descriptor: &Value) -> Result<Zeroizing<[u8; 32]>, JsErr
     derive_vault_subkey(root, &entry_kdf_context(descriptor))
 }
 
+/// The AgentDiscovery plaintext of an Entry under the Vault Discovery key, as the agent opens
+/// it; only to simulate the agent in consumers' tests.
+#[cfg(feature = "test-vectors")]
+pub fn open_agent_discovery_envelope(
+    envelope: &Value,
+    vault_discovery_key: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, JsError> {
+    let descriptor = envelope.get("descriptor").unwrap_or(&Value::Null);
+    #[allow(clippy::float_cmp)]
+    if descriptor.get("purpose").and_then(Value::as_f64) != Some(AGENT_DISCOVERY as f64) {
+        return Err(error("Expected an AgentDiscovery envelope"));
+    }
+    let key = derived(vault_discovery_key, descriptor)?;
+    open_vault_envelope(envelope, key.as_slice(), None)
+}
+
 /// Opens the Entry DEK, then one Entry envelope of `purpose`, for the caller's coordinates.
 fn open_entry_envelope(
     entry_key: &Value,

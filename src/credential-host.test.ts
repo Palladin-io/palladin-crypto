@@ -10,4 +10,11 @@ describe('credential hosts', () => {
     expect(isSameCredentialHost('example.com.', 'example.com')).toBe(false)
     expect(credentialHost('mailto:someone')).toBeNull()
   })
+
+  it('takes a host only from an http(s) URL or a bare host', () => {
+    for (const text of ['mailto:user@example.com', 'javascript:alert(1)//@example.com', 'foo://Example.COM/x']) {
+      expect(credentialHost(text)).toBeNull()
+    }
+    expect(credentialHost('example.com:8443/login')).toBe('example.com')
+  })
 })

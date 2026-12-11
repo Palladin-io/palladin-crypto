@@ -10,6 +10,7 @@ import {
   encodeQrSignInQr,
   generateQrSignInKeyPair,
   openQrSignInEnvelope,
+  openQrSignInMaterialHandle,
   parseQrSignInApprovedClaim,
   parseQrSignInQr,
   QR_SIGN_IN_SESSION_LIFETIME_SECONDS,
@@ -22,6 +23,7 @@ import {
   type SealQrSignInInput,
 } from './qr-sign-in'
 import { xwingPublicKey } from './key-wrapper/suites/xwing-kem'
+import { SecretKeyHandle } from './key-handle'
 import { decodeHex, encodeHex } from './vault-v2-bytes'
 
 const vector = vectors.qrSignIn
@@ -208,6 +210,19 @@ describe('QR sign-in round trip', () => {
     const opened = await openQrSignInEnvelope(browser, vector.accountId, { state: 'approved', accountId: vector.accountId, ...envelope })
     expect(opened).toEqual(material())
     assertQrSignInMemberKey(opened, account())
+  })
+
+  it('opens the material with the Member key as a handle only for the account key', async () => {
+    const browser = await liveRequest()
+    const envelope = await sealQrSignInEnvelope(phoneInput(browser), material())
+    const approved = { state: 'approved' as const, accountId: vector.accountId, ...envelope }
+    const opened = await openQrSignInMaterialHandle(browser, vector.accountId, approved, account())
+    expect(opened.memberPrivateKey.kind).toBe('member-private-key')
+    expect(opened.memberPrivateKey.matches(SecretKeyHandle.importBytes('member-private-key', material().memberPrivateKey))).toBe(true)
+    expect({ ...opened, memberPrivateKey: undefined }).toEqual({ ...material(), memberPrivateKey: undefined })
+    opened.memberPrivateKey.free()
+    expect(await errorCode(() => openQrSignInMaterialHandle(browser, vector.accountId, approved, { ...account(), memberKeyVersion: account().memberKeyVersion + 1 })))
+      .toBe('member-key-mismatch')
   })
 
   it('seals nothing for a substituted key or challenge, or without SAS confirmation', async () => {

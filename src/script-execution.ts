@@ -2,6 +2,7 @@
  * Script execution v1 (manifest, package binding, sealed package): a thin facade over the
  * Rust core (`script_execution_producer`). No validation or cryptography runs here.
  */
+import { decodeOpenedScriptPackage } from './script-execution-opened'
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
 import { keyHandleError, withKey, type KeyInput } from './key-handle'
@@ -390,21 +391,5 @@ export async function openScriptExecutionPackage(
     toCoreJson(encryptedPackage), recipientAgentKey.keySuiteId, recipientAgentKey.privateKey,
     toCoreJson({ ...expected, ...(vaultSigningPublicKey instanceof Uint8Array ? { vaultSigningPublicKey: toBase64Url(vaultSigningPublicKey) } : {}) }),
   ), scriptError)
-  try {
-    const headerLength = new DataView(output.buffer, output.byteOffset, 4).getUint32(0)
-    const header = parse<{
-      binding: ScriptExecutionPackageBindingV1
-      manifest: ScriptExecutionManifestV1
-      entries: { entryId: string, entryRevision: string, length: number }[]
-    }>(new TextDecoder().decode(output.subarray(4, 4 + headerLength)))
-    let offset = 4 + headerLength
-    const entries = header.entries.map((entry) => {
-      const encodedGrantPayload = output.slice(offset, offset + entry.length)
-      offset += entry.length
-      return { entryId: entry.entryId, entryRevision: entry.entryRevision, encodedGrantPayload }
-    })
-    return { binding: header.binding, manifest: header.manifest, entries }
-  } finally {
-    output.fill(0)
-  }
+  return decodeOpenedScriptPackage(output)
 }

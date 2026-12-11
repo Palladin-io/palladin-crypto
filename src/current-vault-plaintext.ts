@@ -180,6 +180,8 @@ export const parseMemberSecret = parse<MemberSecretV1>('memberSecret')
 export const parseAgentDiscovery = parse<AgentDiscoveryV1>('agentDiscovery')
 export const parseGrantPayload = parse<GrantPayloadV1>('grantPayload')
 export const parseGrantPayloadV2 = parse<GrantPayloadV2>('grantPayloadV2')
+/** The `encodedGrantPayload` of a script execution package entry (exact reference IDs, Discovery fields as runtime values). */
+export const parseScriptReferencePayload = parse<GrantPayloadV1>('scriptReferencePayload')
 
 export function publicAssetIconReference(asset: Omit<PublicAssetVaultIconV1, 'kind'>): string {
   return `public-asset:${asset.assetId}|${asset.revision}|${encodeURIComponent(asset.url)}`

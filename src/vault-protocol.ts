@@ -6,6 +6,7 @@ import type { MemberVaultMetadataV1 } from './current-vault-plaintext'
 import type { VaultEnvelopeContract } from './vault-envelope'
 import type { KeyWrapperDescriptor, KeyWrapperRecipient } from './key-wrapper/key-wrapper'
 import { keyWrapperError } from './key-wrapper/suites/xwing-v1'
+import { RECIPIENT_KEY_KIND } from './key-wrapper/registry'
 
 export interface MemberVaultKeyEnvelopeContract {
   wrappedVaultKey: {
@@ -68,11 +69,25 @@ export interface OpenVaultProjectionHandleResult {
   vaultKey: SecretKeyHandle
 }
 
+/**
+ * The caller's own Member key as the recipient. `keyVersion` and `keySuiteId` come from the
+ * authenticated account state (`memberKeyVersion`, `memberKeySuiteId`), never from the envelope
+ * being opened; the public key is derived from the private key in the core.
+ */
+export interface MemberKeyAuthority {
+  keySuiteId: string
+  keyVersion: number
+  privateKey: KeyInput
+}
+
+const memberRecipient = (memberKey: MemberKeyAuthority | KeyWrapperRecipient): KeyWrapperRecipient =>
+  ({ keyKind: RECIPIENT_KEY_KIND.memberEncryption, publicKey: undefined as unknown as Uint8Array, ...memberKey })
+
 export async function openMemberVaultKeyHandle(
   envelope: MemberVaultKeyEnvelopeContract,
-  memberKey: KeyWrapperRecipient,
+  memberKey: MemberKeyAuthority | KeyWrapperRecipient,
 ): Promise<SecretKeyHandle> {
-  return withRecipient(memberKey, (publication, publicKey, privateKey) =>
+  return withRecipient(memberRecipient(memberKey), (publication, publicKey, privateKey) =>
     call((core) => core.openMemberVaultKey(toCoreJson(envelope), publication, publicKey, privateKey), coreError))
 }
 
@@ -93,10 +108,10 @@ export async function openVaultDerivedEnvelope<TBinding extends { wrappingVaultK
 
 export async function openVaultProjectionHandle(
   vault: EncryptedVaultProjection,
-  memberKey: KeyWrapperRecipient,
+  memberKey: MemberKeyAuthority | KeyWrapperRecipient,
   memberId: string,
 ): Promise<OpenVaultProjectionHandleResult> {
-  const opened = withRecipient(memberKey, (publication, publicKey, privateKey) =>
+  const opened = withRecipient(memberRecipient(memberKey), (publication, publicKey, privateKey) =>
     call((core) => core.openVaultProjection(toCoreJson(vault), publication, publicKey, privateKey, toCoreJson(memberId)), coreError))
   try {
     return { metadata: JSON.parse(opened.metadata) as MemberVaultMetadataV1, vaultKey: opened.takeVaultKey() }

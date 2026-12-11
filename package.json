@@ -37,6 +37,7 @@
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
     "build": "node scripts/ensure-wasm.mjs && tsup",
+    "build:testing": "node scripts/ensure-wasm.mjs && tsup --config tsup.testing.config.ts",
     "prepare": "node scripts/ensure-wasm.mjs && tsup",
     "pretest": "node scripts/ensure-wasm.mjs",
     "test": "vitest run",

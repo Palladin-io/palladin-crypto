@@ -199,13 +199,47 @@ pub fn encode_grant_payload(value: &Value) -> Result<Zeroizing<Vec<u8>>, Plainte
 }
 
 /// Script packages carry exact reference IDs (including Discovery fields), not public grant
-/// field IDs, so only the GrantPayload v1 shape is enforced.
+/// field IDs: the GrantPayload v1 shape plus the script-execution v1 mode binding (a TOTP is a
+/// derived code, any other field a value or a runtime value).
 pub fn encode_script_reference_payload(
     value: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
     let value = Sensitive(value.clone());
-    validate_grant_payload_shape(&value.0, "palladin.grant-payload.v1")?;
+    validate_script_reference_payload(&value.0)?;
     canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
+}
+
+/// The `encodedGrantPayload` of a script execution package entry; `parse_grant_payload` is the
+/// stricter Grant contract and refuses the Discovery fields a Script reference may carry.
+pub fn parse_script_reference_payload(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
+    let mut value = Sensitive(parse_json(bytes)?);
+    validate_script_reference_payload(&value.0)?;
+    Ok(VaultJson(value.take()))
+}
+
+fn validate_script_reference_payload(value: &Value) -> Result<(), PlaintextError> {
+    validate_grant_payload_shape(value, "palladin.grant-payload.v1")?;
+    let fields = value["fields"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for field in fields {
+        let derived = field["kind"] == "totp";
+        let mode_matches = if derived {
+            field["mode"] == "derived"
+        } else {
+            field["mode"] == "value" || field["mode"] == "runtime"
+        };
+        if !mode_matches {
+            return Err(PlaintextError::Rule(
+                "Script reference field mode does not match its kind",
+            ));
+        }
+        if derived && !field["value"].is_null() {
+            schema::validate_derived_totp_output(&field["value"])?;
+        }
+    }
+    Ok(())
 }
 
 /// GrantPayload v2 must arrive in canonical form; any deviation is the same opaque error.
@@ -537,7 +571,7 @@ fn project_payload(
     match version {
         PayloadVersion::V2 => validate_grant_payload_v2(&mut payload.0)?,
         PayloadVersion::V1 { .. } if allow_discovery_runtime => {
-            validate_grant_payload_shape(&payload.0, schema)?;
+            validate_script_reference_payload(&payload.0)?;
         }
         PayloadVersion::V1 { .. } => validate_current_grant_payload(&mut payload.0)?,
     }
@@ -646,15 +680,34 @@ pub fn member_index_search_values(index: &Value) -> Vec<String> {
 pub fn credential_host(url_or_host: &str) -> Option<String> {
     let text = js::js_trim(url_or_host);
     let parsed = if text.contains("://") {
-        url::Url::parse(text)
+        url::Url::parse(text).ok()?
+    } else if names_another_scheme(text) {
+        return None;
     } else {
-        url::Url::parse(&format!("https://{text}"))
+        url::Url::parse(&format!("https://{text}")).ok()?
+    };
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return None;
     }
-    .ok()?;
     parsed
         .host_str()
         .filter(|host| !host.is_empty())
         .map(str::to_owned)
+}
+
+/// `mailto:user@example.com` or `javascript:…@host` must not become a host through the userinfo
+/// of an assumed `https://`; `host:port` stays a bare host.
+fn names_another_scheme(text: &str) -> bool {
+    let Some((scheme, rest)) = text.split_once(':') else {
+        return false;
+    };
+    let is_scheme = scheme.starts_with(|first: char| first.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "+.-".contains(character));
+    let port_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let is_port = port_end > 0 && rest[..port_end].bytes().all(|byte| byte.is_ascii_digit());
+    is_scheme && !is_port
 }
 
 /// Whether two credential URLs or hosts name the same WHATWG host.
@@ -914,13 +967,40 @@ mod tests {
             if case["rejected"] == true {
                 assert!(projected.is_err(), "{}", case["name"]);
             } else {
+                let projected = projected.unwrap();
                 assert_eq!(
-                    projected.unwrap().as_value()["fields"],
+                    projected.as_value()["fields"],
                     case["fields"],
                     "{}",
                     case["name"]
                 );
+                let encoded = encode_script_reference_payload(projected.as_value()).unwrap();
+                let parsed = parse_script_reference_payload(&encoded).unwrap();
+                assert_eq!(parsed.as_value(), projected.as_value(), "{}", case["name"]);
             }
+        }
+    }
+
+    #[test]
+    fn script_reference_payloads_refuse_a_mode_their_kind_does_not_allow() {
+        for (kind, mode) in [
+            ("text", "derived"),
+            ("totp", "runtime"),
+            ("concealed", "other"),
+        ] {
+            let payload = json!({
+                "schema": "palladin.grant-payload.v1", "entryType": "credential",
+                "fields": [{ "id": "credential.username", "kind": kind, "mode": mode, "value": "x" }],
+            });
+            let bytes = serde_json::to_vec(&payload).unwrap();
+            assert!(
+                parse_script_reference_payload(&bytes).is_err(),
+                "{kind} {mode}"
+            );
+            assert!(
+                encode_script_reference_payload(&payload).is_err(),
+                "{kind} {mode}"
+            );
         }
     }
 
@@ -938,6 +1018,27 @@ mod tests {
         }
         assert_eq!(decode_uri_component("a%20b%C3%A9").as_deref(), Some("a bé"));
         assert_eq!(decode_uri_component("%C3"), None);
+    }
+
+    #[test]
+    fn credential_hosts_come_only_from_web_urls_or_bare_hosts() {
+        for text in [
+            "mailto:user@example.com",
+            "javascript:alert(1)//@example.com",
+            "data:text/html,@example.com",
+            "foo://Example.COM/x",
+            "ftp://example.com/",
+        ] {
+            assert_eq!(credential_host(text), None, "{text}");
+        }
+        assert_eq!(
+            credential_host("example.com:8443/login").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            credential_host("http://example.com").as_deref(),
+            Some("example.com")
+        );
     }
 
     #[test]

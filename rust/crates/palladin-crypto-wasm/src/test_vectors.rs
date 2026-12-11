@@ -217,3 +217,27 @@ pub fn nfc_normalize_all(strings_json: &str) -> String {
         .collect();
     serde_json::to_string(&output).unwrap_or_default()
 }
+
+/// libsodium `crypto_box_seed_keypair`: `privateKey = SHA-512(seed)[..32] || publicKey`.
+#[wasm_bindgen(js_name = x25519SeedKeyPair)]
+pub fn x25519_seed_key_pair(seed: &[u8]) -> Result<Vec<u8>, JsError> {
+    let seed = fixed::<32>(seed, "X25519 seed")?;
+    let digest = Zeroizing::new(palladin_crypto_primitives::hash::sha512(seed.as_slice()));
+    let private_key = Zeroizing::new(digest[..32].to_vec());
+    let public_key =
+        palladin_crypto_primitives::x25519::public_key(&private_key).map_err(primitive_error)?;
+    let mut pair = private_key.to_vec();
+    pair.extend_from_slice(&public_key);
+    Ok(pair)
+}
+
+/// The AgentDiscovery plaintext under the Vault Discovery key, as the agent opens it.
+#[wasm_bindgen(js_name = openAgentDiscoveryEnvelope)]
+pub fn open_agent_discovery_envelope(
+    envelope_json: &str,
+    vault_discovery_key: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    vault_entry::open_agent_discovery_envelope(&json(envelope_json), vault_discovery_key)
+        .map(|plaintext| plaintext.to_vec())
+        .map_err(core_error)
+}

@@ -121,3 +121,26 @@ jobs:
           else
             npm publish --access public --provenance
           fi
+      - name: Build and check the test-only companion package
+        # @palladin/crypto-testing carries the test-vectors core (caller-chosen nonces and
+        # randomness) for consumers' fixture tests; it is released only at the same version.
+        run: |
+          set -euo pipefail
+          npm run build:testing
+          test "${GITHUB_REF_NAME}" = "v$(node -p 'require("./testing/package.json").version')"
+          cd testing
+          npm pack --dry-run --json | node -e '
+            const [pack] = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const allowed = /^(dist\/index\.(js|cjs|d\.ts|d\.cts)|README\.md|LICENSE|NOTICE|package\.json)$/;
+            const unexpected = pack.files.map((file) => file.path).filter((path) => !allowed.test(path));
+            if (unexpected.length) { console.error(unexpected); process.exit(1); }
+          '
+      - name: Publish the test-only companion package
+        working-directory: testing
+        run: |
+          VERSION="$(node -p 'require("./package.json").version')"
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            npm publish --access public --provenance --tag next
+          else
+            npm publish --access public --provenance
+          fi

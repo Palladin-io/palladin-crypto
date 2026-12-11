@@ -51,6 +51,7 @@ pub fn plaintext_parse(kind: &str, bytes: &[u8]) -> Result<String, JsError> {
         "agentDiscovery" => plaintext::parse_agent_discovery(bytes),
         "grantPayload" => plaintext::parse_grant_payload(bytes),
         "grantPayloadV2" => plaintext::parse_grant_payload_v2(bytes),
+        "scriptReferencePayload" => plaintext::parse_script_reference_payload(bytes),
         _ => return Err(error("TypeError", "Unknown Vault plaintext kind")),
     };
     parsed.map(|value| to_json(&value)).map_err(plaintext_error)
