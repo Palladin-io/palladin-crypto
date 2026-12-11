@@ -815,13 +815,19 @@ pub(super) fn validate_agent_discovery(value: &mut Value) -> Checked {
     }
 }
 
-/// `grantPayloadSchema` (or its v2 extension) without the registered-field rules.
+/// `grantPayloadSchema` (or its v2 and v3 extensions) without the registered-field rules; only
+/// v3 fields may carry a `label`.
 pub(super) fn validate_grant_payload_shape(value: &Value, schema: &str) -> Checked {
     let object = strict(value, &["schema", "entryType", "fields"], &[])?;
     literal(&object["schema"], schema)?;
     one_of(&object["entryType"], &ENTRY_TYPES)?;
+    let optional: &[&str] = if schema == "palladin.grant-payload.v3" {
+        &["label"]
+    } else {
+        &[]
+    };
     array(&object["fields"])?.iter().try_for_each(|field| {
-        let field = strict(field, &["id", "kind", "mode", "value"], &[])?;
+        let field = strict(field, &["id", "kind", "mode", "value"], optional)?;
         nfc_any(&field["id"])?;
         one_of(
             &field["kind"],

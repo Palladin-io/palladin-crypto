@@ -141,6 +141,13 @@ export interface GrantPayloadV2 {
   fields: GrantFieldV1[]
 }
 
+/** v2 plus the Member's label on every granted custom field; a label only selects among granted fields. */
+export interface GrantPayloadV3 {
+  schema: 'palladin.grant-payload.v3'
+  entryType: VaultEntryTypeName
+  fields: (GrantFieldV1 & { label?: string })[]
+}
+
 /** A schema violation (the error class that replaced the zod parse error). */
 export class PlaintextSchemaError extends Error {
   constructor(message: string) {
@@ -171,6 +178,7 @@ export const encodeMemberSecret: (value: MemberSecretV1) => Uint8Array = encode(
 export const encodeAgentDiscovery: (value: AgentDiscoveryV1) => Uint8Array = encode('agentDiscovery')
 export const encodeGrantPayload: (value: GrantPayloadV1) => Uint8Array = encode('grantPayload')
 export const encodeGrantPayloadV2: (value: GrantPayloadV2) => Uint8Array = encode('grantPayloadV2')
+export const encodeGrantPayloadV3: (value: GrantPayloadV3) => Uint8Array = encode('grantPayloadV3')
 // Script packages carry exact reference IDs (including Discovery fields), not public grant field IDs.
 export const encodeScriptReferencePayload: (value: GrantPayloadV1) => Uint8Array = encode('scriptReferencePayload')
 
@@ -180,6 +188,7 @@ export const parseMemberSecret = parse<MemberSecretV1>('memberSecret')
 export const parseAgentDiscovery = parse<AgentDiscoveryV1>('agentDiscovery')
 export const parseGrantPayload = parse<GrantPayloadV1>('grantPayload')
 export const parseGrantPayloadV2 = parse<GrantPayloadV2>('grantPayloadV2')
+export const parseGrantPayloadV3 = parse<GrantPayloadV3>('grantPayloadV3')
 /** The `encodedGrantPayload` of a script execution package entry (exact reference IDs, Discovery fields as runtime values). */
 export const parseScriptReferencePayload = parse<GrantPayloadV1>('scriptReferencePayload')
 
@@ -212,6 +221,11 @@ export async function projectGrantPayload(
 /** Opt-in v2 producer. Requires a consumer supporting operation-time TOTP sources. */
 export async function projectGrantPayloadV2(secret: MemberSecretV1, fieldIds: readonly string[]): Promise<GrantPayloadV2> {
   return project('grantPayloadV2', secret, fieldIds)
+}
+
+/** v3 producer: v2 plus custom field labels. Requires a v3-capable Agent runtime. */
+export async function projectGrantPayloadV3(secret: MemberSecretV1, fieldIds: readonly string[]): Promise<GrantPayloadV3> {
+  return project('grantPayloadV3', secret, fieldIds)
 }
 
 /** Exact Script refs may project discovery fields, but only as runtime-only values. */

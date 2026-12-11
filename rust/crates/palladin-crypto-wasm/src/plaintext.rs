@@ -35,6 +35,7 @@ pub fn plaintext_encode(kind: &str, value_json: &str) -> Result<Vec<u8>, JsError
         "agentDiscovery" => plaintext::encode_agent_discovery(&value),
         "grantPayload" => plaintext::encode_grant_payload(&value),
         "grantPayloadV2" => plaintext::encode_grant_payload_v2(&value),
+        "grantPayloadV3" => plaintext::encode_grant_payload_v3(&value),
         "scriptReferencePayload" => plaintext::encode_script_reference_payload(&value),
         _ => return Err(error("TypeError", "Unknown Vault plaintext kind")),
     };
@@ -51,6 +52,7 @@ pub fn plaintext_parse(kind: &str, bytes: &[u8]) -> Result<String, JsError> {
         "agentDiscovery" => plaintext::parse_agent_discovery(bytes),
         "grantPayload" => plaintext::parse_grant_payload(bytes),
         "grantPayloadV2" => plaintext::parse_grant_payload_v2(bytes),
+        "grantPayloadV3" => plaintext::parse_grant_payload_v3(bytes),
         "scriptReferencePayload" => plaintext::parse_script_reference_payload(bytes),
         _ => return Err(error("TypeError", "Unknown Vault plaintext kind")),
     };
@@ -68,24 +70,26 @@ pub fn plaintext_project(
     let secret_text = Zeroizing::new(secret_json.to_owned());
     let secret = plaintext::checked_member_secret(&json(&secret_text)).map_err(plaintext_error)?;
     let field_ids: Vec<String> = serde_json::from_str(field_ids_json).unwrap_or_default();
-    let projected = match kind {
-        "memberIndex" => plaintext::project_member_index(&secret).map(|value| to_json(&value)),
-        "agentDiscovery" => plaintext::project_agent_discovery(&secret)
-            .map(|value| value.map_or_else(|| "null".to_owned(), |value| to_json(&value))),
-        "grantPayload" => plaintext::project_grant_payload(&secret, &field_ids, now_ms)
-            .map(|value| to_json(&value)),
-        "grantPayloadV2" => {
-            plaintext::project_grant_payload_v2(&secret, &field_ids).map(|value| to_json(&value))
-        }
-        "scriptReferencePayload" => {
-            plaintext::project_script_reference_payload(&secret, &field_ids, now_ms)
-                .map(|value| to_json(&value))
-        }
-        "grantableFieldIds" => {
-            Ok(Value::from(plaintext::list_grantable_field_ids(&secret)).to_string())
-        }
-        _ => return Err(error("TypeError", "Unknown Vault plaintext projection")),
-    };
+    let projected =
+        match kind {
+            "memberIndex" => plaintext::project_member_index(&secret).map(|value| to_json(&value)),
+            "agentDiscovery" => plaintext::project_agent_discovery(&secret)
+                .map(|value| value.map_or_else(|| "null".to_owned(), |value| to_json(&value))),
+            "grantPayload" => plaintext::project_grant_payload(&secret, &field_ids, now_ms)
+                .map(|value| to_json(&value)),
+            "grantPayloadV2" => plaintext::project_grant_payload_v2(&secret, &field_ids)
+                .map(|value| to_json(&value)),
+            "grantPayloadV3" => plaintext::project_grant_payload_v3(&secret, &field_ids)
+                .map(|value| to_json(&value)),
+            "scriptReferencePayload" => {
+                plaintext::project_script_reference_payload(&secret, &field_ids, now_ms)
+                    .map(|value| to_json(&value))
+            }
+            "grantableFieldIds" => {
+                Ok(Value::from(plaintext::list_grantable_field_ids(&secret)).to_string())
+            }
+            _ => return Err(error("TypeError", "Unknown Vault plaintext projection")),
+        };
     projected.map_err(plaintext_error)
 }
 
