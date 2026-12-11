@@ -72,19 +72,6 @@ pub fn compute_field_set_commitment(field_ids: Vec<String>) -> CryptoResult<Vec<
         .map_err(core_error)
 }
 
-/// HKDF-SHA-256 subkey of `root` under the canonical KDF context; the subkey keeps the root's
-/// kind.
-#[frb(sync)]
-pub fn derive_vault_subkey(
-    root: &SecretKeyHandle,
-    context_json: String,
-) -> CryptoResult<SecretKeyHandle> {
-    let key =
-        vault_entry::derive_vault_subkey(root.bytes(&VAULT_SYMMETRIC_KINDS)?, &json(&context_json))
-            .map_err(core_error)?;
-    SecretKeyHandle::wrap(root.key_kind(), Zeroizing::new(key.to_vec()))
-}
-
 /// The `palladin-vault-xchacha-v1` subkey: HKDF-SHA-256 of `root` with a zero salt and the
 /// descriptor's KDF `info`; the subkey keeps the root's kind.
 #[frb(sync)]
@@ -256,23 +243,6 @@ pub fn assert_vault_envelope_bindings(profile: String, context_json: String) -> 
         .map_err(core_error)
 }
 
-/// `deriveVaultProjectionKey` of vault-v2-kdf.ts over its params object.
-#[frb(sync)]
-pub fn derive_vault_protocol_projection_key(
-    base_key: &SecretKeyHandle,
-    params_json: String,
-) -> CryptoResult<SecretKeyHandle> {
-    let key = palladin_crypto::vault_v2_protocol::derive_vault_projection_key(
-        base_key.bytes(&VAULT_SYMMETRIC_KINDS)?,
-        &json(&params_json),
-    )
-    .map_err(core_error)?;
-    SecretKeyHandle::wrap(
-        base_key.key_kind(),
-        Zeroizing::new(key.expose_for_crypto_operation().to_vec()),
-    )
-}
-
 /// The sealing key of a `profile` envelope; a ReasonDEK seals only the encrypted reason.
 fn envelope_key<'a>(key: &'a SecretKeyHandle, profile: &str) -> CryptoResult<&'a [u8]> {
     if profile == "encrypted-reason" {
@@ -332,28 +302,6 @@ pub fn encrypt_vault_envelope(
     )
     .map(|(nonce, ciphertext)| VaultEnvelopeCiphertext { nonce, ciphertext })
     .map_err(core_error)
-}
-
-/// The Vault Agent Message private key (Vault private-key envelope, purpose 3) under the Vault
-/// key. Organization, Vault and key version come from authenticated state (the reason
-/// wrapper's recipient version), never from the envelope being opened.
-#[frb(sync)]
-pub fn open_agent_message_private_key(
-    private_envelope_json: String,
-    vault_key: &SecretKeyHandle,
-    organization_id: String,
-    vault_id: String,
-    key_version: u32,
-) -> CryptoResult<SecretKeyHandle> {
-    let key = palladin_crypto::reason_open::open_agent_message_private_key(
-        &json(&private_envelope_json),
-        vault_key.bytes(&[KeyKind::VaultKey])?,
-        &Value::String(organization_id),
-        &Value::String(vault_id),
-        &Value::from(key_version),
-    )
-    .map_err(core_error)?;
-    SecretKeyHandle::wrap(KeyKind::VaultAgentMessagePrivateKey, key)
 }
 
 fn key_kind(name: &str) -> CryptoResult<KeyKind> {
@@ -533,46 +481,4 @@ pub fn generate_agent_message_key_pair(
         public_key,
         SecretKeyHandle::from_key(key),
     ))
-}
-
-/// Kinds a `palladin-vault-xchacha-v1` payload may carry as its plaintext.
-const CARRIED_KINDS: [KeyKind; 3] = [
-    KeyKind::VaultDiscoveryKey,
-    KeyKind::EntryKey,
-    KeyKind::ReasonKey,
-];
-
-fn carried_kind(name: &str) -> CryptoResult<KeyKind> {
-    key_kind(name).and_then(|kind| {
-        if CARRIED_KINDS.contains(&kind) {
-            Ok(kind)
-        } else {
-            Err(super::handle::handle_error(
-                palladin_crypto::key_handle::KeyHandleError::WrongKind,
-            ))
-        }
-    })
-}
-
-/// `vaultXchachaOpen` of a payload whose plaintext is a key, straight into a handle of `kind`.
-#[frb(sync)]
-pub fn vault_xchacha_open_key(
-    payload: Vec<u8>,
-    key: &SecretKeyHandle,
-    aad: Vec<u8>,
-    kind: String,
-) -> CryptoResult<SecretKeyHandle> {
-    let kind = carried_kind(&kind)?;
-    let opened = Zeroizing::new(vault_xchacha_open(payload, key, aad)?);
-    SecretKeyHandle::wrap(kind, Zeroizing::new(opened.to_vec()))
-}
-
-/// `vaultXchachaSeal` of a key (`wrapped`, a DEK or VDK) under `key`.
-#[frb(sync)]
-pub fn vault_xchacha_seal_key(
-    wrapped: &SecretKeyHandle,
-    key: &SecretKeyHandle,
-    aad: Vec<u8>,
-) -> CryptoResult<Vec<u8>> {
-    vault_xchacha_seal(wrapped.bytes(&CARRIED_KINDS)?.to_vec(), key, aad)
 }

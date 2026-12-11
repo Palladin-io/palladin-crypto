@@ -201,39 +201,6 @@ void main() {
     );
   });
 
-  test('a key carried in a Vault payload never surfaces as bytes', () {
-    final vaultKey = SecretKeyHandle.generate(kindName: 'vault-key');
-    final entryKey = SecretKeyHandle.generate(kindName: 'entry-key');
-    final aad = Uint8List.fromList([7]);
-    final sealed = vaultXchachaSealKey(
-      wrapped: entryKey,
-      key: vaultKey,
-      aad: aad,
-    );
-    final opened = vaultXchachaOpenKey(
-      payload: sealed,
-      key: vaultKey,
-      aad: aad,
-      kind: 'entry-key',
-    );
-    expect(opened.matches(other: entryKey), isTrue);
-    for (final kind in ['vault-key', 'master-key']) {
-      expect(
-        () => vaultXchachaOpenKey(
-          payload: sealed,
-          key: vaultKey,
-          aad: aad,
-          kind: kind,
-        ),
-        throwsA(isA<PalladinCryptoException>()),
-      );
-    }
-    expect(
-      () => vaultXchachaSealKey(wrapped: vaultKey, key: vaultKey, aad: aad),
-      throwsA(isA<PalladinCryptoException>()),
-    );
-  });
-
   test('a transfer key pair is a fresh X-Wing seed and its public key', () {
     final pair = generateTransferKeyPair();
     expect(pair.privateKey, hasLength(32));

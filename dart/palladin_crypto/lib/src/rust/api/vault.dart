@@ -9,7 +9,7 @@ import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'protocol.dart';
 
-// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `carried_kind`, `core_error`, `envelope_key`, `json`, `key_kind`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
+// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `core_error`, `envelope_key`, `json`, `key_kind`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
 
 /// Canonical `PLDNENV2` AAD of a descriptor model and its purpose extension.
 Uint8List encodeEnvelopeAad({
@@ -39,16 +39,6 @@ Uint8List computeFieldSetCommitment({required List<String> fieldIds}) => RustLib
     .instance
     .api
     .crateApiVaultComputeFieldSetCommitment(fieldIds: fieldIds);
-
-/// HKDF-SHA-256 subkey of `root` under the canonical KDF context; the subkey keeps the root's
-/// kind.
-SecretKeyHandle deriveVaultSubkey({
-  required SecretKeyHandle root,
-  required String contextJson,
-}) => RustLib.instance.api.crateApiVaultDeriveVaultSubkey(
-  root: root,
-  contextJson: contextJson,
-);
 
 /// The `palladin-vault-xchacha-v1` subkey: HKDF-SHA-256 of `root` with a zero salt and the
 /// descriptor's KDF `info`; the subkey keeps the root's kind.
@@ -169,15 +159,6 @@ void assertVaultEnvelopeBindings({
   contextJson: contextJson,
 );
 
-/// `deriveVaultProjectionKey` of vault-v2-kdf.ts over its params object.
-SecretKeyHandle deriveVaultProtocolProjectionKey({
-  required SecretKeyHandle baseKey,
-  required String paramsJson,
-}) => RustLib.instance.api.crateApiVaultDeriveVaultProtocolProjectionKey(
-  baseKey: baseKey,
-  paramsJson: paramsJson,
-);
-
 /// Opens a per-envelope Vault protocol 2 ciphertext against the expected context from
 /// authenticated state.
 Uint8List decryptVaultEnvelope({
@@ -204,23 +185,6 @@ VaultEnvelopeCiphertext encryptVaultEnvelope({
   contextJson: contextJson,
   plaintext: plaintext,
   key: key,
-);
-
-/// The Vault Agent Message private key (Vault private-key envelope, purpose 3) under the Vault
-/// key. Organization, Vault and key version come from authenticated state (the reason
-/// wrapper's recipient version), never from the envelope being opened.
-SecretKeyHandle openAgentMessagePrivateKey({
-  required String privateEnvelopeJson,
-  required SecretKeyHandle vaultKey,
-  required String organizationId,
-  required String vaultId,
-  required int keyVersion,
-}) => RustLib.instance.api.crateApiVaultOpenAgentMessagePrivateKey(
-  privateEnvelopeJson: privateEnvelopeJson,
-  vaultKey: vaultKey,
-  organizationId: organizationId,
-  vaultId: vaultId,
-  keyVersion: keyVersion,
 );
 
 /// `decryptVaultEnvelope` of a key profile (entry-key-wrapper, vault-discovery-key,
@@ -326,30 +290,6 @@ KeyPairHandle generateAgentMessageKeyPair({required String suiteId}) => RustLib
     .instance
     .api
     .crateApiVaultGenerateAgentMessageKeyPair(suiteId: suiteId);
-
-/// `vaultXchachaOpen` of a payload whose plaintext is a key, straight into a handle of `kind`.
-SecretKeyHandle vaultXchachaOpenKey({
-  required List<int> payload,
-  required SecretKeyHandle key,
-  required List<int> aad,
-  required String kind,
-}) => RustLib.instance.api.crateApiVaultVaultXchachaOpenKey(
-  payload: payload,
-  key: key,
-  aad: aad,
-  kind: kind,
-);
-
-/// `vaultXchachaSeal` of a key (`wrapped`, a DEK or VDK) under `key`.
-Uint8List vaultXchachaSealKey({
-  required SecretKeyHandle wrapped,
-  required SecretKeyHandle key,
-  required List<int> aad,
-}) => RustLib.instance.api.crateApiVaultVaultXchachaSealKey(
-  wrapped: wrapped,
-  key: key,
-  aad: aad,
-);
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<GeneratedVaultSigningKey>>
 abstract class GeneratedVaultSigningKey implements RustOpaqueInterface {
