@@ -83,6 +83,14 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   `vault-discovery-key`, 3: `reason-key`, 9 and 10: `signing-private-key`); otherwise they fail
   with `key-kind`. `WrappedKeyKind` no longer includes `master-key` or `entry-key`, so no wrapper
   can relabel a key as the exportable Master Key.
+- **`unwrapKeyForRecipientHandle` requires the expected binding.** A new required last
+  parameter, `expected: ExpectedUnwrapBinding`, comes from the caller's authenticated state:
+  `purpose`, the exact `scope` (organization, Vault, principal: member, grant or agent),
+  `recipientKeyVersion` and `resourceRevision`, plus `wrappedKeyVersion`, `memberKeyGeneration`
+  and `parentDescriptorHash` when given. The core compares them with the wrapper's descriptor
+  before opening and fails with `KeyWrapperError` `recipient-mismatch`, so a wrapper addressed to
+  the same key cannot be replayed from another context. 0.18 took the recipient key version from
+  the wrapper itself.
 - **Key envelopes open only as handles.** `decryptVaultEnvelope` (wasm and Flutter) refuses the
   key profiles `entry-key-wrapper`, `vault-private-key` and `vault-discovery-key` with
   `Vault key envelopes open only as key handles`; open them with `decryptVaultEnvelopeKey`.

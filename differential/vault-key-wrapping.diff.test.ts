@@ -57,11 +57,19 @@ describe('recipient wrapping', () => {
       const ourWrapped = await current.wrapKeyForRecipient(importKey('vault-key', key), target, wrapBinding as never)
       expect(ourWrapped.descriptor).toEqual(theirWrapped.descriptor)
       const own = { keySuiteId: suite, privateKey: pair.privateKey }
+      // The expectation comes from the binding the test chose, never from a wrapper.
+      const expected = { purpose: wrapBinding.purpose, scope: wrapBinding.scope, recipientKeyVersion: target.keyVersion,
+        resourceRevision: wrapBinding.resourceRevision, wrappedKeyVersion: wrapBinding.wrappedKeyVersion } as never
       expect(hex(await referenceWrap.unwrapKeyForRecipient(ourWrapped as never, own, target.keyKind))).toBe(hex(key))
-      expect(hex(await legacy.unwrapKeyForRecipient(theirWrapped, own, target.keyKind))).toBe(hex(key))
+      expect(hex(await legacy.unwrapKeyForRecipient(theirWrapped, own, target.keyKind, expected))).toBe(hex(key))
       const wrong = { ...theirWrapped, descriptor: { ...theirWrapped.descriptor, wrappedKeyVersion: theirWrapped.descriptor.wrappedKeyVersion + 1 } }
-      expect(name(await outcomeAsync(() => legacy.unwrapKeyForRecipient(wrong, own, target.keyKind))))
+      expect(name(await outcomeAsync(() => legacy.unwrapKeyForRecipient(wrong, own, target.keyKind, expected))))
         .toBe(name(await outcomeAsync(() => referenceWrap.unwrapKeyForRecipient(wrong as never, own, target.keyKind))))
+      // Intended change: the core compares the caller's expectation; the frozen web module did not.
+      const replayed = { purpose: wrapBinding.purpose, scope: { ...wrapBinding.scope, vaultId: agentId }, recipientKeyVersion: target.keyVersion,
+        resourceRevision: wrapBinding.resourceRevision } as never
+      expect(await outcomeAsync(() => legacy.unwrapKeyForRecipient(theirWrapped, own, target.keyKind, replayed)))
+        .toEqual({ ok: false, error: 'KeyWrapperError:recipient-mismatch' })
     }), settings(300))
   })
 })
@@ -93,7 +101,8 @@ describe('AgentWrappedVaultKey', () => {
         if (change === 'none') expect(ours.ok).toBe(true)
       }
       const opened = await legacy.unwrapKeyForRecipient((await current.buildAgentWrappedVaultKey({ ...input, vaultKey: importKey('vault-key', vaultKey), vaultSigning: ourSigning })).wrappedVaultKey,
-        { keySuiteId: suite, privateKey: agent.privateKey }, 1)
+        { keySuiteId: suite, privateKey: agent.privateKey }, 1,
+        { purpose: 5, scope: { ...scope, grantOrRequestId: grantId, agentId }, recipientKeyVersion: 1, resourceRevision: '4', wrappedKeyVersion: 2 })
       expect(hex(opened)).toBe(hex(vaultKey))
       current.wipeVaultSigningKey(ourSigning)
     }), settings(100))

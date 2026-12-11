@@ -40,6 +40,14 @@ export interface RecipientPrivateKey {
 export type WrapBinding = Pick<KeyWrapperDescriptor,
   'purpose' | 'scope' | 'resourceRevision' | 'wrappedKeyVersion' | 'memberKeyGeneration' | 'parentDescriptorHash'>
 
+/**
+ * What the caller's authenticated state says the wrapper must bind, never read from the wrapper:
+ * the purpose, the exact scope, the recipient key version and the resource revision; the optional
+ * fields are compared when given. A difference fails with `recipient-mismatch` before opening.
+ */
+export type ExpectedUnwrapBinding = Pick<KeyWrapperDescriptor, 'purpose' | 'scope' | 'recipientKeyVersion' | 'resourceRevision'>
+  & Partial<Pick<KeyWrapperDescriptor, 'wrappedKeyVersion' | 'memberKeyGeneration' | 'parentDescriptorHash'>>
+
 export class AgentSigningKeyUnavailableError extends Error {
   constructor() {
     super('Agent signing key publication is unavailable')
@@ -75,10 +83,16 @@ export async function wrapKeyForRecipient(key: SecretKeyHandle, recipient: Recip
   ), vaultKeyWrappingError))) as WrappedKeyContract
 }
 
-/** Opens a package addressed to this client's own key into a handle of `kind`. */
-export async function unwrapKeyForRecipientHandle(wrapped: WrappedKeyContract, own: RecipientPrivateKey, keyKind: number, kind: WrappedKeyKind): Promise<SecretKeyHandle> {
+/** Opens a package addressed to this client's own key into a handle of `kind`, bound to `expected`. */
+export async function unwrapKeyForRecipientHandle(
+  wrapped: WrappedKeyContract,
+  own: RecipientPrivateKey,
+  keyKind: number,
+  kind: WrappedKeyKind,
+  expected: ExpectedUnwrapBinding,
+): Promise<SecretKeyHandle> {
   return withKey(own.privateKey, (handle) => call((core) => core.unwrapKeyForRecipient(
-    toCoreJson(wrapped), own.keySuiteId, handle, toCoreJson(keyKind), kind,
+    toCoreJson(wrapped), own.keySuiteId, handle, toCoreJson(keyKind), kind, toCoreJson(expected),
   ), vaultKeyWrappingError))
 }
 

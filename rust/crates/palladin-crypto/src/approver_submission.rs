@@ -1441,7 +1441,8 @@ pub fn open_own_approver_keys(
             "recipientKeyKind": descriptor["recipientKeyKind"], "recipientKeyVersion": descriptor["recipientKeyVersion"],
             "recipientFingerprint": descriptor["recipientFingerprint"],
         });
-        let opened = crate::vault_key_wrapping::unwrap_key_for_recipient(
+        // Every binding was compared with the authority and the manifest above.
+        let opened = crate::vault_key_wrapping::open_for_recipient(
             &json!({ "descriptor": wire, "encodedSealedKeyPackage": wrap["encodedSealedKeyPackage"] }),
             &member_suite,
             member_private_key,

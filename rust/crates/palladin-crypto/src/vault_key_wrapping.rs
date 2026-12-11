@@ -101,8 +101,90 @@ pub fn wrap_key_for_recipient(
 }
 
 /// `unwrapKeyForRecipient`: opens a package addressed to this client's own key, bound to the
-/// public key recomputed from `private_key`.
+/// public key recomputed from `private_key`. `expected` comes from the caller's authenticated
+/// state, never from the wrapper: `purpose`, the exact `scope`, `recipientKeyVersion` and
+/// `resourceRevision` are required; `wrappedKeyVersion`, `memberKeyGeneration` and
+/// `parentDescriptorHash` are compared when given. Any difference fails with
+/// `recipient-mismatch` before the package is opened.
 pub fn unwrap_key_for_recipient(
+    wrapped: &Value,
+    key_suite_id: &str,
+    private_key: &[u8],
+    key_kind: &Value,
+    expected: &Value,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, JsError> {
+    assert_expected_binding(&wrapped["descriptor"], expected)?;
+    open_for_recipient(wrapped, key_suite_id, private_key, key_kind)
+}
+
+const REQUIRED_BINDINGS: [&str; 4] = [
+    "purpose",
+    "scope",
+    "recipientKeyVersion",
+    "resourceRevision",
+];
+const OPTIONAL_BINDINGS: [&str; 3] = [
+    "wrappedKeyVersion",
+    "memberKeyGeneration",
+    "parentDescriptorHash",
+];
+
+fn assert_expected_binding(descriptor: &Value, expected: &Value) -> Result<(), JsError> {
+    let malformed = || {
+        error(
+            "TypeError",
+            "unwrapKeyForRecipient requires the expected binding",
+        )
+    };
+    let expected = expected.as_object().ok_or_else(malformed)?;
+    if !expected
+        .get("scope")
+        .and_then(Value::as_object)
+        .is_some_and(|scope| !scope.is_empty())
+    {
+        return Err(malformed());
+    }
+    // Absent and null scope fields are the same, as the wrapper omits them on the wire.
+    let scope_of = |value: Option<&Value>| -> Map<String, Value> {
+        value
+            .and_then(Value::as_object)
+            .map(|scope| {
+                scope
+                    .iter()
+                    .filter(|(_, id)| present(Some(id)).is_some())
+                    .map(|(field, id)| (field.clone(), id.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let same = |field: &str| match (present(descriptor.get(field)), present(expected.get(field))) {
+        _ if field == "scope" => scope_of(descriptor.get(field)) == scope_of(expected.get(field)),
+        (Some(actual), Some(wanted)) => match (actual.as_f64(), wanted.as_f64()) {
+            (Some(actual), Some(wanted)) => actual == wanted,
+            _ => actual == wanted,
+        },
+        (None, None) => true,
+        _ => false,
+    };
+    for field in REQUIRED_BINDINGS {
+        if present(expected.get(field)).is_none() {
+            return Err(malformed());
+        }
+        if !same(field) {
+            return Err(wrapper_error(KeyWrapperCode::RecipientMismatch));
+        }
+    }
+    for field in OPTIONAL_BINDINGS {
+        if present(expected.get(field)).is_some() && !same(field) {
+            return Err(wrapper_error(KeyWrapperCode::RecipientMismatch));
+        }
+    }
+    Ok(())
+}
+
+/// Opens a package addressed to this client's own key; callers have already compared the
+/// descriptor with their own authority.
+pub(crate) fn open_for_recipient(
     wrapped: &Value,
     key_suite_id: &str,
     private_key: &[u8],
@@ -529,6 +611,76 @@ pub fn resign_agent_discovery_material(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn member_wrap() -> (Value, [u8; 32], Value) {
+        let seed = [7u8; 32];
+        let suite = "palladin-xwing-v1";
+        let public_key = key_wrapper_api::derive_recipient_public_key(suite, &seed).unwrap();
+        let recipient = json!({ "keySuiteId": suite, "keyKind": 5, "keyVersion": 3 });
+        let binding = json!({
+            "purpose": 1,
+            "scope": { "organizationId": "11111111-1111-4111-8111-111111111111",
+                "vaultId": "22222222-2222-4222-8222-222222222222",
+                "memberId": "33333333-3333-4333-8333-333333333333" },
+            "resourceRevision": "4", "wrappedKeyVersion": 2, "memberKeyGeneration": 1,
+        });
+        let wrapped =
+            wrap_key_for_recipient(&[9u8; 32], &recipient, &public_key, &binding).unwrap();
+        let expected = json!({
+            "purpose": 1, "scope": binding["scope"], "recipientKeyVersion": 3,
+            "resourceRevision": "4", "wrappedKeyVersion": 2,
+        });
+        (wrapped, seed, expected)
+    }
+
+    #[test]
+    fn unwrap_requires_the_expected_binding_from_the_caller() {
+        let (wrapped, seed, expected) = member_wrap();
+        let unwrap = |expected: &Value| {
+            unwrap_key_for_recipient(&wrapped, "palladin-xwing-v1", &seed, &json!(5), expected)
+                .map(|key| key.to_vec())
+        };
+        assert_eq!(unwrap(&expected).unwrap(), vec![9u8; 32]);
+        let mut with_null = expected.clone();
+        with_null["scope"]["entryId"] = Value::Null;
+        assert!(unwrap(&with_null).is_ok());
+
+        let mismatch = |change: &dyn Fn(&mut Value)| {
+            let mut candidate = expected.clone();
+            change(&mut candidate);
+            unwrap(&candidate).unwrap_err()
+        };
+        for change in [
+            &(|value: &mut Value| value["purpose"] = json!(5)) as &dyn Fn(&mut Value),
+            &|value| value["scope"]["vaultId"] = json!("44444444-4444-4444-8444-444444444444"),
+            &|value| value["scope"]["agentId"] = json!("55555555-5555-4555-8555-555555555555"),
+            &|value| {
+                value["scope"].as_object_mut().unwrap().remove("memberId");
+            },
+            &|value| value["recipientKeyVersion"] = json!(4),
+            &|value| value["resourceRevision"] = json!("5"),
+            &|value| value["wrappedKeyVersion"] = json!(3),
+            &|value| value["memberKeyGeneration"] = json!(2),
+        ] {
+            let error = mismatch(change);
+            assert_eq!(
+                (error.kind, error.message.as_str()),
+                ("KeyWrapperError", "recipient-mismatch")
+            );
+        }
+        for change in [
+            &(|value: &mut Value| {
+                value.as_object_mut().unwrap().remove("resourceRevision");
+            }) as &dyn Fn(&mut Value),
+            &|value| {
+                value.as_object_mut().unwrap().remove("recipientKeyVersion");
+            },
+            &|value| value["scope"] = json!({}),
+            &|value| *value = Value::Null,
+        ] {
+            assert_eq!(mismatch(change).kind, "TypeError");
+        }
+    }
 
     #[test]
     fn canonical_instant_drops_a_zero_fraction() {

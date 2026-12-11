@@ -536,6 +536,7 @@ pub fn unwrap_key_for_recipient(
     private_key: &SecretKeyHandle,
     key_kind_json: &str,
     kind: &str,
+    expected_json: &str,
 ) -> Result<SecretKeyHandle, JsError> {
     let wrapped = json(wrapped_json);
     let kind = KeyKind::from_name(kind)
@@ -546,6 +547,7 @@ pub fn unwrap_key_for_recipient(
         key_suite_id,
         &Zeroizing::new(recipient_key(private_key)?),
         &json(key_kind_json),
+        &json(expected_json),
     )
     .map_err(vault_protocol_error)?;
     SecretKeyHandle::wrap(kind, key)

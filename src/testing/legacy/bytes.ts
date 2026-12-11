@@ -20,7 +20,7 @@ import {
 } from '../../signature-suite/signature-suite'
 import type { SignatureSuiteId } from '../../signature-suite/registry'
 import { deriveApproverHybridSigningKeyHandle } from '../../client-signing-keys'
-import { unwrapKeyForRecipientHandle, type WrappedKeyContract } from '../../vault-key-wrapping'
+import { unwrapKeyForRecipientHandle, type ExpectedUnwrapBinding, type WrappedKeyContract } from '../../vault-key-wrapping'
 import {
   openMemberVaultKeyHandle, openVaultProjectionHandle, type EncryptedVaultProjection,
   type MemberKeyAuthority, type MemberVaultKeyEnvelopeContract,
@@ -112,12 +112,14 @@ export async function generateRecipientKeyPair(): Promise<RecipientKeyPair> {
 
 type ByteRecipient = Omit<KeyWrapperRecipient, 'privateKey'> & { privateKey?: KeyLike }
 
+// The same encoding as the key-wrapper facade (plain JSON, absent fields dropped).
+const wrapperJson = (value: unknown) => JSON.stringify(value) ?? 'null'
 const recipientPublication = (recipient: ByteRecipient) =>
-  toCoreJson({ keySuiteId: recipient.keySuiteId, keyKind: recipient.keyKind, keyVersion: recipient.keyVersion })
+  wrapperJson({ keySuiteId: recipient.keySuiteId, keyKind: recipient.keyKind, keyVersion: recipient.keyVersion })
 
 /** Seals key bytes for any purpose (fixtures); production `sealKey` takes a handle of the purpose's role. */
 export async function sealKeyBytes(descriptor: KeyWrapperDescriptor, wrappedKey: Uint8Array, recipient: ByteRecipient): Promise<string> {
-  return call((vectors) => vectors.keyWrapperSealBytes(toCoreJson(descriptor), wrappedKey, recipientPublication(recipient), recipient.publicKey), keyWrapperError)
+  return call((vectors) => vectors.keyWrapperSealBytes(wrapperJson(descriptor), wrappedKey, recipientPublication(recipient), recipient.publicKey), keyWrapperError)
 }
 
 export async function openKey(descriptor: KeyWrapperDescriptor, encodedSealedKeyPackage: string, recipient: ByteRecipient): Promise<Uint8Array> {
@@ -127,7 +129,7 @@ export async function openKey(descriptor: KeyWrapperDescriptor, encodedSealedKey
   }
   const bytes = privateKey instanceof SecretKeyHandle ? exportKey(privateKey) : privateKey
   return call((vectors) => vectors.keyWrapperOpenBytes(
-    toCoreJson(descriptor), toCoreJson(encodedSealedKeyPackage), recipientPublication(recipient), recipient.publicKey, bytes,
+    wrapperJson(descriptor), wrapperJson(encodedSealedKeyPackage), recipientPublication(recipient), recipient.publicKey, bytes,
   ), keyWrapperError)
 }
 
@@ -169,9 +171,10 @@ export async function unwrapKeyForRecipient(
   wrapped: WrappedKeyContract,
   own: { keySuiteId: string, privateKey: KeyLike },
   keyKind: number,
+  expected: ExpectedUnwrapBinding,
 ): Promise<Uint8Array> {
   return withKeyLikeAsync('member-private-key', own.privateKey, async (key) =>
-    exportAndFree(await unwrapKeyForRecipientHandle(wrapped, { keySuiteId: own.keySuiteId, privateKey: key }, keyKind, 'vault-key')))
+    exportAndFree(await unwrapKeyForRecipientHandle(wrapped, { keySuiteId: own.keySuiteId, privateKey: key }, keyKind, 'vault-key', expected)))
 }
 
 type ByteMemberKey = Omit<MemberKeyAuthority, 'privateKey'> & { privateKey: KeyLike, publicKey?: Uint8Array, keyKind?: number }
