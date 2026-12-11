@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
+import { STAMP, inputsFingerprint } from './wasm-inputs.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const rust = join(root, 'rust')
@@ -94,7 +95,11 @@ function build(features, outDir) {
   return bytes
 }
 
+// Fingerprinted before building, so an edit made during the build triggers the next rebuild.
+const fingerprint = inputsFingerprint(root)
+rmSync(join(root, STAMP), { force: true })
 const testBytes = build('test-vectors', join(root, 'src/core/generated-test'))
 // The production build runs last so rust/target holds the shipped module.
 const bytes = build(undefined, out)
+writeFileSync(join(root, STAMP), `${fingerprint}\n`)
 console.log(`palladin-crypto-wasm: ${bytes.length} bytes, ${gzipSync(bytes, { level: 9 }).length} gzip (test build ${testBytes.length} bytes)`)

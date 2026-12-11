@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Builds the embedded Rust core once when it is missing (fresh clone); `npm run build:wasm`
-// always rebuilds. CI and releases build it explicitly before every check.
-import { existsSync } from 'node:fs'
+// Builds the embedded Rust core when it is missing or was built from other inputs (Rust sources,
+// Cargo.lock, toolchain, wasm-bindgen or binaryen); `npm run build:wasm` always rebuilds. CI and
+// releases build it from scratch before every check.
 import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { needsBuild } from './wasm-inputs.mjs'
 
-if (!existsSync(new URL('../src/core/generated/palladin_crypto_wasm_bg.wasm', import.meta.url))
-  || !existsSync(new URL('../src/core/generated-test/wasm-bytes.ts', import.meta.url))) {
-  execFileSync(process.execPath, [new URL('./build-wasm.mjs', import.meta.url).pathname], { stdio: 'inherit' })
+if (needsBuild(fileURLToPath(new URL('..', import.meta.url)))) {
+  execFileSync(process.execPath, [fileURLToPath(new URL('./build-wasm.mjs', import.meta.url))], { stdio: 'inherit' })
 }
