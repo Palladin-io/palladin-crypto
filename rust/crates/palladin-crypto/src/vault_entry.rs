@@ -616,6 +616,69 @@ pub fn seal_entry_key(
     seal_vault_envelope(descriptor, dek, wrap_key.as_slice(), Some(&wrapping))
 }
 
+/// The root key role a data envelope purpose is derived from. Key-bearing purposes (2 VDK,
+/// 3 Agent Message private key, 4 manifest signing private key, 8 Entry DEK) have none: they open
+/// only through the handle-returning operations.
+fn descriptor_envelope_root(purpose: Option<u64>) -> Option<crate::key_handle::KeyKind> {
+    use crate::key_handle::KeyKind;
+    match purpose {
+        Some(1) => Some(KeyKind::VaultKey),
+        Some(5 | 6 | 10) => Some(KeyKind::EntryKey),
+        Some(7) => Some(KeyKind::VaultDiscoveryKey),
+        Some(9) => Some(KeyKind::ReasonKey),
+        _ => None,
+    }
+}
+
+/// The per-purpose subkey and canonical AAD of a data envelope (descriptor model, as
+/// `encode_envelope_aad` takes it, and its purpose extension), after the role checks.
+fn descriptor_envelope_keys(
+    model: &Value,
+    extension: Option<&Value>,
+    root: &crate::key_handle::SecretKey,
+) -> Result<(Zeroizing<[u8; 32]>, Vec<u8>), JsError> {
+    if model.get("cryptoSuiteId").and_then(Value::as_str) != Some(VAULT_XCHACHA_V1) {
+        return Err(error("Unsupported or downgraded Vault envelope protocol"));
+    }
+    let purpose = model.get("purpose").and_then(Value::as_u64);
+    let kind = descriptor_envelope_root(purpose)
+        .ok_or_else(|| error("Vault key envelopes open only as key handles"))?;
+    let root = root.require(&[kind]).map_err(|_| error("key-kind"))?;
+    let aad = if purpose == Some(10) {
+        canonical_aad::encode_delivery_bound_grant_aad(model, extension.unwrap_or(&Value::Null))?
+    } else {
+        canonical_aad::encode_envelope_aad(model, extension)?
+    };
+    Ok((derive_vault_subkey(root, model)?, aad))
+}
+
+/// Seals a data envelope under the subkey of `root` for the descriptor model; returns the suite
+/// payload `nonce || ciphertext`. The root must be the role the purpose is derived from.
+pub fn seal_descriptor_envelope(
+    model: &Value,
+    extension: Option<&Value>,
+    root: &crate::key_handle::SecretKey,
+    plaintext: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let (key, aad) = descriptor_envelope_keys(model, extension, root)?;
+    seal_with_aad(plaintext, key.as_slice(), &aad)
+}
+
+/// Opens a data envelope sealed by `seal_descriptor_envelope`.
+pub fn open_descriptor_envelope(
+    model: &Value,
+    extension: Option<&Value>,
+    root: &crate::key_handle::SecretKey,
+    payload: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, JsError> {
+    let (key, aad) = descriptor_envelope_keys(model, extension, root)?;
+    let payload = EncodedSuitePayload::from_bytes(payload.to_vec())
+        .map_err(|_| range_error("Encoded suite payload must be between 40 and 1048576 bytes"))?;
+    XChaChaVaultSuite::open(&secret_key(key.as_slice())?, &payload, &aad)
+        .map(|plaintext| Zeroizing::new(plaintext.expose_secret().to_vec()))
+        .map_err(|_| error("ciphertext cannot be decrypted using that key"))
+}
+
 /// `sealVaultDerivedEnvelope`: seals under the Vault-key (or other root) subkey of the
 /// descriptor, with the VK-version binding when the descriptor carries one.
 pub fn seal_vault_derived_envelope(
@@ -759,6 +822,120 @@ mod tests {
             "content": { "value": "synthetic-key", "notes": null, "customFields": [] }
         }))
         .unwrap()
+    }
+
+    fn data_envelope(purpose: u64) -> (Value, Option<Value>, crate::key_handle::KeyKind) {
+        use crate::key_handle::KeyKind;
+        let mut model = json!({
+            "protocolVersion": 2, "cryptoSuiteId": VAULT_XCHACHA_V1, "purpose": purpose,
+            "organizationId": "11111111-1111-4111-8111-111111111111",
+            "vaultId": "22222222-2222-4222-8222-222222222222",
+            "resourceRevision": 7, "keyVersion": 3, "memberKeyGeneration": 2,
+        });
+        if purpose != 1 && purpose != 7 {
+            model["entryId"] = json!("33333333-3333-4333-8333-333333333333");
+        }
+        if purpose == 9 || purpose == 10 {
+            model["grantOrRequestId"] = json!("44444444-4444-4444-8444-444444444444");
+            model["agentId"] = json!("55555555-5555-4555-8555-555555555555");
+        }
+        let fingerprint = json!(vec![0x5a; 32]);
+        let (extension, kind) = match purpose {
+            1 => (None, KeyKind::VaultKey),
+            5 => (None, KeyKind::EntryKey),
+            6 => (Some(json!({ "operation": 1 })), KeyKind::EntryKey),
+            7 => (None, KeyKind::VaultDiscoveryKey),
+            9 => (
+                Some(
+                    json!({ "wrapperSuiteId": "palladin-xwing-v1", "recipientKeyVersion": 4,
+                "recipientKeyFingerprint": fingerprint, "methods": 1 }),
+                ),
+                KeyKind::ReasonKey,
+            ),
+            _ => (
+                Some(
+                    json!({ "entryRevision": 6, "wrapperSuiteId": "palladin-xwing-v1",
+                "recipientKeyVersion": 4, "recipientKeyFingerprint": fingerprint, "methods": 3,
+                "deliveryPolicy": 0, "fieldSetCommitment": vec![0xa5; 32] }),
+                ),
+                KeyKind::EntryKey,
+            ),
+        };
+        (model, extension, kind)
+    }
+
+    fn root(kind: crate::key_handle::KeyKind) -> crate::key_handle::SecretKey {
+        crate::key_handle::SecretKey::new(kind, Zeroizing::new(vec![3; 32])).unwrap()
+    }
+
+    #[test]
+    fn descriptor_envelopes_round_trip_like_the_generic_primitives() {
+        for purpose in [1, 5, 6, 7, 9, 10] {
+            let (model, extension, kind) = data_envelope(purpose);
+            let key = root(kind);
+            let sealed =
+                seal_descriptor_envelope(&model, extension.as_ref(), &key, b"synthetic").unwrap();
+            let opened =
+                open_descriptor_envelope(&model, extension.as_ref(), &key, &sealed).unwrap();
+            assert_eq!(opened.as_slice(), b"synthetic", "purpose {purpose}");
+            // The subkey and AAD equal what a client built from the generic primitives.
+            let aad = if purpose == 10 {
+                canonical_aad::encode_delivery_bound_grant_aad(&model, extension.as_ref().unwrap())
+            } else {
+                canonical_aad::encode_envelope_aad(&model, extension.as_ref())
+            }
+            .unwrap();
+            let subkey = derive_vault_subkey(&[3; 32], &model).unwrap();
+            let manual = seal_with_aad(b"generic", subkey.as_slice(), &aad).unwrap();
+            assert_eq!(
+                open_descriptor_envelope(&model, extension.as_ref(), &key, &manual)
+                    .unwrap()
+                    .as_slice(),
+                b"generic"
+            );
+            let mut moved = model.clone();
+            moved["vaultId"] = json!("66666666-6666-4666-8666-666666666666");
+            assert!(open_descriptor_envelope(&moved, extension.as_ref(), &key, &sealed).is_err());
+        }
+    }
+
+    #[test]
+    fn descriptor_envelopes_refuse_key_purposes_and_other_roots() {
+        use crate::key_handle::KeyKind;
+        let wrapping = json!({ "wrappingVkVersion": 1 });
+        for purpose in [2, 3, 4, 8] {
+            let (mut model, _, _) = data_envelope(1);
+            model["purpose"] = json!(purpose);
+            let message =
+                seal_descriptor_envelope(&model, Some(&wrapping), &root(KeyKind::VaultKey), b"k")
+                    .unwrap_err()
+                    .message;
+            assert_eq!(message, "Vault key envelopes open only as key handles");
+            assert!(
+                open_descriptor_envelope(
+                    &model,
+                    Some(&wrapping),
+                    &root(KeyKind::VaultKey),
+                    &[0; 48]
+                )
+                .is_err()
+            );
+        }
+        for (purpose, wrong) in [
+            (1, KeyKind::EntryKey),
+            (6, KeyKind::VaultKey),
+            (7, KeyKind::VaultKey),
+            (9, KeyKind::EntryKey),
+            (10, KeyKind::MasterKey),
+        ] {
+            let (model, extension, _) = data_envelope(purpose);
+            let error = seal_descriptor_envelope(&model, extension.as_ref(), &root(wrong), b"x")
+                .unwrap_err();
+            assert_eq!(error.message, "key-kind", "purpose {purpose}");
+        }
+        let (mut model, extension, kind) = data_envelope(5);
+        model["cryptoSuiteId"] = json!("palladin-other-v1");
+        assert!(seal_descriptor_envelope(&model, extension.as_ref(), &root(kind), b"x").is_err());
     }
 
     #[test]
