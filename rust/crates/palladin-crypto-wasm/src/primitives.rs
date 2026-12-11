@@ -1,7 +1,8 @@
+#[cfg(feature = "test-vectors")]
 use palladin_crypto_primitives::argon2id::{self, Argon2idParams};
-use palladin_crypto_primitives::{
-    PrimitiveError, ed25519, hash, kdf, rng, sealed_box, secretbox, x25519, xwing,
-};
+use palladin_crypto_primitives::{PrimitiveError, ed25519, hash, kdf, rng, xwing};
+#[cfg(feature = "test-vectors")]
+use palladin_crypto_primitives::{sealed_box, secretbox, x25519};
 use wasm_bindgen::prelude::*;
 
 use crate::error;
@@ -42,6 +43,7 @@ pub fn hkdf_sha256(
 }
 
 /// `nonce(24) || crypto_secretbox(plaintext)` under a fresh nonce.
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = secretboxSeal)]
 pub fn secretbox_seal(plaintext: &[u8], key: &[u8]) -> Result<Vec<u8>, JsError> {
     let nonce = rng::array::<24>().map_err(primitive_error)?;
@@ -53,17 +55,20 @@ pub fn secretbox_seal(plaintext: &[u8], key: &[u8]) -> Result<Vec<u8>, JsError> 
 }
 
 /// libsodium's message for any `crypto_secretbox_open_easy` failure.
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = secretboxOpen)]
 pub fn secretbox_open(ciphertext: &[u8], nonce: &[u8], key: &[u8]) -> Result<Vec<u8>, JsError> {
     secretbox::open(key, nonce, ciphertext)
         .map_err(|_| error("Error", "wrong secret key for the given ciphertext"))
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = boxSeal)]
 pub fn box_seal(plaintext: &[u8], recipient_public_key: &[u8]) -> Result<Vec<u8>, JsError> {
     sealed_box::seal(plaintext, recipient_public_key).map_err(primitive_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = boxSealOpen)]
 pub fn box_seal_open(
     sealed: &[u8],
@@ -76,12 +81,14 @@ pub fn box_seal_open(
 }
 
 /// `[publicKey(32) || privateKey(32)]` of a fresh X25519 key pair.
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = boxKeypair)]
 pub fn box_keypair() -> Result<Vec<u8>, JsError> {
     let (private_key, public_key) = x25519::generate().map_err(primitive_error)?;
     Ok([public_key.as_slice(), private_key.as_slice()].concat())
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = scalarMultBase)]
 pub fn scalar_mult_base(private_key: &[u8]) -> Result<Vec<u8>, JsError> {
     x25519::public_key(private_key)
@@ -89,6 +96,7 @@ pub fn scalar_mult_base(private_key: &[u8]) -> Result<Vec<u8>, JsError> {
         .map_err(primitive_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = argon2id)]
 pub fn argon2id_derive(
     password: &[u8],
@@ -109,6 +117,7 @@ pub fn argon2id_derive(
         .map_err(primitive_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = ed25519PublicKey)]
 pub fn ed25519_public_key(private_key: &[u8]) -> Result<Vec<u8>, JsError> {
     ed25519::public_key(private_key)
@@ -116,6 +125,7 @@ pub fn ed25519_public_key(private_key: &[u8]) -> Result<Vec<u8>, JsError> {
         .map_err(primitive_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = ed25519Sign)]
 pub fn ed25519_sign(private_key: &[u8], message: &[u8]) -> Result<Vec<u8>, JsError> {
     ed25519::sign(private_key, message)
@@ -137,12 +147,14 @@ pub fn xwing_public_key(seed: &[u8]) -> Result<Vec<u8>, JsError> {
 }
 
 /// `[ciphertext(1120) || sharedSecret(32)]` with fresh randomness.
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = xwingEncapsulate)]
 pub fn xwing_encapsulate(public_key: &[u8]) -> Result<Vec<u8>, JsError> {
     let (ciphertext, shared) = xwing::encapsulate(public_key).map_err(primitive_error)?;
     Ok([ciphertext.as_slice(), shared.as_slice()].concat())
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = xwingDecapsulate)]
 pub fn xwing_decapsulate(ciphertext: &[u8], seed: &[u8]) -> Result<Vec<u8>, JsError> {
     xwing::XWingKeyPair::from_seed(seed)
@@ -151,6 +163,7 @@ pub fn xwing_decapsulate(ciphertext: &[u8], seed: &[u8]) -> Result<Vec<u8>, JsEr
         .map_err(primitive_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = mldsa65PublicKey)]
 pub fn mldsa65_public_key(seed: &[u8]) -> Result<Vec<u8>, JsError> {
     palladin_mldsa::SigningKey::from_seed(seed)
@@ -160,6 +173,7 @@ pub fn mldsa65_public_key(seed: &[u8]) -> Result<Vec<u8>, JsError> {
 }
 
 /// Hedged ML-DSA-65 signing.
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = mldsa65Sign)]
 pub fn mldsa65_sign(seed: &[u8], message: &[u8], context: &[u8]) -> Result<Vec<u8>, JsError> {
     palladin_mldsa::SigningKey::from_seed(seed)
@@ -174,6 +188,7 @@ pub fn mldsa65_verify(public_key: &[u8], message: &[u8], context: &[u8], signatu
 }
 
 /// `palladin-vault-xchacha-v1` payload: `nonce(24) || ciphertext || tag(16)` with a fresh nonce.
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = vaultXChaChaSeal)]
 pub fn vault_xchacha_seal(plaintext: &[u8], key: &[u8], aad: &[u8]) -> Result<Vec<u8>, JsError> {
     let key: [u8; 32] = key
@@ -190,6 +205,7 @@ pub fn vault_xchacha_seal(plaintext: &[u8], key: &[u8], aad: &[u8]) -> Result<Ve
         })
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = vaultXChaChaOpen)]
 pub fn vault_xchacha_open(payload: &[u8], key: &[u8], aad: &[u8]) -> Result<Vec<u8>, JsError> {
     let key: [u8; 32] = key

@@ -8,6 +8,7 @@ import * as current from '../src/index'
 import { assertEnvelopeBindings as referenceAssert, encodeVaultAad as referenceAad } from './reference/src/vault-v2-protocol'
 import { deriveVaultProjectionKey as referenceKdf } from './reference/src/vault-v2-kdf'
 import { outcome, outcomeAsync, exact, settings, uuid } from './harness'
+import * as legacy from '../src/testing/legacy/compat'
 
 const profiles = ['member-vault-metadata', 'member-index', 'member-secret', 'agent-discovery', 'entry-key-wrapper',
   'vault-private-key', 'vault-discovery-key', 'encrypted-reason', 'grant-payload'] as const
@@ -44,7 +45,7 @@ describe('Vault protocol 2 AAD and projection keys', () => {
       async (baseKey, purpose, resourceKind, organizationId, vaultId, entryId, keyVersion, memberKeyGeneration) => {
         const params = { baseKey, purpose, resourceKind, organizationId, vaultId, entryId, keyVersion, memberKeyGeneration } as never
         const theirs = await outcomeAsync(() => referenceKdf(params))
-        const ours = await outcomeAsync(() => current.deriveVaultProjectionKey(params))
+        const ours = await outcomeAsync(() => legacy.deriveVaultProjectionKey(params))
         // The core also rejects a purpose that does not belong to the resource kind.
         if (theirs.ok) expect(ours.ok ? ours : theirs).toEqual(theirs)
         else expect(ours.ok).toBe(false)

@@ -10,7 +10,7 @@ import * as reference from './reference/src/shared-unlock-identity-proof'
 import { deriveSigningPublicKey, verifyWithSuite, signingKeyFingerprint } from './reference/src/signature-suite/signature-suite'
 import { toBase64Url } from './reference/src/encoding'
 import fixtures from '../vectors/protocol/shared-unlock/v2/identity-proof-fixtures.json'
-import { RUNS, outcome, outcomeAsync, settings } from './harness'
+import { RUNS, outcome, outcomeAsync, settings , keyFor } from './harness'
 
 const vector = fixtures.positive[0]
 const base = vector.context as current.SharedUnlockIdentityProofContext
@@ -34,7 +34,7 @@ describe('shared unlock Identity proof', () => {
     const privateKey = () => Uint8Array.from(Buffer.from(fixtures.syntheticPrivateKeyHex, 'hex'))
     const options = { assertCurrent: () => {}, now: () => base.issuedAtMs + 1 }
     for (const impl of [current, reference]) {
-      const signer = impl.createSharedUnlockIdentityProofSignerWithKey(options, privateKey(), vector.recipientProofPublicKey)
+      const signer = impl.createSharedUnlockIdentityProofSignerWithKey(options, keyFor(impl === current, 'signing-private-key', privateKey()), vector.recipientProofPublicKey)
       const signerKey = toBase64Url(await deriveSigningPublicKey('palladin-ed25519-mldsa65-v1', privateKey()))
       const publication = { signatureSuiteId: 'palladin-ed25519-mldsa65-v1', keyKind: 2, keyVersion: 1, publicKey: signerKey }
       for (const purpose of ['consume', 'commit'] as const) {

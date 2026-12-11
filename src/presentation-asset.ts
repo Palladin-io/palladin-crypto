@@ -1,6 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { keyHandleError, withKey, type KeyInput } from './key-handle'
+import { keyHandleError, withKey, type SecretKeyHandle } from './key-handle'
 
 export const MAXIMUM_ICON_PLAINTEXT_BYTES = 2 * 1024 * 1024
 /** The 84-byte header and 16-byte tag around the largest icon. */
@@ -53,8 +53,6 @@ function assetError(kind: string, detail: string): Error | undefined {
   return kind === 'PresentationAssetError' ? new PresentationAssetError(detail as PresentationAssetErrorCode) : keyHandleError(kind, detail)
 }
 
-const baseKeyKind = (scope: EncryptedAssetScope) => (scope?.target === 2 ? 'entry-key' : 'vault-key')
-
 /** Size, signature and structural end (PNG IEND, JPEG EOI, WebP RIFF length); not dimensions. */
 export function validatePresentationAsset(bytes: Uint8Array, mediaType: EncryptedAssetMediaType): void {
   call((core) => core.validatePresentationAsset(bytes, mediaType), assetError)
@@ -65,9 +63,9 @@ export function encryptPresentationAsset(
   plaintext: Uint8Array,
   mediaType: EncryptedAssetMediaType,
   scope: EncryptedAssetScope,
-  baseKey: KeyInput,
+  baseKey: SecretKeyHandle,
 ): EncryptedAssetPackage {
-  const ciphertext = withKey(baseKeyKind(scope), baseKey, (key) =>
+  const ciphertext = withKey(baseKey, (key) =>
     call((core) => core.sealPresentationAsset(plaintext, mediaType, toCoreJson(scope), key), assetError))
   return { assetId: scope.assetId, mediaType, ciphertext }
 }
@@ -79,10 +77,10 @@ export function encryptPresentationAsset(
 export function decryptPresentationAsset(
   container: Uint8Array,
   expected: EncryptedAssetScope,
-  baseKey: KeyInput,
+  baseKey: SecretKeyHandle,
   expectedMediaType?: EncryptedAssetMediaType,
 ): { bytes: Uint8Array; mediaType: EncryptedAssetMediaType } {
-  const output = withKey(baseKeyKind(expected), baseKey, (key) =>
+  const output = withKey(baseKey, (key) =>
     call((core) => core.openPresentationAsset(container, toCoreJson(expected), key, expectedMediaType), assetError))
   const mediaType = mediaTypes[output[0]]
   const bytes = output.slice(1)

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { encodeMemberSecret, parseMemberSecret, type MemberSecretV1 } from './current-vault-plaintext'
 import { sealCurrentCanonicalEntry } from './entry-protocol'
-import { deriveIdentityV1 } from './identity-kdf'
-import { deriveIdentityV2, parseSecretKey } from './identity-account-secret'
+import { parseSecretKey } from './identity-account-secret'
+import { deriveIdentityV1, deriveIdentityV2 } from './testing/legacy/identity'
+import { importKey } from './testing/legacy/bytes'
 
 const coordinates = {
   organizationId: '00112233-4455-6677-8899-aabbccddeeff',
@@ -44,7 +45,7 @@ describe('unpaired UTF-16 surrogates', () => {
       const encoded = errorOf(() => encodeMemberSecret(secret(label)))
       expect(encoded).toBeInstanceOf(TypeError)
       expect(encoded.message).toBe(parsed.message)
-      await expect(sealCurrentCanonicalEntry(coordinates, secret(label), new Uint8Array(32), new Uint8Array(32), 1))
+      await expect(sealCurrentCanonicalEntry(coordinates, secret(label), importKey('vault-key', new Uint8Array(32)), importKey('vault-discovery-key', new Uint8Array(32)), 1))
         .rejects.toThrow(parsed.message)
     }
     const key = errorOf(() => encodeMemberSecret({ ...secret('label'), ['\uDBFF']: 1 } as unknown as MemberSecretV1))

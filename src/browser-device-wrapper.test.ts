@@ -1,11 +1,6 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
-import {
-  DeviceWrapperError,
-  deleteAccountSecretFromDevice,
-  loadAccountSecretFromDevice,
-  storeAccountSecretOnDevice,
-} from './browser-device-wrapper'
+import { DeviceWrapperError, deleteAccountSecretFromDevice, loadAccountSecretFromDevice, storeAccountSecretOnDevice } from './browser-device-wrapper'
 
 const accountId = '00112233-4455-6677-8899-aabbccddeeff'
 const otherAccountId = '0f0e0d0c-0b0a-4908-8706-050403020100'

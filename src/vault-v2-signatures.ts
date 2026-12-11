@@ -20,8 +20,3 @@ export async function verifyVaultSignature(domainPrefix: string, unsignedObject:
   return call((core) => core.ed25519Verify(publicKey, input, signatureBytes))
 }
 
-export async function signVaultObject(domainPrefix: string, unsignedObject: CanonicalJson, privateKey: Uint8Array): Promise<string> {
-  if (privateKey.length !== 64) throw new Error('Ed25519 private key must be 64 bytes')
-  const input = vaultSignatureInput(domainPrefix, unsignedObject)
-  return encodeBase64Url(call((core) => core.ed25519Sign(privateKey, input)))
-}

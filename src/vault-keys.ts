@@ -1,6 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call, coreReady } from './core/wasm'
-import { keyHandleError, withKey, type KeyInput, type SecretKeyHandle, type SecretKeyKind } from './key-handle'
+import { keyHandleError, withKey, type SecretKeyHandle, type SecretKeyKind } from './key-handle'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
 import { plaintextError } from './current-vault-plaintext'
 import type { VaultEnvelopeContract } from './vault-envelope'
@@ -15,19 +15,19 @@ export interface VaultKeyExpectation { organizationId: string; vaultId: string; 
 
 /** The Vault Discovery key or Vault Agent Message private key under the Vault key, as a handle. */
 export function openVaultDerivedKey(
-  envelope: VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>, vaultKey: KeyInput, expected: VaultKeyExpectation,
+  envelope: VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>, vaultKey: SecretKeyHandle, expected: VaultKeyExpectation,
   kind: Extract<SecretKeyKind, 'vault-discovery-key' | 'vault-agent-message-private-key'>,
 ): SecretKeyHandle {
-  return withKey('vault-key', vaultKey, (vault) =>
+  return withKey(vaultKey, (vault) =>
     call((core) => core.openVaultDerivedKey(toCoreJson(envelope), vault, toCoreJson(expected), kind), keyError))
 }
 
 /** The Vault signing key under the Vault key, bound to its authenticated publication. */
 export function openVaultSigningKey(
-  envelope: VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>, vaultKey: KeyInput, expected: VaultKeyExpectation,
+  envelope: VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>, vaultKey: SecretKeyHandle, expected: VaultKeyExpectation,
   publication: SigningKeyPublication,
 ): SecretKeyHandle {
-  return withKey('vault-key', vaultKey, (vault) =>
+  return withKey(vaultKey, (vault) =>
     call((core) => core.openVaultSigningKey(toCoreJson(envelope), vault, toCoreJson(expected), toCoreJson(publication)), keyError))
 }
 
@@ -44,41 +44,41 @@ export async function generateVaultSigningKey(keyVersion: number): Promise<{ pub
 
 /** Seals a key handle under the Vault key; its kind must be the one the descriptor's purpose names. */
 export function sealVaultDerivedKey<TBinding>(
-  vaultKey: KeyInput, descriptor: VaultEnvelopeContract<TBinding>['descriptor'], key: SecretKeyHandle,
+  vaultKey: SecretKeyHandle, descriptor: VaultEnvelopeContract<TBinding>['descriptor'], key: SecretKeyHandle,
 ): VaultEnvelopeContract<TBinding> {
-  return JSON.parse(withKey('vault-key', vaultKey, (vault) =>
+  return JSON.parse(withKey(vaultKey, (vault) =>
     call((core) => core.sealVaultDerivedKey(vault, toCoreJson(descriptor), key), keyError))) as VaultEnvelopeContract<TBinding>
 }
 
 /** The Entry DEK of an `entryDekByVk` envelope for the caller's Entry coordinates, as a handle. */
 export function openEntryKey(
-  entryKey: VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>, vaultKey: KeyInput,
+  entryKey: VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>, vaultKey: SecretKeyHandle,
   expected: { organizationId: string; vaultId: string; entryId: string },
 ): SecretKeyHandle {
-  return withKey('vault-key', vaultKey, (vault) => call((core) => core.openEntryKey(toCoreJson(entryKey), vault, toCoreJson(expected)), keyError))
+  return withKey(vaultKey, (vault) => call((core) => core.openEntryKey(toCoreJson(entryKey), vault, toCoreJson(expected)), keyError))
 }
 
 export function sealEntryKey(
-  vaultKey: KeyInput, descriptor: VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>['descriptor'], entryKey: SecretKeyHandle,
+  vaultKey: SecretKeyHandle, descriptor: VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>['descriptor'], entryKey: SecretKeyHandle,
 ): VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }> {
-  return JSON.parse(withKey('vault-key', vaultKey, (vault) =>
+  return JSON.parse(withKey(vaultKey, (vault) =>
     call((core) => core.sealEntryKey(vault, toCoreJson(descriptor), entryKey), keyError))) as VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>
 }
 
 /** {@link decryptVaultEnvelope} of a key profile into a handle of `kind`. */
 export function decryptVaultEnvelopeKey(
-  profile: VaultAadProfile, envelope: VaultCiphertextEnvelope, key: KeyInput, expected: VaultEnvelopeExpectations, kind: SecretKeyKind,
+  profile: VaultAadProfile, envelope: VaultCiphertextEnvelope, key: SecretKeyHandle, expected: VaultEnvelopeExpectations, kind: SecretKeyKind,
 ): SecretKeyHandle {
-  return withKey('vault-key', key, (wrapping) => call((core) => core.decryptVaultEnvelopeKey(
+  return withKey(key, (wrapping) => call((core) => core.decryptVaultEnvelopeKey(
     profile, toCoreJson(envelope), wrapping, toCoreJson(expected.aadContext), toCoreJson(expected.minimumMemberKeyGeneration), kind,
   ), keyError))
 }
 
 /** {@link encryptVaultEnvelope} of a key handle for a key profile. */
 export function encryptVaultEnvelopeKey(
-  profile: VaultAadProfile, context: VaultAadContext, key: SecretKeyHandle, wrappingKey: KeyInput,
+  profile: VaultAadProfile, context: VaultAadContext, key: SecretKeyHandle, wrappingKey: SecretKeyHandle,
 ): { nonce: string; ciphertext: string } {
-  const [nonce, ciphertext] = withKey('vault-key', wrappingKey, (wrapping) =>
+  const [nonce, ciphertext] = withKey(wrappingKey, (wrapping) =>
     call((core) => core.encryptVaultEnvelopeKey(profile, toCoreJson(context), key, wrapping), keyError))
   return { nonce, ciphertext }
 }

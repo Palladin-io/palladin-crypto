@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  constantTimeEqual, isSignInMethodId, isSignInMethodValue, parseScriptExecutionMetadata, parseScriptParameterDefinition,
-  parseSignInMethodValue,
-} from './index'
+import { constantTimeEqual, isSignInMethodId, isSignInMethodValue, parseScriptExecutionMetadata, parseScriptParameterDefinition, parseSignInMethodValue } from './index'
 
 const ENTRY = { vaultId: '11112222-3333-4444-8555-666677778888', entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }
 

@@ -52,14 +52,31 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   and its directional keys and nonce bases, the shared unlock recipient seed and the source's
   KEM shared secret live in core objects; JavaScript holds only an object whose `free()` zeroes
   them. The public functions are unchanged.
-- **Byte key inputs and outputs are deprecated** and will be removed after the consumers
-  migrate: `importBytes`/`exportBytes`, `KeyInput` as bytes, the byte forms of the open and
-  derive functions, signing with private-key bytes, raw-key primitives (`deriveVaultSubkey`,
-  `sealVaultEnvelope`/`openVaultEnvelope` with a key, `encryptWithKey`/`decryptWithKey`,
-  `CryptoProvider`) and Vault protocol 1. Permanent exceptions: the Master Key device envelope
-  (`exportMasterKeyForDeviceEnvelope`, `importMasterKeyFromDeviceEnvelope`), the Account Secret
-  and Emergency Kit, the one-time X-Wing keys of QR sign-in and device pairing, and the Entry
-  share link key, which arrives in the URL.
+- **No key crosses the API as bytes**, except where the user holds it or it comes from outside:
+  the Master Key device envelope (`exportMasterKeyForDeviceEnvelope`,
+  `importMasterKeyFromDeviceEnvelope`), the Account Secret and Emergency Kit, the one-time X-Wing
+  keys of QR sign-in and device pairing, and the Entry share link key from the URL. Every function
+  that takes a key takes a `SecretKeyHandle`; `KeyInput` is gone. Removed, with their
+  replacements:
+
+  | Removed | Use |
+  |---------|-----|
+  | `SecretKeyHandle.importBytes`, `exportBytes` | the handle-returning operations |
+  | `deriveIdentityV1`, `deriveIdentityV2`, `deriveIdentityOutputsFromRoot`, `deriveKey` | `deriveIdentityV1Keys`, `deriveIdentityV2Keys`, `deriveRecoveryKeyHandle` |
+  | `openAccountPrivateKey` | `openAccountPrivateKeyHandle` |
+  | `openKey`, `unwrapKeyForRecipient`, `generateRecipientKeyPair` | `openKeyHandle`, `unwrapKeyForRecipientHandle`, `generateRecipientKeyPairHandle` |
+  | `openMemberVaultKey`, `openVaultProjection` | `openMemberVaultKeyHandle`, `openVaultProjectionHandle` |
+  | `openVaultDerivedEnvelope`, `openedVaultSigningKey` | `openVaultDerivedKey`, `openVaultSigningKey` |
+  | `generateSigningKeyPair`, `deriveApproverHybridSigningKey`, `signVaultObject`, `signVaultObjectWithSuite` | `generateSigningKeyPairHandle`, `deriveApproverHybridSigningKeyHandle`, `signVaultObjectWithKey` |
+  | `openQrSignInEnvelope`, `assertQrSignInMemberKey` | `openQrSignInMaterialHandle` (and `createQrSignInBrowserSession(...).open(..., account)`) |
+  | shared unlock `participant.open` | `openHandle` |
+  | `openScriptExecutionPackage` | the agent opens packages; tests use `@palladin/crypto-testing` |
+  | `deriveVaultSubkey`, `deriveVaultProjectionKey`, `sealVaultEnvelope`/`openVaultEnvelope` with a key, `requireCryptoSuite` | the Vault and Entry operations over handles |
+  | `encryptWithKey`, `decryptWithKey`, `CryptoProvider`, `LibsodiumProvider`, `WebCryptoProvider`, `getCryptoProvider`, `setCryptoProvider` | none; `randomBytes` and `wipe` remain |
+  | `unsealVaultKey`, `encryptEntry`, `decryptEntry` (Vault protocol 1) | none; no protocol 1 data remains |
+
+  The published core has none of these operations; they exist only in the `test-vectors` build
+  that `@palladin/crypto-testing` and the repository's tests use.
 - **Crypto outside the core.** `storeAccountSecretOnDevice`, `loadAccountSecretFromDevice` and
   `deleteAccountSecretFromDevice` are the only cryptography left in TypeScript: the wrapping key
   is a non-extractable WebCrypto key kept in IndexedDB, which by design never leaves the browser
@@ -100,7 +117,7 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
 ### Added
 
 - `init`, `CoreSource`.
-- Key handles: `SecretKeyHandle`, `KeyHandleError`, `KeyInput`, `SecretKeyKind`,
+- Key handles: `SecretKeyHandle`, `KeyHandleError`, `SecretKeyKind`,
   `deriveIdentityV1Keys`, `deriveIdentityV2Keys`, `deriveRecoveryKeyHandle`,
   `openAccountPrivateKeyHandle`, `openKeyHandle`, `generateRecipientKeyPairHandle`,
   `generateSigningKeyPairHandle`, `deriveApproverHybridSigningKeyHandle`,
@@ -143,5 +160,5 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
 ### Size
 
 Full API bundled with esbuild (minified ESM, browser), gzip -9: 0.18.0-rc.5 with its runtime
-dependencies 351 KB; 0.19.0-rc.1 33 KB JavaScript plus a 667 KB WebAssembly module (1.63 MB
+dependencies 351 KB; 0.19.0-rc.1 29 KB JavaScript plus a 612 KB WebAssembly module (1.47 MB
 uncompressed), optimized with binaryen `wasm-opt -Oz` (version 133).

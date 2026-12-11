@@ -10,6 +10,7 @@ import * as current from '../src/index'
 import * as reference from './reference/src/index'
 import * as referenceVault from './reference/src/vault-protocol'
 import { settings } from './harness'
+import { importKey } from '../src/testing/legacy/bytes'
 
 const ids = { vaultId: '11112222-3333-4444-8555-666677778888', organizationId: '00112233-4455-6677-8899-aabbccddeeff', memberId: 'fedcba98-7654-4321-8765-abcdefabcdef' }
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url')
@@ -22,7 +23,7 @@ describe('create-vault payload', () => {
     })
     await fc.assert(fc.asyncProperty(metadata, fc.integer({ min: 1, max: 4 }), async (meta, memberKeyVersion) => {
       const member = await reference.generateRecipientKeyPair()
-      const payload = await current.createVaultProtocolPayload({ ...ids, memberKeyVersion, memberKey: { keySuiteId: member.keySuiteId, privateKey: member.privateKey }, metadata: meta as never })
+      const payload = await current.createVaultProtocolPayload({ ...ids, memberKeyVersion, memberKey: { keySuiteId: member.keySuiteId, privateKey: importKey('member-private-key', member.privateKey) }, metadata: meta as never })
       const projection = { id: ids.vaultId, organizationId: ids.organizationId, metadataRevision: '1', memberKeyGeneration: 1,
         currentKeyEpoch: { vaultKeyVersion: 1 }, memberVaultMetadata: payload.memberVaultMetadata, memberVaultKey: payload.creatorVaultKey }
       const opened = await referenceVault.openVaultProjection(projection as never,
@@ -40,7 +41,7 @@ describe('create-vault payload', () => {
       const publication = { signatureSuiteId: signing.schemeId, keyKind: 3, keyVersion: 1, publicKey: signing.encodedPublicKey }
       expect(b64url(reference.signingKeyFingerprint(publication))).toBe(signing.fingerprint)
       expect(payload.currentKeyEpoch).toEqual({ vaultKeyVersion: 1, vdkVersion: 1, agentMessageKeyVersion: 1, manifestSigningKeyVersion: 1 })
-      const sealed = await current.sealVaultDerivedEnvelope(opened.vaultKey, payload.discoveryKey.descriptor, new Uint8Array(32).fill(7))
+      const sealed = await current.sealVaultDerivedEnvelope(importKey('vault-key', opened.vaultKey), payload.discoveryKey.descriptor, new Uint8Array(32).fill(7))
       expect(await referenceVault.openVaultDerivedEnvelope(sealed as never, opened.vaultKey)).toEqual(new Uint8Array(32).fill(7))
     }), settings(100))
   })
@@ -49,8 +50,8 @@ describe('create-vault payload', () => {
     const member = await reference.generateRecipientKeyPair()
     const valid = { schema: 'palladin.member-vault-metadata.v1', name: 'Personal', description: null, icon: null, color: null, grantMode: 'granular' }
     for (const memberKeyVersion of [0, -1, 1.5, Number.NaN]) {
-      await expect(current.createVaultProtocolPayload({ ...ids, memberKeyVersion, memberKey: member, metadata: valid as never })).rejects.toThrow(RangeError)
+      await expect(current.createVaultProtocolPayload({ ...ids, memberKeyVersion, memberKey: { keySuiteId: member.keySuiteId, privateKey: importKey('member-private-key', member.privateKey) }, metadata: valid as never })).rejects.toThrow(RangeError)
     }
-    await expect(current.createVaultProtocolPayload({ ...ids, memberKeyVersion: 1, memberKey: member, metadata: { ...valid, name: '' } as never })).rejects.toThrow()
+    await expect(current.createVaultProtocolPayload({ ...ids, memberKeyVersion: 1, memberKey: { keySuiteId: member.keySuiteId, privateKey: importKey('member-private-key', member.privateKey) }, metadata: { ...valid, name: '' } as never })).rejects.toThrow()
   })
 })

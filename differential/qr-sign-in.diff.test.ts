@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest'
 import * as current from '../src/index'
 import * as reference from './reference/src/index'
 import { xwingPublicKey } from './reference/src/key-wrapper/suites/xwing-kem'
-import { RUNS, exact, outcome, outcomeAsync, settings } from './harness'
+import { assertQrSignInMemberKey, exportKey } from '../src/testing/legacy/bytes'
+import { RUNS, exact, outcome, outcomeAsync, settings, keyFor } from './harness'
 
 const b64 = (length: number) => exact(length).map((value) => reference.toBase64Url(value))
 const maybe = <T>(arbitrary: fc.Arbitrary<T>) => fc.oneof({ weight: 9, arbitrary }, { weight: 1, arbitrary: fc.string({ maxLength: 6 }) })
@@ -36,15 +37,24 @@ describe('QR sign-in', () => {
             served: { challenge: sameChallenge ? challenge : reference.toBase64Url(new Uint8Array(32)), recipientPublicKey: keyPair.publicKey },
           }
           const material = { memberPrivateKey, memberKeyVersion, memberKeySuiteId, accountSecret }
+          const materialFor = (impl: typeof current | typeof reference) =>
+            ({ ...material, memberPrivateKey: keyFor(impl === current, 'member-private-key', memberPrivateKey) })
           const other = sealer === current ? reference : current
-          const sealed = await outcomeAsync(() => sealer.sealQrSignInEnvelope(input, material))
-          expect(sealed.ok ? 'ok' : sealed).toEqual((await outcomeAsync(() => other.sealQrSignInEnvelope(input, material))).ok ? 'ok' : await outcomeAsync(() => other.sealQrSignInEnvelope(input, material)))
+          const seal = (impl: typeof current | typeof reference) => impl.sealQrSignInEnvelope(input, materialFor(impl))
+          const sealed = await outcomeAsync(() => seal(sealer))
+          const otherSealed = await outcomeAsync(() => seal(other))
+          expect(sealed.ok ? 'ok' : sealed).toEqual(otherSealed.ok ? 'ok' : otherSealed)
           if (!sealed.ok) continue
           const envelope = sealed.value as { kemCiphertext: string, ciphertext: string }
           const approved = { accountId, state: 'approved' as const, ...envelope }
-          expect(await opener.openQrSignInEnvelope(request, accountId, approved)).toEqual(material)
+          const account = { memberPublicKey: xwingPublicKey(memberPrivateKey), memberKeyVersion, memberKeySuiteId }
+          const openCurrent = async (claim: typeof approved) => {
+            const opened = await current.openQrSignInMaterialHandle(request, accountId, claim, account)
+            return { ...opened, memberPrivateKey: exportKey(opened.memberPrivateKey) }
+          }
+          expect(opener === current ? await openCurrent(approved) : await reference.openQrSignInEnvelope(request, accountId, approved)).toEqual(material)
           const tampered = { ...approved, ciphertext: approved.ciphertext.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')) }
-          expect(await outcomeAsync(() => current.openQrSignInEnvelope(request, accountId, tampered)))
+          expect(await outcomeAsync(() => openCurrent(tampered)))
             .toEqual(await outcomeAsync(() => reference.openQrSignInEnvelope(request, accountId, tampered)))
         }
       },
@@ -80,7 +90,7 @@ describe('QR sign-in', () => {
           memberKeySuiteId: mutation === 'suite' ? 'palladin-xwing-v2' : memberKeySuiteId,
         }
         const material = () => ({ memberPrivateKey: new Uint8Array(seed), memberKeyVersion, memberKeySuiteId, accountSecret: new Uint8Array(accountSecret) })
-        expect(outcome(() => current.assertQrSignInMemberKey(material(), account)))
+        expect(outcome(() => assertQrSignInMemberKey(material(), account)))
           .toEqual(outcome(() => reference.assertQrSignInMemberKey(material(), account)))
       }), settings(Math.min(RUNS, 2_000)))
   })

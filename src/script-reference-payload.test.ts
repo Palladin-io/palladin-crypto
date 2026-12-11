@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import fixtures from '../vectors/protocol/script-execution/v1/fixtures.json'
-import {
-  encodeScriptReferencePayload,
-  parseGrantPayload,
-  parseScriptReferencePayload,
-  projectScriptReferencePayload,
-  type MemberSecretV1,
-} from './current-vault-plaintext'
+import { encodeScriptReferencePayload, parseGrantPayload, parseScriptReferencePayload, projectScriptReferencePayload, type MemberSecretV1 } from './current-vault-plaintext'
 
 describe('Script reference payload', () => {
   for (const testCase of fixtures.referenceModeCases.filter((item) => !('rejected' in item && item.rejected))) {

@@ -5,6 +5,7 @@ import { createCapturedCredentialSecret, defaultCredentialAgentFieldAccess } fro
 import { projectCanonicalCredentialDiscovery } from './credential-discovery'
 import { sealCanonicalCredentialEntry } from './entry-protocol'
 import { canonicalSignInDiscovery, SIGN_IN_FIELD_TYPE } from './sign-in-method'
+import { importKey } from './testing/legacy/bytes'
 
 const FIELD = 'custom:22222222-2222-4222-8222-222222222222'
 const OTHER = 'custom:33333333-3333-4333-8333-333333333333'
@@ -102,7 +103,7 @@ describe('palladin.signin.v1 discovery contract', () => {
     const vaultKey = new Uint8Array(32).fill(1)
     const discoveryKey = new Uint8Array(32).fill(2)
     const sealed = await sealCanonicalCredentialEntry({ organizationId: '66666666-6666-4666-8666-666666666666', vaultId: VAULT,
-      entryId: ENTRY, revision: '1', vaultKeyVersion: 1, vdkVersion: 1, memberKeyGeneration: 1 }, secret, vaultKey, discoveryKey, 1)
+      entryId: ENTRY, revision: '1', vaultKeyVersion: 1, vdkVersion: 1, memberKeyGeneration: 1 }, secret, importKey('vault-key', vaultKey), importKey('vault-discovery-key', discoveryKey), 1)
     expect(sealed.agentDiscovery).not.toBeNull()
   })
 })

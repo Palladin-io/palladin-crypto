@@ -8,7 +8,8 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import * as current from '../src/index'
 import * as reference from './reference/src/index'
-import { HEAVY_RUNS, RUNS, outcome, outcomeAsync, settings } from './harness'
+import { HEAVY_RUNS, RUNS, outcome, outcomeAsync, settings, keyFor } from './harness'
+import * as legacy from '../src/testing/legacy/compat'
 
 const ORGANIZATION = '00112233-4455-6677-8899-aabbccddeeff'
 const VAULT = '11112222-3333-4444-8555-666677778888'
@@ -134,8 +135,8 @@ describe('script-execution v1 (randomized, cross-implementation)', () => {
   }
 
   it('a package sealed by either implementation opens with the other', async () => {
-    const recipient = await current.generateRecipientKeyPair()
-    const pair = await current.generateSigningKeyPair('palladin-ed25519-v1')
+    const recipient = await legacy.generateRecipientKeyPair()
+    const pair = await legacy.generateSigningKeyPair('palladin-ed25519-v1')
     const privateKey = new Uint8Array([...pair.privateKey, ...pair.publicKey])
     await fc.assert(fc.asyncProperty(fc.constantFrom(true, false), text, fc.boolean(), async (canonical, source, ours) => {
       const input = {
@@ -149,7 +150,7 @@ describe('script-execution v1 (randomized, cross-implementation)', () => {
       const entries = () => [{ entryId: KEY_ENTRY, entryRevision: '3', encodedMemberSecret: (ours ? current : reference).encodeMemberSecret(keySecret as never) }]
       const seal = {
         manifest, grantId: GRANT, packageRevision: '1', recipientAgentKeyVersion: 2, recipientAgentKey: recipient,
-        vaultSigningKeyVersion: 5, vaultSigningPrivateKey: privateKey,
+        vaultSigningKeyVersion: 5, vaultSigningPrivateKey: keyFor(ours, 'signing-private-key', privateKey),
       }
       const sealer = ours ? current : reference
       const opener = ours ? reference : current
@@ -160,8 +161,9 @@ describe('script-execution v1 (randomized, cross-implementation)', () => {
         scriptRevision: '7', packageRevision: '1', recipientAgentKeyVersion: 2, vaultSigningKeyVersion: 5,
         vaultSigningKeyFingerprint: sealed.vaultSigningKeyFingerprint, vaultSigningPublicKey: pair.publicKey,
       }
-      const opened = await outcomeAsync(() => opener.openScriptExecutionPackage(sealed as never, recipient, expected))
-      const self = await outcomeAsync(() => sealer.openScriptExecutionPackage(sealed as never, recipient, expected))
+      const open = (impl: typeof current | typeof reference) => (impl === current ? legacy : reference).openScriptExecutionPackage(sealed as never, recipient, expected)
+      const opened = await outcomeAsync(() => open(opener))
+      const self = await outcomeAsync(() => open(sealer))
       expect(opened).toEqual(self)
       expect(opened.ok).toBe(true)
     }), settings(Math.min(HEAVY_RUNS, 200)))

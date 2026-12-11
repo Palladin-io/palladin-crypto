@@ -9,7 +9,7 @@ import { toBase64Url } from './encoding'
 import { sealCurrentCanonicalEntry } from './entry-protocol'
 import { wrapKeyForRecipient } from './vault-key-wrapping'
 import { projectAgentDiscovery } from './current-vault-plaintext'
-import { SecretKeyHandle } from './key-handle'
+import { importKey } from './testing/legacy/bytes'
 
 const secret: MemberSecretV1 = {
   schema: 'palladin.member-secret.v1', memberLabel: 'Database', agentLabel: 'Database',
@@ -49,8 +49,8 @@ describe('agent simulation in the test package', () => {
 
   it('reads AgentDiscovery with a Vault Discovery key wrapped to the agent, only for its coordinates', async () => {
     const agent = { ...generateAgentKeyPair(), keyVersion: 2 }
-    const vaultKey = SecretKeyHandle.importBytes('vault-key', new Uint8Array(32).fill(4))
-    const vdk = SecretKeyHandle.importBytes('vault-discovery-key', new Uint8Array(32).fill(5))
+    const vaultKey = importKey('vault-key', new Uint8Array(32).fill(4))
+    const vdk = importKey('vault-discovery-key', new Uint8Array(32).fill(5))
     const coordinates = { organizationId: scope.organizationId, vaultId: scope.vaultId, entryId: scope.entryId, revision: '1',
       vaultKeyVersion: 1, vdkVersion: 3, memberKeyGeneration: 1 }
     const envelopes = await sealCurrentCanonicalEntry(coordinates, secret, vaultKey, vdk, 1)

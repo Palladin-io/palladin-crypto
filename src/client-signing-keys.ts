@@ -1,6 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { exportAndFree, keyHandleError, withKey, type KeyInput, type SecretKeyHandle } from './key-handle'
+import { keyHandleError, withKey, type SecretKeyHandle } from './key-handle'
 import type { SignatureSuiteId } from './signature-suite/registry'
 import { signatureSuiteError } from './signature-suite/suites/ed25519-mldsa65-v1'
 import {
@@ -28,29 +28,9 @@ export function vaultSigningKeyContinuityTranscript(
 }
 
 /** The hybrid approver signing key, derived in the core from the 32-byte approver signing secret. */
-export function deriveApproverHybridSigningKeyHandle(root: KeyInput, organizationId: string, keyVersion: number): SecretKeyHandle {
-  return withKey('signing-private-key', root, (key) =>
+export function deriveApproverHybridSigningKeyHandle(root: SecretKeyHandle, organizationId: string, keyVersion: number): SecretKeyHandle {
+  return withKey(root, (key) =>
     call((core) => core.deriveApproverHybridSigningKey(key, toCoreJson(organizationId), toCoreJson(keyVersion)), keyHandleError))
-}
-
-/** Transitional byte form of {@link deriveApproverHybridSigningKeyHandle}. */
-export function deriveApproverHybridSigningKey(root: KeyInput, organizationId: string, keyVersion: number): Uint8Array {
-  return exportAndFree(deriveApproverHybridSigningKeyHandle(root, organizationId, keyVersion))
-}
-
-export async function signVaultObjectWithSuite(
-  publication: SigningKeyPublication,
-  privateKey: Uint8Array,
-  domainPrefix: string,
-  unsignedObject: CanonicalJson,
-): Promise<string> {
-  const derived = await deriveSigningPublicKey(publication.signatureSuiteId as SignatureSuiteId, privateKey)
-  try {
-    if (encodeBase64Url(derived) !== publication.publicKey) throw new Error('Signing key does not match its publication')
-  } finally {
-    wipe(derived)
-  }
-  return signWithSuite(publication.signatureSuiteId, privateKey, domainPrefix, vaultSignatureInput(domainPrefix, unsignedObject))
 }
 
 /** Verifies a vault-v2 style object against an independently pinned signing key. Throws `SignatureSuiteError`. */

@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import * as current from '../src/index'
 import * as reference from './reference/src/vault-v2-assets'
 import { HEAVY_RUNS, exact, settings } from './harness'
+import { importKey } from '../src/testing/legacy/bytes'
 
 type Media = 'image/jpeg' | 'image/png' | 'image/webp'
 const canonicalUuid = fc.uuid({ version: [4, 7] })
@@ -44,12 +45,12 @@ describe('encrypted presentation assets', () => {
     await fc.assert(fc.asyncProperty(icon, scope, exact(32), async ({ media, bytes, complete }, value, key) => {
       const theirs = await reference.encryptPresentationAsset(bytes, media, value, key)
       if (!complete) {
-        expect(await fails(() => current.encryptPresentationAsset(bytes, media, value, key))).toBe(true)
-        expect(await fails(() => current.decryptPresentationAsset(theirs.ciphertext, value, key))).toBe(true)
+        expect(await fails(() => current.encryptPresentationAsset(bytes, media, value, importKey('vault-key', key)))).toBe(true)
+        expect(await fails(() => current.decryptPresentationAsset(theirs.ciphertext, value, importKey('vault-key', key)))).toBe(true)
         return
       }
-      expect(current.decryptPresentationAsset(theirs.ciphertext, value, key, media)).toEqual({ bytes, mediaType: media })
-      const ours = current.encryptPresentationAsset(bytes, media, value, key)
+      expect(current.decryptPresentationAsset(theirs.ciphertext, value, importKey('vault-key', key), media)).toEqual({ bytes, mediaType: media })
+      const ours = current.encryptPresentationAsset(bytes, media, value, importKey('vault-key', key))
       expect(ours.ciphertext.subarray(0, 60)).toEqual(theirs.ciphertext.subarray(0, 60))
       expect(await reference.decryptPresentationAsset(ours.ciphertext, value, key)).toEqual({ bytes, mediaType: media })
     }), settings(HEAVY_RUNS))
@@ -59,11 +60,11 @@ describe('encrypted presentation assets', () => {
     const mutation = fc.record({ offset: fc.nat(), xor: fc.integer({ min: 1, max: 255 }) })
     await fc.assert(fc.asyncProperty(icon.filter(({ complete }) => complete), scope, scope, exact(32), mutation, fc.boolean(),
       async ({ media, bytes }, value, other, key, { offset, xor }, rescope) => {
-        const sealed = current.encryptPresentationAsset(bytes, media, value, key).ciphertext
+        const sealed = current.encryptPresentationAsset(bytes, media, value, importKey('vault-key', key)).ciphertext
         const expected = rescope ? other : value
         const container = Uint8Array.from(sealed)
         if (!rescope) container[offset % container.length] ^= xor
-        const ourFailure = await fails(() => current.decryptPresentationAsset(container, expected, key))
+        const ourFailure = await fails(() => current.decryptPresentationAsset(container, expected, importKey('vault-key', key)))
         expect(ourFailure).toBe(await fails(() => reference.decryptPresentationAsset(container, expected, key)))
         expect(ourFailure).toBe(true)
       }), settings(HEAVY_RUNS))

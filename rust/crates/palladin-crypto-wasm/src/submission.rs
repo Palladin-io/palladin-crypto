@@ -141,25 +141,36 @@ pub fn compute_approver_set_digest(approvers_json: &str) -> Result<String, JsErr
 pub fn build_approver_key_set_change(
     input_json: &str,
     member_private_key: &SecretKeyHandle,
-    has_current_keys: bool,
     current_message_key: &SecretKeyHandle,
     current_signing_secret: &SecretKeyHandle,
 ) -> Result<String, JsError> {
     let input = json(input_json);
-    let member = zeroize::Zeroizing::new(crate::handle::recipient_key(member_private_key)?);
     let suite =
         palladin_crypto::js_value::to_js_string(input.pointer("/currentKeys/messageKeySuiteId"));
-    let current = if has_current_keys {
-        Some(approver_submission::CurrentApproverKeys {
-            message_private_key: current_message_key
-                .bytes(&[KeyKind::ApproverMessagePrivateKey])?,
-            message_key_suite_id: &suite,
-            signing_secret: current_signing_secret.bytes(&[KeyKind::SigningPrivateKey])?,
-        })
-    } else {
-        None
+    let current = approver_submission::CurrentApproverKeys {
+        message_private_key: current_message_key.bytes(&[KeyKind::ApproverMessagePrivateKey])?,
+        message_key_suite_id: &suite,
+        signing_secret: current_signing_secret.bytes(&[KeyKind::SigningPrivateKey])?,
     };
-    approver_submission::build_approver_key_set_change(&input, &member, current.as_ref())
+    key_set_change(&input, member_private_key, Some(&current))
+}
+
+/// The first key set of an organization, which has no current approver keys.
+#[wasm_bindgen(js_name = buildFirstApproverKeySet)]
+pub fn build_first_approver_key_set(
+    input_json: &str,
+    member_private_key: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    key_set_change(&json(input_json), member_private_key, None)
+}
+
+fn key_set_change(
+    input: &serde_json::Value,
+    member_private_key: &SecretKeyHandle,
+    current: Option<&approver_submission::CurrentApproverKeys<'_>>,
+) -> Result<String, JsError> {
+    let member = zeroize::Zeroizing::new(crate::handle::recipient_key(member_private_key)?);
+    approver_submission::build_approver_key_set_change(input, &member, current)
         .map(|change| change.to_string())
         .map_err(submission_error)
 }

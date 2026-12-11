@@ -1,8 +1,8 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { exportAndFree, keyHandleError, withKey, type KeyInput, type SecretKeyHandle } from './key-handle'
+import { keyHandleError, withKey, type SecretKeyHandle } from './key-handle'
 import type { KeyWrapperDescriptor, WrappedKeyKind } from './key-wrapper/key-wrapper'
-import { keyWrapperError } from './key-wrapper/suites/xwing-v1'
+import { keyWrapperError } from './key-wrapper/registry'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { signatureSuiteError } from './signature-suite/suites/ed25519-mldsa65-v1'
 import { VaultSigningKeyMismatchError, type VaultSigningKey } from './vault-signing-key'
@@ -34,7 +34,7 @@ export interface RecipientPublicKey {
 /** This client's own decryption key; the suite comes from the authenticated account. */
 export interface RecipientPrivateKey {
   keySuiteId: string
-  privateKey: KeyInput
+  privateKey: SecretKeyHandle
 }
 
 export type WrapBinding = Pick<KeyWrapperDescriptor,
@@ -69,26 +69,21 @@ export function recipientFingerprint(recipient: Omit<RecipientPublicKey, 'keyVer
 }
 
 /** Seals a 32-byte key with the suite of the recipient's publication; inactive suites fail with `key-migration-pending`. */
-export async function wrapKeyForRecipient(key: KeyInput, recipient: RecipientPublicKey, binding: WrapBinding): Promise<WrappedKeyContract> {
-  return JSON.parse(withKey('vault-key', key, (handle) => call((core) => core.wrapKeyForRecipient(
+export async function wrapKeyForRecipient(key: SecretKeyHandle, recipient: RecipientPublicKey, binding: WrapBinding): Promise<WrappedKeyContract> {
+  return JSON.parse(withKey(key, (handle) => call((core) => core.wrapKeyForRecipient(
     handle, publicationOf(recipient), recipient.publicKey, toCoreJson(binding),
   ), vaultKeyWrappingError))) as WrappedKeyContract
 }
 
 /** Opens a package addressed to this client's own key into a handle of `kind`. */
 export async function unwrapKeyForRecipientHandle(wrapped: WrappedKeyContract, own: RecipientPrivateKey, keyKind: number, kind: WrappedKeyKind): Promise<SecretKeyHandle> {
-  return withKey('member-private-key', own.privateKey, (handle) => call((core) => core.unwrapKeyForRecipient(
+  return withKey(own.privateKey, (handle) => call((core) => core.unwrapKeyForRecipient(
     toCoreJson(wrapped), own.keySuiteId, handle, toCoreJson(keyKind), kind,
   ), vaultKeyWrappingError))
 }
 
-/** Transitional byte form of {@link unwrapKeyForRecipientHandle}. */
-export async function unwrapKeyForRecipient(wrapped: WrappedKeyContract, own: RecipientPrivateKey, keyKind: number): Promise<Uint8Array> {
-  return exportAndFree(await unwrapKeyForRecipientHandle(wrapped, own, keyKind, 'vault-key'))
-}
-
 export async function buildAgentWrappedVaultKey(input: {
-  vaultKey: KeyInput
+  vaultKey: SecretKeyHandle
   organizationId: string
   vaultId: string
   grantId: string
@@ -101,13 +96,13 @@ export async function buildAgentWrappedVaultKey(input: {
   vaultSigning: VaultSigningKey
 }): Promise<AgentWrappedVaultKeyContract> {
   const { vaultKey, vaultSigning, ...fields } = input
-  return JSON.parse(withKey('vault-key', vaultKey, (vault) => withKey('signing-private-key', vaultSigning.privateKey, (signing) =>
+  return JSON.parse(withKey(vaultKey, (vault) => withKey(vaultSigning.privateKey, (signing) =>
     call((core) => core.buildAgentWrappedVaultKey(toCoreJson(fields), vault, toCoreJson(vaultSigning.publication), signing), vaultKeyWrappingError)))) as AgentWrappedVaultKeyContract
 }
 
 /** Successor ProducerSignature; the frozen Ed25519 format is never produced. */
 export async function signAgentWrappedVaultKey(wrappedVaultKey: WrappedKeyContract, vaultSigning: VaultSigningKey): Promise<AgentWrappedVaultKeyContract> {
-  return JSON.parse(withKey('signing-private-key', vaultSigning.privateKey, (signing) => call((core) => core.signAgentWrappedVaultKey(
+  return JSON.parse(withKey(vaultSigning.privateKey, (signing) => call((core) => core.signAgentWrappedVaultKey(
     toCoreJson(wrappedVaultKey), toCoreJson(vaultSigning.publication), signing,
   ), vaultKeyWrappingError))) as AgentWrappedVaultKeyContract
 }

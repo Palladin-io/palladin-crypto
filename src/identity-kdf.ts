@@ -1,7 +1,5 @@
 import { assertWellFormedText, call } from './core/wasm'
 import { fromBase64Url } from './encoding'
-import { getCryptoProvider } from './provider/active-provider'
-import { wipe } from './sodium'
 import type { SecretKeyHandle } from './key-handle'
 
 export const IDENTITY_SECURITY_VERSION = 1
@@ -47,65 +45,6 @@ export function assertIdentityKdfProfile(metadata: IdentityKdfMetadata): void {
   }
   if (fromBase64Url(metadata.kdfSalt, IDENTITY_KDF_SALT_BYTES).length !== IDENTITY_KDF_SALT_BYTES) {
     throw new TypeError('Invalid Identity KDF salt length')
-  }
-}
-
-export async function deriveIdentityOutputsFromRoot(
-  accountRoot: Uint8Array,
-  accountId: string,
-  kdfSalt: Uint8Array,
-): Promise<IdentityKdfOutputs> {
-  if (accountRoot.length !== IDENTITY_KDF_PROFILE.outputBytes
-    || kdfSalt.length !== IDENTITY_KDF_SALT_BYTES) {
-    throw new TypeError('Invalid Identity KDF input length')
-  }
-  await getCryptoProvider().ready()
-  return splitOutputs(call((core) => core.identityV1OutputsFromRoot(accountRoot, accountId, kdfSalt)))
-}
-
-/** `[authCredential(32) || masterKey(32)]` from the core, split into two owned buffers. */
-export function splitOutputs(outputs: Uint8Array): IdentityKdfOutputs {
-  try {
-    return { authCredential: outputs.slice(0, 32), masterKey: outputs.slice(32) }
-  } finally {
-    outputs.fill(0)
-  }
-}
-
-export async function deriveIdentityV1(
-  password: string,
-  accountId: string,
-  kdfSalt: Uint8Array,
-): Promise<IdentityKdfOutputs> {
-  if (kdfSalt.length !== IDENTITY_KDF_SALT_BYTES) {
-    throw new TypeError('Invalid Identity KDF input length')
-  }
-  assertWellFormedText(password)
-  // Every UTF-16 code unit encodes to at least one UTF-8 byte. This cheap
-  // bound prevents TextEncoder from allocating an attacker-sized buffer; the
-  // encoded-length check below remains authoritative for multibyte input.
-  if (password.length > IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES) {
-    throw new RangeError('password-too-long')
-  }
-  const provider = getCryptoProvider()
-  await provider.ready()
-  const passwordBytes = new TextEncoder().encode(password)
-  if (passwordBytes.length > IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES) {
-    wipe(passwordBytes)
-    throw new RangeError('password-too-long')
-  }
-  let accountRoot: Uint8Array | null = null
-  try {
-    accountRoot = await provider.deriveKey(password, kdfSalt, {
-      memorySize: IDENTITY_KDF_PROFILE.memoryKiB,
-      iterations: IDENTITY_KDF_PROFILE.iterations,
-      parallelism: IDENTITY_KDF_PROFILE.parallelism,
-      hashLength: IDENTITY_KDF_PROFILE.outputBytes,
-    })
-    return await deriveIdentityOutputsFromRoot(accountRoot, accountId, kdfSalt)
-  } finally {
-    wipe(passwordBytes)
-    if (accountRoot) wipe(accountRoot)
   }
 }
 

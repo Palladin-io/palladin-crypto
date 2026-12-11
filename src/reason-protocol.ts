@@ -1,14 +1,13 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { keyHandleError, withKey, type KeyInput, type SecretKeyHandle } from './key-handle'
+import { keyHandleError, withKey, type SecretKeyHandle } from './key-handle'
 import type { VaultEnvelopeContract } from './vault-envelope'
 import type { KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
-import { keyWrapperError } from './key-wrapper/suites/xwing-v1'
+import { keyWrapperError } from './key-wrapper/registry'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { signatureSuiteError } from './signature-suite/suites/ed25519-mldsa65-v1'
 
 const coreError = (kind: string, detail: string): Error | undefined => signatureSuiteError(kind, detail) ?? keyWrapperError(kind, detail)
-
 
 export type VaultPrivateKeyEnvelopeContract = VaultEnvelopeContract<{ wrappingVaultKeyVersion: number }>
 
@@ -90,11 +89,11 @@ export function encryptedReasonTranscript(
 export async function openEncryptedReason(
   envelope: EncryptedReasonContract,
   privateKeys: VaultPrivateKeyEnvelopeContract[],
-  vaultKey: KeyInput,
+  vaultKey: SecretKeyHandle,
   agentSigning: AgentSigningIdentity,
   expected: ExpectedReasonCoordinates,
 ): Promise<string> {
-  return withKey('vault-key', vaultKey, (key) => call((core) => core.openEncryptedReason(
+  return withKey(vaultKey, (key) => call((core) => core.openEncryptedReason(
     toCoreJson(envelope), toCoreJson(privateKeys), key, toCoreJson(agentSigning), toCoreJson(expected),
   ), (kind, detail) => coreError(kind, detail) ?? keyHandleError(kind, detail)))
 }
@@ -106,10 +105,10 @@ export async function openEncryptedReason(
  */
 export function openVaultAgentMessagePrivateKeyHandle(
   privateEnvelope: VaultPrivateKeyEnvelopeContract,
-  vaultKey: KeyInput,
+  vaultKey: SecretKeyHandle,
   expected: { organizationId: string; vaultId: string; keyVersion: number },
 ): SecretKeyHandle {
-  return withKey('vault-key', vaultKey, (key) => call((core) => core.openVaultAgentMessagePrivateKey(
+  return withKey(vaultKey, (key) => call((core) => core.openVaultAgentMessagePrivateKey(
     toCoreJson(privateEnvelope), key, toCoreJson(expected),
   ), (kind, detail) => coreError(kind, detail) ?? keyHandleError(kind, detail)))
 }

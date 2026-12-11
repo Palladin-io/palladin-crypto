@@ -1,9 +1,9 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { keyHandleError, SecretKeyHandle, withKey, type KeyInput } from './key-handle'
+import { keyHandleError, SecretKeyHandle, withKey } from './key-handle'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { fromBase64Url } from './encoding'
-import { keyWrapperError } from './key-wrapper/suites/xwing-v1'
+import { keyWrapperError } from './key-wrapper/registry'
 import { signatureSuiteError } from './signature-suite/suites/ed25519-mldsa65-v1'
 
 export const SUBMISSION_SCHEMA = 'palladin.agent-entry-submission.v1'
@@ -152,7 +152,7 @@ export interface ApproverMemberAuthority {
   organizationId: string
   memberId: string
   memberKeyVersion: number
-  memberKey: { keySuiteId: string, privateKey: KeyInput }
+  memberKey: { keySuiteId: string, privateKey: SecretKeyHandle }
 }
 
 /** Opens the caller's two approver wraps and binds them to a manifest whose public keys they must reproduce. */
@@ -162,7 +162,7 @@ export async function openOwnApproverKeys(
   authority: ApproverMemberAuthority,
 ): Promise<OpenedApproverKeys> {
   const { memberKey, ...context } = authority
-  const opened = withKey('member-private-key', memberKey.privateKey, (key) => call((core) => core.openOwnApproverKeys(
+  const opened = withKey(memberKey.privateKey, (key) => call((core) => core.openOwnApproverKeys(
     toCoreJson(manifest), toCoreJson(wraps), toCoreJson({ ...context, memberKeySuiteId: memberKey.keySuiteId }), key,
   ), submissionError))
   try {
@@ -209,7 +209,7 @@ export interface ApproverKeySetChangeInput {
   organizationId: string
   /** The caller; must be a listed approver so the change never locks them out. */
   memberId: string
-  memberKey: { keySuiteId: string, privateKey: KeyInput }
+  memberKey: { keySuiteId: string, privateKey: SecretKeyHandle }
   challenge: ApproverKeyChallenge
   /** Required except for bootstrap: the last committed manifest. */
   currentManifest?: OrganizationApproverManifest
@@ -234,14 +234,8 @@ export async function buildApproverKeySetChange(input: ApproverKeySetChangeInput
     memberKeySuiteId: memberKey.keySuiteId,
     ...(currentKeys ? { currentKeys: { messageKeySuiteId: currentKeys.messageKeySuiteId } } : {}),
   }
-  // Without current keys the core receives empty placeholders and ignores them.
-  const message = currentKeys?.messagePrivateKey ?? SecretKeyHandle.importBytes('approver-message-private-key', new Uint8Array(0))
-  const signing = currentKeys?.signingSecret ?? SecretKeyHandle.importBytes('signing-private-key', new Uint8Array(0))
-  try {
-    return JSON.parse(withKey('member-private-key', memberKey.privateKey, (key) => call((core) => core.buildApproverKeySetChange(
-      toCoreJson(context), key, Boolean(currentKeys), message, signing,
-    ), submissionError))) as ApproverKeySetChange
-  } finally {
-    if (!currentKeys) { message.free(); signing.free() }
-  }
+  const json = toCoreJson(context)
+  return JSON.parse(withKey(memberKey.privateKey, (key) => call((core) => currentKeys
+    ? core.buildApproverKeySetChange(json, key, currentKeys.messagePrivateKey, currentKeys.signingSecret)
+    : core.buildFirstApproverKeySet(json, key), submissionError))) as ApproverKeySetChange
 }

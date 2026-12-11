@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { init } from '../core/wasm'
+import { WASM_BASE64 } from '../core/generated-test/wasm-bytes'
 
-// Node has no bundler to resolve the module URL: tests load the built module from disk.
-await init(readFileSync(new URL('../core/generated/palladin_crypto_wasm_bg.wasm', import.meta.url)))
+// Tests load the test-vectors core build (see vitest-core.mjs) from its embedded bytes.
+await init(Uint8Array.from(atob(WASM_BASE64), (character) => character.charCodeAt(0)))

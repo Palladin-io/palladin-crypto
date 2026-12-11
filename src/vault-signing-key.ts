@@ -1,6 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { keyHandleError, SecretKeyHandle, withKey, type KeyInput } from './key-handle'
+import { keyHandleError, SecretKeyHandle, withKey } from './key-handle'
 import { SIGNATURE_SUITE } from './signature-suite/registry'
 import { generateSigningKeyPairHandle, signingKeyFingerprint, type SigningKeyPublication } from './signature-suite/signature-suite'
 import { signatureSuiteError } from './signature-suite/suites/ed25519-mldsa65-v1'
@@ -25,7 +25,7 @@ export interface VaultSigningPublicKeyContract {
 /** A Vault signing key with the authenticated publication it belongs to; the key stays in the core. */
 export interface VaultSigningKey {
   publication: SigningKeyPublication
-  privateKey: KeyInput
+  privateKey: SecretKeyHandle
 }
 
 export class VaultSigningKeyMismatchError extends Error {
@@ -61,24 +61,14 @@ export function vaultSigningPublicKeyContract(publication: SigningKeyPublication
   }
 }
 
-/**
- * Binds an opened `manifestPrivateByVk` plaintext to the Vault's publication of that key version.
- * The suite comes from the publication, never from the plaintext length.
- */
-export async function openedVaultSigningKey(publication: SigningKeyPublication, plaintext: Uint8Array): Promise<VaultSigningKey & { privateKey: SecretKeyHandle }> {
-  const privateKey = call((core) => core.openedVaultSigningKey(toCoreJson(publication), plaintext), signingKeyError)
-  return { publication, privateKey }
-}
-
-/** Frees the key's handle (zeroing it) or wipes transitional bytes. */
+/** Frees the key's handle, zeroing it. */
 export function wipeVaultSigningKey(key: VaultSigningKey | undefined): void {
-  if (key?.privateKey instanceof SecretKeyHandle) key.privateKey.free()
-  else if (key?.privateKey instanceof Uint8Array) key.privateKey.fill(0)
+  key?.privateKey.free()
 }
 
 /** Signs a vault-v2 object (`domain || u16be(2) || RFC 8785`) in the suite of the key's publication. */
 export async function signVaultObjectWithKey(key: VaultSigningKey, domainPrefix: string, unsignedObject: CanonicalJson): Promise<string> {
-  return withKey('signing-private-key', key.privateKey, (handle) => call((core) => core.signVaultObjectWithKey(
+  return withKey(key.privateKey, (handle) => call((core) => core.signVaultObjectWithKey(
     toCoreJson(key.publication), handle, toCoreJson(domainPrefix), toCoreJson(unsignedObject),
   ), signingKeyError))
 }
@@ -98,7 +88,7 @@ export async function signVaultSigningKeyContinuity(
   previous: VaultSigningKey,
   next: SigningKeyPublication,
 ): Promise<string> {
-  return withKey('signing-private-key', previous.privateKey, (handle) => call((core) => core.signVaultSigningKeyContinuity(
+  return withKey(previous.privateKey, (handle) => call((core) => core.signVaultSigningKeyContinuity(
     toCoreJson(scope), toCoreJson(previous.publication), handle, toCoreJson(next),
   ), signingKeyError))
 }

@@ -20,29 +20,25 @@ protocol contracts remain authoritative for production behavior.
 
 ## What's inside
 
-- **Key derivation** — legacy Argon2id plus the frozen Identity password KDF v1
-  (`deriveIdentityV1`, `assertIdentityKdfProfile`). Identity derives one
-  Argon2id account root and domain-separates AuthCredential from the client-only
-  master key with HKDF-SHA-256.
-- **Entry encryption** — `encryptEntry` / `decryptEntry` (XSalsa20-Poly1305).
-- **Protocol 1 Vault key** — `unsealVaultKey` opens existing sealed-box VKs only.
-- **TOTP** — RFC 6238 (`generateTotp`, `parseOtpauthUri`, `totpParamsFromSecret`).
-- **Password generator** — CSPRNG with rejection sampling (`generatePassword`).
-- **Provider abstraction** — `CryptoProvider` with a live `LibsodiumProvider` and
-  a reserved `WebCryptoProvider` slot for future passkeys (ECDSA P-256).
-- **Canonical Vault protocol 2** — versioned XChaCha20-Poly1305 envelopes,
-  HKDF-SHA-256 subkeys, X25519 sealed-key wrappers, canonical AAD/JSON, and the
-  MemberVaultMetadata, MemberIndex, MemberSecret, and AgentDiscovery projections.
-- **Script execution package** — canonical Script metadata, typed parameters,
-  direct/FULL authorization bindings and fail-closed whole-package verification
-  layered over the existing authenticated Vault and grant envelopes.
+Every operation runs in the Rust core, compiled to WebAssembly. Keys stay inside it as
+`SecretKeyHandle` objects; `free()` zeroes a handle. Keys cross the API as bytes only where the
+user holds them or they come from outside: the Account Secret and Emergency Kit, the Master Key
+device envelope, the one-time X-Wing keys of QR sign-in and device pairing, and the Entry share
+link key.
+
+- **Identity** — the frozen Identity KDF v1 and v2 (`deriveIdentityV1Keys`,
+  `deriveIdentityV2Keys`), the Secret Key display, Emergency Kit QR, device pairing, QR sign-in,
+  shared unlock and the browser device wrapper.
+- **Canonical Vault protocol 2** — XChaCha20-Poly1305 envelopes, HKDF-SHA-256 subkeys, canonical
+  AAD/JSON, Vault and Entry keys as handles, and the MemberVaultMetadata, MemberIndex,
+  MemberSecret and AgentDiscovery projections.
+- **Key wrapper** — algorithm-neutral `sealKey` / `openKeyHandle` over the key-wrapper v1 suite
+  registry (`palladin-xwing-v1` active, `palladin-x25519-sealed-box-v1` read-only).
+- **Grants, reasons, approver submissions and Script execution packages.**
 - **Account recovery challenge** — `openAccountRecoveryChallenge` (v1) and
   `openAccountRecoveryChallengeV2` (X-Wing) return the `recoveryProof` secret.
-- **Key wrapper** — algorithm-neutral `sealKey` / `openKey` over the
-  key-wrapper v1 suite registry (`palladin-xwing-v1` active,
-  `palladin-x25519-sealed-box-v1` read-only).
-- **Secret Key** — Identity KDF v2 with the Account Secret, PSK2 display,
-  Emergency Kit QR, device pairing and the browser device wrapper.
+- **TOTP and generators** — RFC 6238 (`generateTotp`, `parseOtpauthUri`), `generatePassword`,
+  `generatePassphrase`.
 
 Protocol 2 is additive in `0.2.x`. The legacy `0.1.x` operations keep their
 original byte format and remain available only for callers that have not yet
@@ -109,11 +105,16 @@ npm install --save-exact @palladin/crypto@0.6.0
 ## Usage
 
 ```ts
-import { deriveKey, encryptEntry, decryptEntry, ENTRY_TYPE_KEY } from '@palladin/crypto'
+import { init, deriveIdentityV2Keys, openVaultProjectionHandle } from '@palladin/crypto'
 
-const mk = await deriveKey(password, saltBytes)
-const content = await encryptEntry({ type: ENTRY_TYPE_KEY, value: 'secret' }, vaultKey)
-const plaintext = await decryptEntry(content, vaultKey)
+await init()
+const { authCredential, masterKey } = await deriveIdentityV2Keys(password, accountSecret, accountId, kdfSalt)
+const { metadata, vaultKey } = await openVaultProjectionHandle(vault, {
+  keySuiteId: account.memberKeySuiteId, keyVersion: account.memberKeyVersion, privateKey: memberPrivateKey,
+}, memberId)
+// … use the handles, then free them
+vaultKey.free()
+masterKey.free()
 ```
 
 ## Develop

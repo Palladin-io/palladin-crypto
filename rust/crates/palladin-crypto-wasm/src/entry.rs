@@ -14,10 +14,12 @@ pub(crate) fn core_error(error_value: CoreError) -> JsError {
     error(error_value.kind, error_value.message)
 }
 
+#[cfg(feature = "test-vectors")]
 fn optional(extension_json: Option<String>) -> Option<serde_json::Value> {
     extension_json.map(|text| json(&text))
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = deriveVaultSubkey)]
 pub fn derive_vault_subkey(root: &[u8], context_json: &str) -> Result<Vec<u8>, JsError> {
     vault_entry::derive_vault_subkey(root, &json(context_json))
@@ -25,6 +27,7 @@ pub fn derive_vault_subkey(root: &[u8], context_json: &str) -> Result<Vec<u8>, J
         .map_err(core_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = sealVaultEnvelope)]
 pub fn seal_vault_envelope(
     contract_json: &str,
@@ -42,6 +45,7 @@ pub fn seal_vault_envelope(
     .map_err(core_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = openVaultEnvelope)]
 pub fn open_vault_envelope(
     envelope_json: &str,
@@ -278,6 +282,7 @@ pub fn qr_sign_in_seal_without_member_key(
     )
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = qrSignInOpen)]
 pub fn qr_sign_in_open(
     session: Vec<String>,
@@ -312,6 +317,7 @@ pub fn qr_sign_in_recipient_key_digest(recipient_public_key: &[u8]) -> Result<St
     qr_sign_in::recipient_key_digest(recipient_public_key).map_err(core_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = qrSignInAssertMemberKey)]
 pub fn qr_sign_in_assert_member_key(
     seed: &[u8],
@@ -626,6 +632,7 @@ pub fn open_member_vault_key(
     SecretKeyHandle::wrap(KeyKind::VaultKey, Zeroizing::new(key.to_vec()))
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = openVaultDerivedEnvelope)]
 pub fn open_vault_derived_envelope(
     envelope_json: &str,

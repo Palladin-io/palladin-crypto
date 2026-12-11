@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  encodeGrantPayloadV2, parseGrantPayloadV2, projectGrantPayloadV2,
-  parseGrantPayload, type MemberSecretV1,
-} from './current-vault-plaintext'
+import { encodeGrantPayloadV2, parseGrantPayloadV2, projectGrantPayloadV2, parseGrantPayload, type MemberSecretV1 } from './current-vault-plaintext'
 
 const customId = 'custom:11111111-2222-4333-8444-555555555555'
 // RFC 6238 published test material, never a user credential.

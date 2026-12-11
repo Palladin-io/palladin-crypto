@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import * as current from '../src/index'
 import * as reference from './reference/src/vault-v2-envelope'
 import { HEAVY_RUNS, exact, outcomeAsync, settings, uuid } from './harness'
+import { importKey } from '../src/testing/legacy/bytes'
 
 const profiles = ['member-vault-metadata', 'member-index', 'member-secret', 'agent-discovery', 'entry-key-wrapper',
   'vault-private-key', 'vault-discovery-key', 'encrypted-reason', 'grant-payload'] as const
@@ -56,10 +57,10 @@ describe('per-envelope Vault protocol 2 ciphertexts', () => {
     await fc.assert(fc.asyncProperty(aligned, fc.uint8Array({ maxLength: 40 }), exact(32), mutation, fc.integer({ min: 0, max: 5 }),
       async ({ profile, value }, plaintext, key, change, minimum) => {
         const theirsSealed = await outcomeAsync(() => reference.encryptVaultEnvelope(profile, value as never, plaintext, key))
-        const oursSealed = await outcomeAsync(() => current.encryptVaultEnvelope(profile, value as never, plaintext, key))
+        const oursSealed = await outcomeAsync(() => current.encryptVaultEnvelope(profile, value as never, plaintext, importKey('vault-key', key)))
         expect(oursSealed.ok ? 'ok' : oursSealed.error).toBe(theirsSealed.ok ? 'ok' : theirsSealed.error)
         if (!theirsSealed.ok) return
-        for (const sealed of [await reference.encryptVaultEnvelope(profile, value as never, plaintext, key), await current.encryptVaultEnvelope(profile, value as never, plaintext, key)]) {
+        for (const sealed of [await reference.encryptVaultEnvelope(profile, value as never, plaintext, key), await current.encryptVaultEnvelope(profile, value as never, plaintext, importKey('vault-key', key))]) {
           const envelope: Record<string, unknown> = { ...value, header: { ...value.header, nonce: sealed.nonce }, ciphertext: sealed.ciphertext }
           let openKey = key
           let expected = { aadContext: value as never, minimumMemberKeyGeneration: Math.min(minimum, value.memberKeyGeneration) }
@@ -71,7 +72,7 @@ describe('per-envelope Vault protocol 2 ciphertexts', () => {
           if (change === 'missing') delete envelope.ciphertext
           if (change === 'wrapped') { delete envelope.ciphertext; envelope.wrappedEntryDekByVk = sealed.ciphertext }
           const theirs = await outcomeAsync(() => reference.decryptVaultEnvelope(profile, envelope as never, openKey, expected))
-          const ours = await outcomeAsync(() => current.decryptVaultEnvelope(profile, envelope as never, openKey, expected))
+          const ours = await outcomeAsync(() => current.decryptVaultEnvelope(profile, envelope as never, importKey('vault-key', openKey), expected))
           expect(ours).toEqual(theirs)
           if (change === 'none' || change === 'wrapped') {
             expect(ours).toEqual({ ok: true, value: { bytes: Buffer.from(plaintext).toString('hex') } })

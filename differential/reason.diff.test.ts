@@ -13,6 +13,7 @@ import { sealVaultEnvelope, toEnvelopeDescriptor } from './reference/src/vault-e
 import { generateSigningKeyPair, signWithSuite } from './reference/src/signature-suite/signature-suite'
 import { fingerprint32ByteKey } from './reference/src/signing-key-fingerprint'
 import { RUNS, exact, outcomeAsync, settings } from './harness'
+import { importKey } from '../src/testing/legacy/bytes'
 
 const expected = {
   organizationId: '00112233-4455-6677-8899-aabbccddeeff', vaultId: '11112222-3333-4444-8555-666677778888',
@@ -111,7 +112,7 @@ describe('encrypted reason', () => {
       async (vaultKey, dek, hybrid, mutation, plaintext) => {
         const f = await fixture(plaintext, vaultKey, dek, hybrid)
         const m = mutate(f, mutation)
-        const left = await outcomeAsync(() => current.openEncryptedReason(m.envelope, m.keys as never, vaultKey, m.identity, m.exp))
+        const left = await outcomeAsync(() => current.openEncryptedReason(m.envelope, m.keys as never, importKey('vault-key', vaultKey), m.identity, m.exp))
         const right = await outcomeAsync(() => reference.openEncryptedReason(m.envelope, m.keys as never, vaultKey, m.identity, m.exp))
         expect(left).toEqual(right)
       }), settings(Math.min(RUNS, 1_000)))
@@ -131,6 +132,6 @@ it('the unmutated fixtures open in both signature formats', async () => {
   for (const hybrid of [false, true]) {
     const vaultKey = new Uint8Array(32).fill(1)
     const f = await fixture('{"reason":"Synthetic"}', vaultKey, new Uint8Array(32).fill(2), hybrid)
-    expect(await current.openEncryptedReason(f.envelope as never, [f.privateEnvelope] as never, vaultKey, f.identity as never, expected)).toBe('Synthetic')
+    expect(await current.openEncryptedReason(f.envelope as never, [f.privateEnvelope] as never, importKey('vault-key', vaultKey), f.identity as never, expected)).toBe('Synthetic')
   }
 })

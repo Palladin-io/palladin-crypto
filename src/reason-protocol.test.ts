@@ -2,15 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ENVELOPE_PURPOSE } from './envelope'
 import { openEncryptedReason, openVaultAgentMessagePrivateKeyHandle, verifyEncryptedReasonSignature, type EncryptedReasonContract } from './reason-protocol'
 import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
-import { computeRecipientFingerprint, encodeKeyWrapperContext, generateRecipientKeyPair, openKeyHandle, sealKey, type KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
+import { computeRecipientFingerprint, encodeKeyWrapperContext, openKeyHandle, sealKey, type KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
 import { wrapperContextHash } from './key-wrapper/context'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
-import { x25519SealedBoxV1 } from './key-wrapper/suites/x25519-sealed-box-v1'
+import { x25519SealedBoxV1 } from './testing/legacy/key-wrapper/x25519-sealed-box-v1'
 import { fingerprint32ByteKey, SIGNING_KEY_KIND } from './signing-key-fingerprint'
 import { loadSodium } from './testing/libsodium'
 import { wipe } from './sodium'
 import { toBase64, toBase64Url } from './encoding'
-import { deriveVaultSubkey } from './hkdf'
 
 describe('openEncryptedReason', () => {
   it('matches the frozen Rust ReasonDEK-to-payload-key vector', async () => {
@@ -81,7 +80,7 @@ describe('openEncryptedReason', () => {
       },
       encodedSuitePayload: 'AA', wrappedReasonDek: { descriptor: {}, encodedSealedKeyPackage: 'AA' }, agentSignature: 'AA',
     } as unknown as EncryptedReasonContract
-    await expect(openEncryptedReason(envelope, [], new Uint8Array(32), {
+    await expect(openEncryptedReason(envelope, [], importKey('vault-key', new Uint8Array(32)), {
       publicKey: '', keyVersion: 1, keyFingerprint: '',
     }, {
       organizationId: envelope.descriptor.scope.organizationId,
@@ -93,11 +92,14 @@ describe('openEncryptedReason', () => {
     })).rejects.toThrow('outer resource scope')
   })
 })
-
-import { sealVaultEnvelope, toEnvelopeDescriptor } from './vault-envelope'
+import { toEnvelopeDescriptor } from './vault-envelope'
 import { encodeCanonicalEnvelopeAad } from './canonical-aad'
 import { fromBase64Url } from './encoding'
 import { sha256Digest } from './portable-sha256'
+import { generateRecipientKeyPair, sealVaultEnvelope } from './testing/legacy/bytes'
+import { deriveVaultSubkey } from './testing/legacy/hkdf'
+import { importKey } from './testing/legacy/bytes'
+
 afterEach(() => vi.unstubAllGlobals())
 
 async function messageKeyPair(suite: string) {
@@ -137,7 +139,7 @@ async function signedReasonFixture(plaintext = '{"reason":"Synthetic request"}',
     parentDescriptorHash: toBase64Url(parentHash) }
   // The Agent runtime writes this wrapper; the frozen suite is produced directly because sealKey refuses it.
   const encodedSealedKeyPackage = suite === KEY_WRAPPER_SUITE.active
-    ? await sealKey(wrapper, dek, { keySuiteId: suite, keyKind: 4, keyVersion: 1, publicKey: recipient.publicKey })
+    ? await sealKey(wrapper, importKey('vault-key', dek), { keySuiteId: suite, keyKind: 4, keyVersion: 1, publicKey: recipient.publicKey })
     : toBase64Url(await x25519SealedBoxV1.seal(dek, recipient.publicKey, wrapperContextHash(encodeKeyWrapperContext(wrapper))))
   const sealed = fromBase64Url(encodedSealedKeyPackage)
   const prefix = new TextEncoder().encode('PLDNV2SIG:ENCRYPTED-REASON:'), suiteBytes = new TextEncoder().encode(suite)
@@ -158,14 +160,14 @@ async function signedReasonFixture(plaintext = '{"reason":"Synthetic request"}',
 it.each([KEY_WRAPPER_SUITE.active, KEY_WRAPPER_SUITE.legacy])('opens a reason wrapped with %s without SubtleCrypto', async (suite) => {
   const f = await signedReasonFixture(undefined, suite)
   vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
-  try { await expect(openEncryptedReason(f.envelope, [f.privateEnvelope], f.vaultKey, f.identity, f.expected)).resolves.toBe('Synthetic request') }
+  try { await expect(openEncryptedReason(f.envelope, [f.privateEnvelope], importKey('vault-key', f.vaultKey), f.identity, f.expected)).resolves.toBe('Synthetic request') }
   finally { wipe(f.vaultKey) }
 })
 
 it('rejects a reason wrapped with a suite other than the manifest message key suite', async () => {
   const f = await signedReasonFixture(undefined, KEY_WRAPPER_SUITE.legacy)
   try {
-    await expect(openEncryptedReason(f.envelope, [f.privateEnvelope], f.vaultKey, f.identity,
+    await expect(openEncryptedReason(f.envelope, [f.privateEnvelope], importKey('vault-key', f.vaultKey), f.identity,
       { ...f.expected, vaultAgentMessageKeySuiteId: KEY_WRAPPER_SUITE.active })).rejects.toThrow('does not match its encrypted reason envelope')
   } finally { wipe(f.vaultKey) }
 })
@@ -173,12 +175,12 @@ it('rejects a reason wrapped with a suite other than the manifest message key su
 it('opens a complete signed reason without SubtleCrypto', async () => {
   const f = await signedReasonFixture()
   vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
-  try { await expect(openEncryptedReason(f.envelope, [f.privateEnvelope], f.vaultKey, f.identity, f.expected)).resolves.toBe('Synthetic request') }
+  try { await expect(openEncryptedReason(f.envelope, [f.privateEnvelope], importKey('vault-key', f.vaultKey), f.identity, f.expected)).resolves.toBe('Synthetic request') }
   finally { wipe(f.vaultKey) }
 })
 it('never exposes decrypted malformed JSON in errors', async () => {
   const f = await signedReasonFixture('PRIVATE_SYNTHETIC_REASON not JSON')
-  try { await expect(openEncryptedReason(f.envelope, [f.privateEnvelope], f.vaultKey, f.identity, f.expected)).rejects.toThrow(/^Encrypted reason plaintext contract is invalid$/) }
+  try { await expect(openEncryptedReason(f.envelope, [f.privateEnvelope], importKey('vault-key', f.vaultKey), f.identity, f.expected)).rejects.toThrow(/^Encrypted reason plaintext contract is invalid$/) }
   finally { wipe(f.vaultKey) }
 })
 
@@ -197,7 +199,7 @@ it.each(['payload', 'wrapper', 'signature', 'publicKey'] as const)('rejects over
 
 it('opens the ReasonDEK through an Agent Message key handle restricted to that purpose', async () => {
   const f = await signedReasonFixture()
-  const messageKey = openVaultAgentMessagePrivateKeyHandle(f.privateEnvelope, f.vaultKey,
+  const messageKey = openVaultAgentMessagePrivateKeyHandle(f.privateEnvelope, importKey('vault-key', f.vaultKey),
     { organizationId: f.expected.organizationId, vaultId: f.expected.vaultId, keyVersion: 1 })
   try {
     expect(messageKey.kind).toBe('vault-agent-message-private-key')
@@ -210,7 +212,7 @@ it('opens the ReasonDEK through an Agent Message key handle restricted to that p
       .rejects.toThrow(expect.objectContaining({ code: 'key-kind' }))
     await expect(openKeyHandle({ ...wrapper.descriptor, purpose: 1 }, wrapper.encodedSealedKeyPackage, recipient, 'reason-key'))
       .rejects.toThrow(expect.objectContaining({ code: 'key-kind' }))
-    expect(() => openVaultAgentMessagePrivateKeyHandle(f.privateEnvelope, f.vaultKey,
+    expect(() => openVaultAgentMessagePrivateKeyHandle(f.privateEnvelope, importKey('vault-key', f.vaultKey),
       { organizationId: f.expected.organizationId, vaultId: f.expected.vaultId, keyVersion: 2 })).toThrow('unavailable')
   } finally { messageKey.free(); wipe(f.vaultKey) }
 })

@@ -1,22 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import vectors from '../vectors/local/account-recovery-challenge-v1/vectors.json'
-import {
-  ACCOUNT_RECOVERY_CHALLENGE_MAGIC,
-  ACCOUNT_RECOVERY_CHALLENGE_PLAINTEXT_BYTES,
-  ACCOUNT_RECOVERY_CHALLENGE_SEALED_BYTES,
-  ACCOUNT_RECOVERY_PROOF_BYTES,
-  AccountRecoveryChallengeError,
-  openAccountRecoveryChallenge,
-} from './account-recovery-challenge'
+import { ACCOUNT_RECOVERY_CHALLENGE_MAGIC, ACCOUNT_RECOVERY_CHALLENGE_PLAINTEXT_BYTES, ACCOUNT_RECOVERY_CHALLENGE_SEALED_BYTES, ACCOUNT_RECOVERY_PROOF_BYTES, AccountRecoveryChallengeError, openAccountRecoveryChallenge } from './account-recovery-challenge'
 import { fromBase64Url, toBase64Url } from './encoding'
 import { loadSodium } from './testing/libsodium'
 import * as publicApi from './index'
+import { importKey } from './testing/legacy/bytes'
 
 const privateKey = () => fromBase64Url(vectors.recipientPrivateKey)
 
 describe('openAccountRecoveryChallenge', () => {
   it('returns the 32-byte secret of a valid challenge bound to the caller', async () => {
-    const proof = await openAccountRecoveryChallenge(vectors.valid.sealedChallenge, vectors.userId, privateKey())
+    const proof = await openAccountRecoveryChallenge(vectors.valid.sealedChallenge, vectors.userId, importKey('member-private-key', privateKey()))
     expect(proof).toHaveLength(ACCOUNT_RECOVERY_PROOF_BYTES)
     expect(toBase64Url(proof)).toBe(vectors.valid.recoveryProof)
   })
@@ -32,7 +26,7 @@ describe('openAccountRecoveryChallenge', () => {
 
   for (const vector of vectors.negative) {
     it(`rejects ${vector.name} with one error type`, async () => {
-      await expect(openAccountRecoveryChallenge(vector.sealedChallenge, vectors.userId, privateKey()))
+      await expect(openAccountRecoveryChallenge(vector.sealedChallenge, vectors.userId, importKey('member-private-key', privateKey())))
         .rejects.toThrow(AccountRecoveryChallengeError)
     })
   }
@@ -41,7 +35,7 @@ describe('openAccountRecoveryChallenge', () => {
     await expect(openAccountRecoveryChallenge(
       vectors.valid.sealedChallenge,
       '7d4c3b2a-1f0e-4a9b-8c7d-6e5f4a3b2c1d',
-      privateKey(),
+      importKey('member-private-key', privateKey()),
     )).rejects.toThrow(AccountRecoveryChallengeError)
   })
 
@@ -52,7 +46,7 @@ describe('openAccountRecoveryChallenge', () => {
       [vectors.valid.sealedChallenge, vectors.userId, new Uint8Array(31)],
       ['', vectors.userId, privateKey()],
     ] as const) {
-      await expect(openAccountRecoveryChallenge(sealed, userId, key)).rejects.toThrow(AccountRecoveryChallengeError)
+      await expect(openAccountRecoveryChallenge(sealed, userId, importKey('member-private-key', key))).rejects.toThrow(AccountRecoveryChallengeError)
     }
   })
 

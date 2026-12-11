@@ -1,13 +1,12 @@
-import { call } from '../../core/wasm'
-import { KeyWrapperError, type KeyWrapperErrorCode } from '../registry'
+import { testVectorsCall as call } from '../../test-core'
+import { keyWrapperError } from '../../../key-wrapper/registry'
 import type { KeyWrapperSuiteImplementation } from './suite'
-import { XWING_CIPHERTEXT_BYTES, XWING_SEED_BYTES, xwingPublicKey } from './xwing-kem'
+import { XWING_CIPHERTEXT_BYTES, XWING_SEED_BYTES, xwingPublicKey } from '../../../key-wrapper/suites/xwing-kem'
 
 /** palladin-protocol `contracts/key-wrapper/v1/suites/palladin-xwing-v1.json`. */
 const SUITE_ID = 'palladin-xwing-v1'
 
-export const keyWrapperError = (kind: string, detail: string): Error | undefined =>
-  kind === 'KeyWrapperError' ? new KeyWrapperError(detail as KeyWrapperErrorCode) : undefined
+export { keyWrapperError }
 
 export const xwingV1: KeyWrapperSuiteImplementation = {
   privateKeyBytes: XWING_SEED_BYTES,

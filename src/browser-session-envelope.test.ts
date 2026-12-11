@@ -1,15 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-
-import {
-  BROWSER_SESSION_ENVELOPE_PROTOCOL_VERSION,
-  openBrowserSessionEnvelope,
-  parseBrowserSessionEnvelope,
-  sealBrowserSessionEnvelope,
-  type BrowserSessionEnvelopeContext,
-} from './browser-session-envelope'
+import { BROWSER_SESSION_ENVELOPE_PROTOCOL_VERSION, openBrowserSessionEnvelope, parseBrowserSessionEnvelope, sealBrowserSessionEnvelope, type BrowserSessionEnvelopeContext } from './browser-session-envelope'
 import { fromBase64Url } from './encoding'
 import { wipe } from './sodium'
 import webCryptoFixture from '../vectors/local/browser-session-webcrypto-v1.json'
+import { importKey } from './testing/legacy/bytes'
 
 const context: BrowserSessionEnvelopeContext = {
   apiUrl: 'https://api.palladin.io',
@@ -30,7 +24,7 @@ describe('browser durable-session envelope', () => {
     // Generated with the pre-portable implementation and synthetic key 0x4a × 32.
     const key = new Uint8Array(32).fill(0x4a)
     try {
-      const plaintext = await openBrowserSessionEnvelope(webCryptoFixture, key, validTime)
+      const plaintext = await openBrowserSessionEnvelope(webCryptoFixture, importKey('master-key', key), validTime)
       try { expect(new TextDecoder().decode(plaintext)).toBe('compatibility fixture') }
       finally { wipe(plaintext) }
     } finally { wipe(key) }
@@ -41,12 +35,12 @@ describe('browser durable-session envelope', () => {
     const httpContext = { ...context, apiUrl: 'http://vault.example.test:8080/api' }
     const policy = { allowHttpApiUrls: [httpContext.apiUrl] }
     try {
-      await expect(sealBrowserSessionEnvelope(plaintext, key, httpContext)).rejects.toThrow('approved HTTP')
-      const envelope = await sealBrowserSessionEnvelope(plaintext, key, httpContext, policy)
+      await expect(sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), httpContext)).rejects.toThrow('approved HTTP')
+      const envelope = await sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), httpContext, policy)
       expect(parseBrowserSessionEnvelope(envelope, policy).context).toEqual(httpContext)
       expect(() => parseBrowserSessionEnvelope(envelope)).toThrow('approved HTTP')
-      await expect(openBrowserSessionEnvelope(envelope, key, validTime)).rejects.toThrow('approved HTTP')
-      await expect(openBrowserSessionEnvelope(envelope, key, {
+      await expect(openBrowserSessionEnvelope(envelope, importKey('master-key', key), validTime)).rejects.toThrow('approved HTTP')
+      await expect(openBrowserSessionEnvelope(envelope, importKey('master-key', key), {
         ...validTime, transportPolicy: policy,
       })).resolves.toEqual(plaintext)
       for (const apiUrl of [
@@ -56,7 +50,7 @@ describe('browser durable-session envelope', () => {
       ]) {
         const differentPolicy = { allowHttpApiUrls: [apiUrl] }
         expect(() => parseBrowserSessionEnvelope(envelope, differentPolicy)).toThrow('approved HTTP')
-        await expect(openBrowserSessionEnvelope(envelope, key, {
+        await expect(openBrowserSessionEnvelope(envelope, importKey('master-key', key), {
           ...validTime, transportPolicy: differentPolicy,
         })).rejects.toThrow('approved HTTP')
       }
@@ -72,8 +66,8 @@ describe('browser durable-session envelope', () => {
     const plaintext = new TextEncoder().encode('session')
     const subtle = vi.spyOn(globalThis.crypto, 'subtle', 'get').mockReturnValue(undefined as unknown as SubtleCrypto)
     try {
-      const envelope = await sealBrowserSessionEnvelope(plaintext, key, context)
-      await expect(openBrowserSessionEnvelope(envelope, key, validTime)).resolves.toEqual(plaintext)
+      const envelope = await sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), context)
+      await expect(openBrowserSessionEnvelope(envelope, importKey('master-key', key), validTime)).resolves.toEqual(plaintext)
     } finally {
       subtle.mockRestore()
       wipe(key)
@@ -84,12 +78,12 @@ describe('browser durable-session envelope', () => {
   it('round-trips under a domain-separated master-key subkey', async () => {
     const key = new Uint8Array(32).fill(0x41)
     const plaintext = new TextEncoder().encode('{"refreshToken":"secret"}')
-    const envelope = await sealBrowserSessionEnvelope(plaintext, key, context)
+    const envelope = await sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), context)
     try {
       expect(envelope.protocolVersion).toBe(BROWSER_SESSION_ENVELOPE_PROTOCOL_VERSION)
       expect(JSON.stringify(envelope)).not.toContain('refreshToken')
       expect(JSON.stringify(envelope)).not.toContain('secret')
-      await expect(openBrowserSessionEnvelope(envelope, key, validTime)).resolves.toEqual(plaintext)
+      await expect(openBrowserSessionEnvelope(envelope, importKey('master-key', key), validTime)).resolves.toEqual(plaintext)
     } finally {
       wipe(key)
       wipe(plaintext)
@@ -99,7 +93,7 @@ describe('browser durable-session envelope', () => {
   it('rejects ciphertext, origin, account, client, protocol, and expiry tampering', async () => {
     const key = new Uint8Array(32).fill(0x42)
     const plaintext = new TextEncoder().encode('session')
-    const envelope = await sealBrowserSessionEnvelope(plaintext, key, context)
+    const envelope = await sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), context)
     const payload = fromBase64Url(envelope.encodedSuitePayload)
     payload[payload.length - 1] ^= 1
     const tamperedPayload = btoa(String.fromCharCode(...payload))
@@ -114,7 +108,7 @@ describe('browser durable-session envelope', () => {
     ]
     try {
       for (const candidate of cases) {
-        await expect(openBrowserSessionEnvelope(candidate, key, validTime)).rejects.toThrow()
+        await expect(openBrowserSessionEnvelope(candidate, importKey('master-key', key), validTime)).rejects.toThrow()
       }
     } finally {
       wipe(key)
@@ -127,9 +121,9 @@ describe('browser durable-session envelope', () => {
     const key = new Uint8Array(32).fill(0x43)
     const wrong = new Uint8Array(32).fill(0x44)
     const plaintext = new TextEncoder().encode('session')
-    const envelope = await sealBrowserSessionEnvelope(plaintext, key, context)
+    const envelope = await sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), context)
     try {
-      await expect(openBrowserSessionEnvelope(envelope, wrong, validTime)).rejects.toThrow()
+      await expect(openBrowserSessionEnvelope(envelope, importKey('master-key', wrong), validTime)).rejects.toThrow()
       expect(() => parseBrowserSessionEnvelope({ ...envelope, downgrade: true })).toThrow(
         'unexpected fields',
       )
@@ -144,9 +138,9 @@ describe('browser durable-session envelope', () => {
     const key = new Uint8Array(32).fill(0x47)
     const plaintext = new TextEncoder().encode('session')
     const uppercaseAccountId = context.accountId.toUpperCase()
-    const envelope = await sealBrowserSessionEnvelope(plaintext, key, context)
+    const envelope = await sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), context)
     try {
-      await expect(sealBrowserSessionEnvelope(plaintext, key, {
+      await expect(sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), {
         ...context,
         accountId: uppercaseAccountId,
       })).rejects.toThrow('account ID')
@@ -164,13 +158,13 @@ describe('browser durable-session envelope', () => {
     const key = new Uint8Array(32).fill(0x45)
     const plaintext = new TextEncoder().encode('session')
     try {
-      await expect(sealBrowserSessionEnvelope(plaintext, key, {
+      await expect(sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), {
         ...context,
         clientId: 'browser-extension@palladin.io',
       })).resolves.toMatchObject({
         context: { clientId: 'browser-extension@palladin.io' },
       })
-      await expect(sealBrowserSessionEnvelope(plaintext, key, {
+      await expect(sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), {
         ...context,
         clientId: 'browser-extension@palladin.io\nforged',
       })).rejects.toThrow('client ID')
@@ -183,15 +177,15 @@ describe('browser durable-session envelope', () => {
   it('rejects authenticated sessions before issuance and at or after expiry', async () => {
     const key = new Uint8Array(32).fill(0x46)
     const plaintext = new TextEncoder().encode('session')
-    const envelope = await sealBrowserSessionEnvelope(plaintext, key, context)
+    const envelope = await sealBrowserSessionEnvelope(plaintext, importKey('master-key', key), context)
     try {
-      await expect(openBrowserSessionEnvelope(envelope, key, {
+      await expect(openBrowserSessionEnvelope(envelope, importKey('master-key', key), {
         now: () => context.issuedAt - 1,
       })).rejects.toThrow('validity window')
-      await expect(openBrowserSessionEnvelope(envelope, key, {
+      await expect(openBrowserSessionEnvelope(envelope, importKey('master-key', key), {
         now: () => context.expiresAt,
       })).rejects.toThrow('validity window')
-      await expect(openBrowserSessionEnvelope(envelope, key, {
+      await expect(openBrowserSessionEnvelope(envelope, importKey('master-key', key), {
         now: () => context.expiresAt - 1,
       })).resolves.toEqual(plaintext)
     } finally {

@@ -8,6 +8,7 @@
  * generated cases per deterministic property.
  */
 import fc from 'fast-check'
+import { exportKey, importKey } from '../src/testing/legacy/bytes'
 
 export const RUNS = Number(process.env.DIFFERENTIAL_RUNS ?? 10_000)
 export const HEAVY_RUNS = Number(process.env.DIFFERENTIAL_HEAVY_RUNS ?? RUNS)
@@ -59,3 +60,14 @@ export const uuid = fc.oneof(
   { weight: 1, arbitrary: fc.uuid().map((id) => id.toUpperCase()) },
   { weight: 1, arbitrary: fc.string() },
 )
+
+/** A key as the implementation takes it: a core handle for the current package, bytes for the frozen web module. */
+export function keyFor(isCurrent: boolean, kind: Parameters<typeof importKey>[0], bytes: Uint8Array): never {
+  return (isCurrent ? importKey(kind, bytes) : bytes) as never
+}
+
+/** The shared unlock Master Key as bytes from either implementation's recipient participant. */
+export async function openSharedUnlock(isCurrent: boolean, participant: object, envelope: unknown): Promise<Uint8Array> {
+  const recipient = participant as { open?: (value: unknown) => Promise<Uint8Array>, openHandle?: (value: unknown) => Promise<never> }
+  return isCurrent ? exportKey(await recipient.openHandle!(envelope)) : recipient.open!(envelope)
+}

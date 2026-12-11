@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ENVELOPE_PURPOSE } from './envelope'
-import { assertEnvelopeScope, openVaultEnvelope, sealVaultEnvelope } from './vault-envelope'
+import { assertEnvelopeScope } from './vault-envelope'
+import { openVaultEnvelope, sealVaultEnvelope } from './testing/legacy/bytes'
 
 const descriptor = {
   protocolVersion: 2,

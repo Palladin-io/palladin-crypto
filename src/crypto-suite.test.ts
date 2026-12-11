@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CanonicalEnvelopeAad, EncodedSuitePayload } from './envelope'
-import {
-  MAX_ENCODED_SUITE_PAYLOAD_BYTES,
-  requireCryptoSuite,
-  VAULT_XCHACHA20_POLY1305_V1,
-} from './crypto-suite'
+import { MAX_ENCODED_SUITE_PAYLOAD_BYTES, VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
+import { requireCryptoSuite } from './testing/legacy/crypto-suite'
 
 const bytes = (hex: string): Uint8Array =>
   Uint8Array.from(hex.match(/../g)?.map((value) => Number.parseInt(value, 16)) ?? [])

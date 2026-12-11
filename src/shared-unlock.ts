@@ -1,9 +1,9 @@
 import { toCoreJson } from './core/json'
 import { call, coreReady } from './core/wasm'
-import { exportAndFree, SecretKeyHandle, type KeyInput } from './key-handle'
+import { SecretKeyHandle } from './key-handle'
 import { fromBase64Url, toBase64Url } from './encoding'
 import { XWING_PUBLIC_KEY_BYTES } from './key-wrapper/suites/xwing-kem'
-import { sharedUnlockKeys, type SharedUnlockMasterKey, type SharedUnlockSourceKeys } from './shared-unlock-keys'
+import { sharedUnlockKeys, type SharedUnlockSourceKeys } from './shared-unlock-keys'
 import { sha256Digest } from './portable-sha256'
 
 export const SHARED_UNLOCK_PROTOCOL = 'palladin.shared-unlock.v2' as const
@@ -151,8 +151,6 @@ export interface SharedUnlockRecipientParticipant {
   readonly publicKey: string
   /** The Master Key as a handle. */
   openHandle(envelope: unknown): Promise<SecretKeyHandle>
-  /** Transitional byte form of {@link openHandle} (the caller wipes it). */
-  open(envelope: unknown): Promise<Uint8Array>
   dispose(): void
 }
 /** The recipient's one-time X-Wing key pair, held in the core, created before Identity authorization. */
@@ -164,7 +162,7 @@ export interface SharedUnlockRecipientOffer {
 }
 
 /** The caller must recheck current authority after awaiting open, immediately before
- * installing the MK, and wipe the returned buffer when installation is cancelled.
+ * installing the MK, and free the returned handle when installation is cancelled.
  * This primitive neither authenticates a browser nor issues an Identity session. */
 export async function createSharedUnlockRecipientOffer(options: OfferOptions): Promise<SharedUnlockRecipientOffer> {
   await coreReady()
@@ -202,7 +200,6 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
           publicKey,
           dispose: state.dispose,
           openHandle,
-          open: async (envelope) => exportAndFree(await openHandle(envelope)),
         }
       })
     },
@@ -211,7 +208,7 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
 
 export interface SharedUnlockSourceParticipant {
   readonly kemCiphertext: string
-  seal(masterKey: KeyInput): Promise<SharedUnlockEnvelope>
+  seal(masterKey: SecretKeyHandle): Promise<SharedUnlockEnvelope>
   dispose(): void
 }
 /** One encapsulation to the recipient key received over the verified browser route,
@@ -247,26 +244,18 @@ export async function createSharedUnlockSourceOffer(options: OfferOptions & { re
           kemCiphertext,
           dispose: state.dispose,
           async seal(masterKey) {
-            // Copy before any await so caller mutation cannot change the encrypted MK.
-            let plain: SharedUnlockMasterKey | undefined
             try {
               take()
-              if (masterKey instanceof SecretKeyHandle) {
-                if (masterKey.kind !== 'master-key') invalid('shape')
-              } else if (!(masterKey instanceof Uint8Array) || masterKey.length !== 32) {
-                invalid('shape')
-              } else {
-                plain = sharedUnlockKeys.importMasterKey(masterKey)
-              }
+              if (!(masterKey instanceof SecretKeyHandle) || masterKey.kind !== 'master-key') invalid('shape')
               await coreReady()
               check()
-              const key = plain ?? (masterKey as SharedUnlockMasterKey)
+              const key = masterKey
               const sealed = call(() => keys.seal(transcript, expected.direction, key), sharedUnlockError)
               return { protocol: SHARED_UNLOCK_PROTOCOL, suite: SHARED_UNLOCK_SUITE,
                 context: { ...expected }, recipientPublicKey, kemCiphertext,
                 nonce: toBase64Url(sealed.subarray(0, 24)), ciphertext: toBase64Url(sealed.subarray(24)) }
             } catch (error) { return rethrow(error) }
-            finally { if (plain) plain.free(); state.dispose() }
+            finally { state.dispose() }
           },
         }
       })

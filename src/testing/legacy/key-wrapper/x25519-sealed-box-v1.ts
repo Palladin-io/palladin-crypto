@@ -1,4 +1,4 @@
-import { call } from '../../core/wasm'
+import { testVectorsCall as call } from '../../test-core'
 import type { KeyWrapperSuiteImplementation } from './suite'
 import { keyWrapperError } from './xwing-v1'
 

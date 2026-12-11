@@ -39,7 +39,7 @@ export interface CreateVaultProtocolPayload {
 /** A new Vault: its keys are generated, wrapped and sealed in the core and never reach JavaScript. */
 export async function createVaultProtocolPayload(input: CreateVaultProtocolInput): Promise<CreateVaultProtocolPayload> {
   const { memberKey, ...fields } = input
-  return JSON.parse(withKey('member-private-key', memberKey.privateKey, (key) => call((core) => core.createVaultProtocolPayload(
+  return JSON.parse(withKey(memberKey.privateKey, (key) => call((core) => core.createVaultProtocolPayload(
     toCoreJson(fields), memberKey.keySuiteId, key,
   ), (kind, detail) => vaultKeyWrappingError(kind, detail) ?? plaintextError(kind, detail)))) as CreateVaultProtocolPayload
 }

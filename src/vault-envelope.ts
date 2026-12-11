@@ -89,22 +89,3 @@ export function assertEnvelopeScope(
   }
 }
 
-export async function openVaultEnvelope<TBinding>(
-  envelope: VaultEnvelopeContract<TBinding>,
-  key: Uint8Array,
-  extension?: EnvelopeAadExtension,
-): Promise<Uint8Array> {
-  return call((core) => core.openVaultEnvelope(toCoreJson(envelope), key, extension === undefined ? undefined : toCoreJson(extension)))
-}
-
-export async function sealVaultEnvelope<TBinding>(
-  descriptor: EnvelopeDescriptorContract<TBinding>,
-  plaintext: Uint8Array,
-  key: Uint8Array,
-  extension?: EnvelopeAadExtension,
-): Promise<VaultEnvelopeContract<TBinding>> {
-  const sealed = JSON.parse(call((core) => core.sealVaultEnvelope(
-    toCoreJson(descriptor), plaintext, key, extension === undefined ? undefined : toCoreJson(extension),
-  ))) as VaultEnvelopeContract<TBinding>
-  return { descriptor, encodedSuitePayload: sealed.encodedSuitePayload }
-}

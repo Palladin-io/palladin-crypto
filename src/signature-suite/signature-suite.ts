@@ -1,5 +1,5 @@
 import { call } from '../core/wasm'
-import { exportAndFree, keyHandleError, withKey, type KeyInput, type SecretKeyHandle } from '../key-handle'
+import { keyHandleError, withKey, type SecretKeyHandle } from '../key-handle'
 import type { SignatureSuiteId } from './registry'
 import { signatureSuiteError } from './suites/ed25519-mldsa65-v1'
 
@@ -31,13 +31,6 @@ export interface SignatureEnvelope {
   signature: string
 }
 
-export interface SigningKeyPair {
-  signatureSuiteId: SignatureSuiteId
-  publicKey: Uint8Array
-  /** Seed form (suite privateKeyBytes). Keep in memory only and `wipe` after use. */
-  privateKey: Uint8Array
-}
-
 const suiteOrHandleError = (kind: string, detail: string): Error | undefined =>
   signatureSuiteError(kind, detail) ?? keyHandleError(kind, detail)
 
@@ -65,14 +58,8 @@ export async function generateSigningKeyPairHandle(signatureSuiteId: SignatureSu
   }
 }
 
-/** Transitional byte form of {@link generateSigningKeyPairHandle}. */
-export async function generateSigningKeyPair(signatureSuiteId: SignatureSuiteId): Promise<SigningKeyPair> {
-  const { publicKey, privateKey } = await generateSigningKeyPairHandle(signatureSuiteId)
-  return { signatureSuiteId, publicKey, privateKey: exportAndFree(privateKey) }
-}
-
-export async function deriveSigningPublicKey(signatureSuiteId: SignatureSuiteId, privateKey: KeyInput): Promise<Uint8Array> {
-  return withKey('signing-private-key', privateKey, (key) =>
+export async function deriveSigningPublicKey(signatureSuiteId: SignatureSuiteId, privateKey: SecretKeyHandle): Promise<Uint8Array> {
+  return withKey(privateKey, (key) =>
     call((core) => core.deriveSigningPublicKey(json(signatureSuiteId), key), suiteOrHandleError))
 }
 
@@ -82,11 +69,11 @@ export async function deriveSigningPublicKey(signatureSuiteId: SignatureSuiteId,
  */
 export async function signWithSuite(
   signatureSuiteId: string,
-  privateKey: KeyInput,
+  privateKey: SecretKeyHandle,
   context: string,
   message: Uint8Array,
 ): Promise<string> {
-  return withKey('signing-private-key', privateKey, (key) =>
+  return withKey(privateKey, (key) =>
     call((core) => core.signWithSuite(json(signatureSuiteId), key, json(context), message), suiteOrHandleError))
 }
 

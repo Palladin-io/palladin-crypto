@@ -1,6 +1,5 @@
-import { call } from './core/wasm'
+import { call, coreReady } from './core/wasm'
 import { generateXWingSeed, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
-import { getCryptoProvider } from './provider/active-provider'
 import { singleUseSession } from './single-use-session'
 
 /** Device pairing protocol 2 of palladin-protocol `identity-kdf/v3` (Secret Key transfer). */
@@ -61,7 +60,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : '\
 const bytes = (value: unknown): Uint8Array => (value instanceof Uint8Array ? value : new Uint8Array(0))
 
 export async function generatePairingKeyPair(): Promise<PairingKeyPair> {
-  await getCryptoProvider().ready()
+  await coreReady()
   const privateKey = await generateXWingSeed()
   return { privateKey, publicKey: xwingPublicKey(privateKey) }
 }
@@ -129,7 +128,7 @@ export async function sealAccountSecretForPairing(
   } else if (input.flow !== 'sender-shows-qr') {
     throw new PairingError('malformed-qr')
   }
-  await getCryptoProvider().ready()
+  await coreReady()
   const [kemCiphertext, ciphertext] = call((core) => core.pairingSeal(sessionFields(input), recipientKey(input), accountSecret), pairingError)
   return { kemCiphertext, ciphertext }
 }
@@ -142,7 +141,7 @@ export async function openPairingEnvelope(
   if (typeof envelope !== 'object' || envelope === null || Object.keys(envelope).sort().join() !== ENVELOPE_FIELDS) {
     throw new PairingError('malformed-envelope')
   }
-  await getCryptoProvider().ready()
+  await coreReady()
   const kem = typeof envelope.kemCiphertext === 'string' ? envelope.kemCiphertext : '\u0000'
   const sealed = typeof envelope.ciphertext === 'string' ? envelope.ciphertext : '\u0000'
   return call((core) => core.pairingOpen(sessionFields(session), keyPair.privateKey, kem, sealed), pairingError)

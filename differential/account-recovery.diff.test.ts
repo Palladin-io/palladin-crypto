@@ -12,6 +12,7 @@ import { concatBytes, decodeUuid } from './reference/src/vault-v2-bytes'
 import { toBase64Url } from './reference/src/encoding'
 import { LibsodiumProvider } from './reference/src/provider/libsodium-provider'
 import { RUNS, exact, outcomeAsync, settings, uuid } from './harness'
+import { importKey } from '../src/testing/legacy/bytes'
 
 const magic = new TextEncoder().encode('PLDNRCV2')
 
@@ -41,7 +42,7 @@ describe('account recovery challenge v2', () => {
         if (mutation === 'short') text = text.slice(0, -4)
         if (mutation === 'padding') text = `${text}=`
         if (mutation === 'keyLength') key = seed.subarray(0, 31)
-        const left = await outcomeAsync(() => current.openAccountRecoveryChallengeV2(text, user, key))
+        const left = await outcomeAsync(() => current.openAccountRecoveryChallengeV2(text, user, importKey('member-private-key', key)))
         const right = await outcomeAsync(() => reference.openAccountRecoveryChallengeV2(text, user, key))
         expect(left).toEqual(right)
         if (mutation === 'none') expect(left).toEqual(await outcomeAsync(async () => proof))
@@ -72,7 +73,7 @@ describe('account recovery challenge v1', () => {
         if (mutation === 'short') text = text.slice(0, -4)
         if (mutation === 'padding') text = `${text}=`
         if (mutation === 'keyLength') key = privateKey.subarray(0, 31)
-        const left = await outcomeAsync(() => current.openAccountRecoveryChallenge(text, user, key))
+        const left = await outcomeAsync(() => current.openAccountRecoveryChallenge(text, user, importKey('member-private-key', key)))
         const right = await outcomeAsync(() => reference.openAccountRecoveryChallenge(text, user, key))
         expect(left).toEqual(right)
         if (mutation === 'none') expect(left).toEqual(await outcomeAsync(async () => proof))

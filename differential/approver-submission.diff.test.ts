@@ -13,6 +13,10 @@ import * as current from '../src/index'
 import * as reference from './reference/src/web-agent-submission'
 import { signVaultObject } from './reference/src/vault-v2-signatures'
 import { outcomeAsync, settings, uuid } from './harness'
+import * as legacy from '../src/testing/legacy/compat'
+import { importKey } from '../src/testing/legacy/bytes'
+
+const own = (key: { keySuiteId: string, privateKey: Uint8Array }) => ({ ...key, privateKey: importKey('member-private-key', key.privateKey) })
 
 const LEGACY = 'palladin-x25519-sealed-box-v1'
 const hex = (value: string) => Uint8Array.from(Buffer.from(value, 'hex'))
@@ -98,7 +102,7 @@ describe.each([['v1', fixtureV1], ['v2', fixtureV2 as unknown as Fixture]] as co
       const memberKey = { keySuiteId: LEGACY, privateKey: keys.member.privateKey }
       const theirs = await outcomeAsync(() => reference.openOwnApproverKeys(manifest as never, wraps as never, { ...context, memberKey }))
       const ours = await outcomeAsync(async () => {
-        const opened = await current.openOwnApproverKeys(manifest as never, wraps as never, { ...context, memberKey })
+        const opened = await current.openOwnApproverKeys(manifest as never, wraps as never, { ...context, memberKey: own(memberKey) })
         const { messagePrivateKey, signingSecret, ...summary } = opened
         const result = { ...summary, messagePrivateKey: messagePrivateKey.exportBytes(), signingSecret: signingSecret.exportBytes() }
         current.wipeApproverKeys(opened)
@@ -130,7 +134,7 @@ describe('v3 key sets built by the web implementation', () => {
   it('verify and open the same way', async () => {
     const organizationId = fixtureV1.context.organizationId
     const memberId = fixtureV1.context.memberId
-    const member = await current.generateRecipientKeyPair()
+    const member = await legacy.generateRecipientKeyPair()
     const memberKey = { keySuiteId: member.keySuiteId, privateKey: member.privateKey }
     const memberKeyFingerprint = b64url(current.computeRecipientFingerprint(member.keySuiteId, 5, member.publicKey))
     const approver = { memberId, memberKeyVersion: 2, memberKeyFingerprint, memberPublicKey: b64url(member.publicKey), memberKeySuiteId: member.keySuiteId, hasWrap: false }
@@ -145,7 +149,7 @@ describe('v3 key sets built by the web implementation', () => {
       const authority = { organizationId, memberId, memberKeyVersion: 2, memberKey }
       const theirs = await outcomeAsync(() => reference.openOwnApproverKeys(manifest as never, change.wraps, authority))
       const ours = await outcomeAsync(async () => {
-        const opened = await current.openOwnApproverKeys(manifest as never, change.wraps as never, authority)
+        const opened = await current.openOwnApproverKeys(manifest as never, change.wraps as never, { ...authority, memberKey: own(authority.memberKey) })
         const { messagePrivateKey, signingSecret, ...summary } = opened
         const result = { ...summary, messagePrivateKey: messagePrivateKey.exportBytes(), signingSecret: signingSecret.exportBytes() }
         current.wipeApproverKeys(opened)
@@ -174,13 +178,14 @@ describe('approver key-set changes built by the core', () => {
   const organizationId = fixtureV1.context.organizationId
   const issuedAt = '2026-12-09T06:00:00Z'
   async function member(memberId: string, version = 2) {
-    const pair = await current.generateRecipientKeyPair()
+    const pair = await legacy.generateRecipientKeyPair()
     const recipient = { memberId, memberKeyVersion: version, memberKeyFingerprint: b64url(current.computeRecipientFingerprint(pair.keySuiteId, 5, pair.publicKey)),
       memberPublicKey: b64url(pair.publicKey), memberKeySuiteId: pair.keySuiteId, hasWrap: false }
     return { pair, recipient, memberKey: { keySuiteId: pair.keySuiteId, privateKey: pair.privateKey } }
   }
   const authorityFor = (who: Awaited<ReturnType<typeof member>>) =>
     ({ organizationId, memberId: who.recipient.memberId, memberKeyVersion: who.recipient.memberKeyVersion, memberKey: who.memberKey })
+  const ownAuthorityFor = (who: Awaited<ReturnType<typeof member>>) => ({ ...authorityFor(who), memberKey: own(who.memberKey) })
   const openedBytes = async (manifest: unknown, wraps: unknown, who: Awaited<ReturnType<typeof member>>) => {
     const opened = await reference.openOwnApproverKeys(manifest as never, wraps as never, authorityFor(who))
     return opened
@@ -189,21 +194,21 @@ describe('approver key-set changes built by the core', () => {
   it('bootstraps, rotates and adds approvers so the web implementation verifies and opens the result', async () => {
     const alice = await member(fixtureV1.context.memberId)
     const bob = await member('0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e', 1)
-    const bootstrap = await current.buildApproverKeySetChange({ kind: 'bootstrap', organizationId, memberId: alice.recipient.memberId, memberKey: alice.memberKey,
+    const bootstrap = await current.buildApproverKeySetChange({ kind: 'bootstrap', organizationId, memberId: alice.recipient.memberId, memberKey: own(alice.memberKey),
       challenge: { issuedAt, approverSetRevision: '1', approvers: [alice.recipient] } })
     await reference.verifyApproverManifest(bootstrap.manifest, organizationId)
     await openedBytes(bootstrap.manifest, bootstrap.wraps, alice)
 
-    const aliceKeys = await current.openOwnApproverKeys(bootstrap.manifest, bootstrap.wraps, authorityFor(alice))
-    const rotated = await current.buildApproverKeySetChange({ kind: 'rotate', organizationId, memberId: alice.recipient.memberId, memberKey: alice.memberKey,
+    const aliceKeys = await current.openOwnApproverKeys(bootstrap.manifest, bootstrap.wraps, ownAuthorityFor(alice))
+    const rotated = await current.buildApproverKeySetChange({ kind: 'rotate', organizationId, memberId: alice.recipient.memberId, memberKey: own(alice.memberKey),
       challenge: { issuedAt, approverSetRevision: '2', approvers: [alice.recipient, bob.recipient] }, currentManifest: bootstrap.manifest, currentKeys: aliceKeys })
     expect(await reference.verifyApproverManifestChain([bootstrap.manifest, rotated.manifest] as never, organizationId)).toMatchObject({ keyVersion: 2 })
     await openedBytes(rotated.manifest, rotated.wraps.filter((wrap) => wrap.descriptor.memberId === bob.recipient.memberId), bob)
     current.wipeApproverKeys(aliceKeys)
 
     const carol = await member('0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f')
-    const rotatedKeys = await current.openOwnApproverKeys(rotated.manifest, rotated.wraps.filter((wrap) => wrap.descriptor.memberId === alice.recipient.memberId), authorityFor(alice))
-    const added = await current.buildApproverKeySetChange({ kind: 'addApprovers', organizationId, memberId: alice.recipient.memberId, memberKey: alice.memberKey,
+    const rotatedKeys = await current.openOwnApproverKeys(rotated.manifest, rotated.wraps.filter((wrap) => wrap.descriptor.memberId === alice.recipient.memberId), ownAuthorityFor(alice))
+    const added = await current.buildApproverKeySetChange({ kind: 'addApprovers', organizationId, memberId: alice.recipient.memberId, memberKey: own(alice.memberKey),
       challenge: { issuedAt, approverSetRevision: '3', approvers: [{ ...alice.recipient, hasWrap: true }, { ...bob.recipient, hasWrap: true }, carol.recipient] },
       currentManifest: rotated.manifest, currentKeys: rotatedKeys })
     expect(added.wraps.every((wrap) => wrap.descriptor.memberId === carol.recipient.memberId)).toBe(true)
@@ -218,10 +223,10 @@ describe('approver key-set changes built by the core', () => {
     const memberKey = { keySuiteId: LEGACY, privateKey: keys.member.privateKey }
     const authority = { organizationId, memberId: fixtureV1.context.memberId, memberKeyVersion: fixtureV1.context.memberKeyVersion, memberKey }
     const wraps = fixtureV1.approverKeyWraps
-    const currentKeys = await current.openOwnApproverKeys(v1, wraps as never, authority)
+    const currentKeys = await current.openOwnApproverKeys(v1, wraps as never, { ...authority, memberKey: own(authority.memberKey) })
     const successor = await member(fixtureV1.context.memberId, 3)
     const recipient = { ...successor.recipient, memberKeyFingerprint: b64url(current.computeRecipientFingerprint(LEGACY, 5, keys.member.publicKey)), memberPublicKey: b64url(keys.member.publicKey), memberKeySuiteId: LEGACY, memberKeyVersion: 2 }
-    const ours = await outcomeAsync(() => current.buildApproverKeySetChange({ kind: 'rotate', organizationId, memberId: fixtureV1.context.memberId, memberKey,
+    const ours = await outcomeAsync(() => current.buildApproverKeySetChange({ kind: 'rotate', organizationId, memberId: fixtureV1.context.memberId, memberKey: own(memberKey),
       challenge: { issuedAt, approverSetRevision: '9', approvers: [recipient] }, currentManifest: v1, currentKeys }))
     const theirKeys = await reference.openOwnApproverKeys(v1, wraps as never, authority)
     const theirs = await outcomeAsync(() => reference.buildApproverKeySetChange({ kind: 'rotate', organizationId, memberId: fixtureV1.context.memberId, memberKey,
@@ -237,7 +242,7 @@ describe('approver key-set changes built by the core', () => {
     const bootstrap = await reference.buildApproverKeySetChange({ kind: 'bootstrap', organizationId, memberId: alice.recipient.memberId, memberKey: alice.memberKey,
       challenge: { issuedAt, approverSetRevision: '1', approvers: [alice.recipient] } } as never)
     const theirKeys = await reference.openOwnApproverKeys(bootstrap.manifest, bootstrap.wraps, authorityFor(alice))
-    const ourKeys = await current.openOwnApproverKeys(bootstrap.manifest as never, bootstrap.wraps as never, authorityFor(alice))
+    const ourKeys = await current.openOwnApproverKeys(bootstrap.manifest as never, bootstrap.wraps as never, ownAuthorityFor(alice))
     const stranger = await member('0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e')
     const cases: [string, Record<string, unknown>][] = [
       ['not listed', { kind: 'bootstrap', challenge: { issuedAt, approverSetRevision: '1', approvers: [stranger.recipient] } }],
@@ -250,7 +255,7 @@ describe('approver key-set changes built by the core', () => {
     for (const [label, { keys: withKeys, ...change }] of cases) {
       const base = { organizationId, memberId: alice.recipient.memberId, memberKey: alice.memberKey, ...change }
       const theirs = await outcomeAsync(() => reference.buildApproverKeySetChange({ ...base, ...(withKeys ? { currentKeys: theirKeys } : {}) } as never))
-      const ours = await outcomeAsync(() => current.buildApproverKeySetChange({ ...base, ...(withKeys ? { currentKeys: ourKeys } : {}) } as never))
+      const ours = await outcomeAsync(() => current.buildApproverKeySetChange({ ...base, memberKey: own(base.memberKey), ...(withKeys ? { currentKeys: ourKeys } : {}) } as never))
       expect(name(ours), label).toBe(name(theirs))
     }
     current.wipeApproverKeys(ourKeys)

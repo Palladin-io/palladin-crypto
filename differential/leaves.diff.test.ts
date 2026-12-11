@@ -10,8 +10,8 @@ import * as currentKem from '../src/key-wrapper/suites/xwing-kem'
 import * as currentXWing from '../src/key-wrapper/suites/xwing-v1'
 import * as currentComposite from '../src/signature-suite/suites/ed25519-mldsa65-v1'
 import * as currentVectors from '../src/test-vectors'
-import { requireCryptoSuite as currentSuite } from '../src/crypto-suite'
-import { accountSecretPasswordPrehash as currentPrehash, deriveAccountSecretOutputsFromRoot as currentV2Root } from '../src/identity-account-secret'
+import { requireCryptoSuite as currentSuite } from '../src/testing/legacy/compat'
+import { accountSecretPasswordPrehash as currentPrehash, deriveAccountSecretOutputsFromRoot as currentV2Root } from '../src/testing/legacy/compat'
 import * as reference from './reference/src/index'
 import * as referenceKem from './reference/src/key-wrapper/suites/xwing-kem'
 import * as referenceXWing from './reference/src/key-wrapper/suites/xwing-v1'
@@ -21,6 +21,8 @@ import { accountSecretPasswordPrehash as referencePrehash, deriveAccountSecretOu
 import keyWrapperVectors from '../vectors/protocol/key-wrapper/v1/vectors.json'
 import signatureVectors from '../vectors/protocol/signature-suite/v1/vectors.json'
 import { HEAVY_RUNS, RUNS, bytes, exact, outcome, outcomeAsync, settings, uuid } from './harness'
+import * as legacy from '../src/testing/legacy/compat'
+import { importKey } from '../src/testing/legacy/bytes'
 
 const same = (left: unknown, right: unknown) => expect(left).toEqual(right)
 
@@ -50,7 +52,7 @@ describe('SHA-256 and HKDF (deterministic)', () => {
 })
 
 describe('provider primitives', () => {
-  const now = new current.LibsodiumProvider()
+  const now = new legacy.LibsodiumProvider()
   const old = new reference.LibsodiumProvider()
 
   it('secretbox and scalar multiplication agree (deterministic)', async () => {
@@ -83,8 +85,8 @@ describe('provider primitives', () => {
       expect(old.boxSealOpen(now.boxSeal(message, pair.publicKey), pair.publicKey, pair.privateKey)).toEqual(message)
       const fresh = now.boxKeypair()
       expect(now.boxSealOpen(old.boxSeal(message, fresh.publicKey), fresh.publicKey, fresh.privateKey)).toEqual(message)
-      expect(await reference.decryptWithKey(await current.encryptWithKey(message, key), key)).toEqual(message)
-      expect(await current.decryptWithKey(await reference.encryptWithKey(message, key), key)).toEqual(message)
+      expect(await reference.decryptWithKey(await legacy.encryptWithKey(message, key), key)).toEqual(message)
+      expect(await legacy.decryptWithKey(await reference.encryptWithKey(message, key), key)).toEqual(message)
     }), settings(1_000))
   })
 })
@@ -96,7 +98,7 @@ describe('X-Wing and single-use AEAD', () => {
       same(outcome(() => currentKem.xwingPublicKey(seed)), outcome(() => publicKey))
       const encapsulated = referenceKem.xwingEncapsulateWithRandomness(publicKey, randomness)
       same(outcome(() => currentVectors.xwingEncapsulateWithRandomness(publicKey, randomness)), outcome(() => encapsulated))
-      same(outcome(() => currentKem.xwingDecapsulate(encapsulated.kemCiphertext, seed)), outcome(() => encapsulated.sharedSecret))
+      same(outcome(() => legacy.xwingDecapsulate(encapsulated.kemCiphertext, seed)), outcome(() => encapsulated.sharedSecret))
     }), settings(HEAVY_RUNS))
   })
 
@@ -163,7 +165,7 @@ describe('key-wrapper v1', () => {
       same(outcome(() => currentVectors.sealXWingPackageWithRandomness(key, publicKey, contextHash, randomness)), outcome(() => sealed))
       const descriptor = mutate ? { ...base, ...mutation, scope: base.scope } : base
       const encoded = reference.toBase64Url(sealed)
-      same(await outcomeAsync(() => current.openKey(descriptor as never, encoded, recipient)), await outcomeAsync(() => reference.openKey(descriptor as never, encoded, recipient)))
+      same(await outcomeAsync(() => legacy.openKey(descriptor as never, encoded, recipient)), await outcomeAsync(() => reference.openKey(descriptor as never, encoded, recipient)))
     }), settings(HEAVY_RUNS))
   })
 
@@ -181,8 +183,8 @@ describe('key-wrapper v1', () => {
       const recipient = recipientOf(vector.recipient)
       const key = hex(vector.wrappedKeyHex)!
       for (let round = 0; round < 10; round++) {
-        expect(await reference.openKey(vector.descriptor, await current.sealKey(vector.descriptor, key, recipient as never), recipient as never)).toEqual(key)
-        expect(await current.openKey(vector.descriptor, await reference.sealKey(vector.descriptor, key, recipient as never), recipient as never)).toEqual(key)
+        expect(await reference.openKey(vector.descriptor, await current.sealKey(vector.descriptor, importKey('vault-key', key), recipient as never), recipient as never)).toEqual(key)
+        expect(await legacy.openKey(vector.descriptor, await reference.sealKey(vector.descriptor, key, recipient as never), recipient as never)).toEqual(key)
         crossed++
       }
     }
@@ -193,7 +195,7 @@ describe('key-wrapper v1', () => {
     const all = [...vectors.positive, ...vectors.legacy, ...vectors.negative]
     for (const vector of all) {
       const recipient = recipientOf(vector.recipient) as never
-      const open = await outcomeAsync(() => current.openKey(vector.descriptor, vector.encodedSealedKeyPackage, recipient))
+      const open = await outcomeAsync(() => legacy.openKey(vector.descriptor, vector.encodedSealedKeyPackage, recipient))
       if (discriminatorIsAbsentOrMistyped(vector.descriptor)) {
         // Intended change (decision 21): presence and type are checked before the suite value.
         expect(open).toEqual({ ok: false, error: 'KeyWrapperError:malformed-descriptor' })
@@ -202,7 +204,7 @@ describe('key-wrapper v1', () => {
       same(open, await outcomeAsync(() => reference.openKey(vector.descriptor, vector.encodedSealedKeyPackage, recipient)))
       if (vector.operation === 'seal') {
         const key = hex(vector.wrappedKeyHex) ?? new Uint8Array(32)
-        same((await outcomeAsync(() => current.sealKey(vector.descriptor, key, recipient))).ok ? 'sealed' : (await outcomeAsync(() => current.sealKey(vector.descriptor, key, recipient))),
+        same((await outcomeAsync(() => current.sealKey(vector.descriptor, importKey('vault-key', key), recipient))).ok ? 'sealed' : (await outcomeAsync(() => current.sealKey(vector.descriptor, importKey('vault-key', key), recipient))),
           (await outcomeAsync(() => reference.sealKey(vector.descriptor, key, recipient))).ok ? 'sealed' : (await outcomeAsync(() => reference.sealKey(vector.descriptor, key, recipient))))
       }
     }
@@ -228,9 +230,9 @@ describe('signature-suite v1', () => {
       const zero = new Uint8Array(32)
       same(await outcomeAsync(() => currentVectors.compositeSignWithRandomness(privateKey, message, new Uint8Array(0), zero)),
         await outcomeAsync(() => referenceComposite.compositeSign(privateKey, message, new Uint8Array(0), zero)))
-      same(await outcomeAsync(() => current.signWithSuite('palladin-ed25519-v1', privateKey.slice(0, 32), context, message)),
+      same(await outcomeAsync(() => current.signWithSuite('palladin-ed25519-v1', importKey('signing-private-key', privateKey.slice(0, 32)), context, message)),
         await outcomeAsync(() => reference.signWithSuite('palladin-ed25519-v1', privateKey.slice(0, 32), context, message)))
-      same(await outcomeAsync(() => current.deriveSigningPublicKey('palladin-ed25519-mldsa65-v1', privateKey)),
+      same(await outcomeAsync(() => current.deriveSigningPublicKey('palladin-ed25519-mldsa65-v1', importKey('signing-private-key', privateKey))),
         await outcomeAsync(() => reference.deriveSigningPublicKey('palladin-ed25519-mldsa65-v1', privateKey)))
     }), settings(HEAVY_RUNS))
   })
@@ -243,7 +245,7 @@ describe('signature-suite v1', () => {
     const message = new TextEncoder().encode(`${context}:message`)
     const signatures = [
       { signatureSuiteId: 'palladin-ed25519-v1', signature: await reference.signWithSuite('palladin-ed25519-v1', ed.privateKey, context, message) },
-      { signatureSuiteId: 'palladin-ed25519-mldsa65-v1', signature: await current.signWithSuite('palladin-ed25519-mldsa65-v1', hybrid.privateKey, context, message) },
+      { signatureSuiteId: 'palladin-ed25519-mldsa65-v1', signature: await current.signWithSuite('palladin-ed25519-mldsa65-v1', importKey('signing-private-key', hybrid.privateKey), context, message) },
     ]
     await fc.assert(fc.asyncProperty(publicationArbitrary(keys), fc.nat(1), fc.boolean(), fc.constantFrom(context, 'OTHER', ''), async (publication, which, pin, signedContext) => {
       same(outcome(() => current.signingKeyFingerprint(publication as never)), outcome(() => reference.signingKeyFingerprint(publication as never)))
@@ -256,10 +258,10 @@ describe('signature-suite v1', () => {
   })
 
   it('hedged hybrid signatures verify across implementations (randomized)', async () => {
-    const pair = await current.generateSigningKeyPair('palladin-ed25519-mldsa65-v1')
+    const pair = await legacy.generateSigningKeyPair('palladin-ed25519-mldsa65-v1')
     for (let round = 0; round < 200; round++) {
       const message = reference.sha256Digest(new Uint8Array([round]))
-      const signature = await currentComposite.compositeSign(pair.privateKey, message, new Uint8Array([1]))
+      const signature = await currentComposite.compositeSign(importKey('signing-private-key', pair.privateKey), message, new Uint8Array([1]))
       expect(await referenceComposite.compositeVerify(pair.publicKey, message, new Uint8Array([1]), signature)).toBe(true)
       const back = await referenceComposite.compositeSign(pair.privateKey, message, new Uint8Array([1]))
       expect(await currentComposite.compositeVerify(pair.publicKey, message, new Uint8Array([1]), back)).toBe(true)
@@ -288,7 +290,7 @@ describe('Identity KDF v1/v2 (deterministic)', () => {
     await fc.assert(fc.asyncProperty(bytes(0, 80), exact(32), exact(32), exact(16), uuid, fc.string({ maxLength: 70 }), async (password, secret, root, salt, accountId, garbage) => {
       same(outcome(() => currentPrehash(password, secret)), outcome(() => referencePrehash(password, secret)))
       same(outcome(() => currentV2Root(root, accountId, salt)), outcome(() => referenceV2Root(root, accountId, salt)))
-      same(await outcomeAsync(() => current.deriveIdentityOutputsFromRoot(root, accountId, salt)), await outcomeAsync(() => reference.deriveIdentityOutputsFromRoot(root, accountId, salt)))
+      same(await outcomeAsync(() => legacy.deriveIdentityOutputsFromRoot(root, accountId, salt)), await outcomeAsync(() => reference.deriveIdentityOutputsFromRoot(root, accountId, salt)))
       const display = outcome(() => reference.formatSecretKey(accountId, secret))
       same(outcome(() => current.formatSecretKey(accountId, secret)), display)
       const kit = outcome(() => reference.encodeEmergencyKitQr(accountId, secret))

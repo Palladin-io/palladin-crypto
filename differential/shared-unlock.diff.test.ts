@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import * as current from '../src/shared-unlock'
 import * as reference from './reference/src/shared-unlock'
 import fixtures from '../vectors/protocol/shared-unlock/v2/fixtures.json'
-import { HEAVY_RUNS, RUNS, outcomeAsync, settings } from './harness'
+import { HEAVY_RUNS, RUNS, outcomeAsync, settings, keyFor, openSharedUnlock } from './harness'
 
 const vector = fixtures.positive[0]
 const base = vector.envelope.context as unknown as current.SharedUnlockContext
@@ -58,7 +58,7 @@ describe('shared unlock', () => {
         const recipientOffer = await impls[recipientImpl].createSharedUnlockRecipientOffer(options)
         const sourceOffer = await impls[sourceImpl].createSharedUnlockSourceOffer({ ...options, recipientPublicKey: recipientOffer.publicKey })
         const hash = await reference.hashSharedUnlockTranscript(base, recipientOffer.publicKey, sourceOffer.kemCiphertext)
-        const envelope = await sourceOffer.bind(base, hash).seal(masterKey) as Record<string, any>
+        const envelope = await sourceOffer.bind(base, hash).seal(keyFor(sourceImpl === 'current', 'master-key', masterKey)) as Record<string, any>
         const flip = (value: string) => (value[0] === 'A' ? 'B' : 'A') + value.slice(1)
         let authorized = hash
         if (mutation === 'nonce') envelope.nonce = flip(envelope.nonce)
@@ -69,15 +69,15 @@ describe('shared unlock', () => {
         if (mutation === 'hash') authorized = flip(hash)
         if (mutation === 'suite') envelope.suite = 'other'
         if (mutation === 'extra') envelope.extra = 1
-        const result = await outcomeAsync(() => recipientOffer.bind(base, authorized).open(envelope))
+        const result = await outcomeAsync(() => openSharedUnlock(recipientImpl === 'current', recipientOffer.bind(base, authorized), envelope))
         if (mutation === 'none') expect(result).toEqual(await outcomeAsync(async () => masterKey))
         else expect(result.ok).toBe(false)
         const twin = await impls[recipientImpl === 'current' ? 'reference' : 'current'].createSharedUnlockRecipientOffer(options)
-        const twinResult = await outcomeAsync(() => twin.bind(base, authorized).open(envelope))
+        const twinResult = await outcomeAsync(() => openSharedUnlock(recipientImpl !== 'current', twin.bind(base, authorized), envelope))
         // A different recipient never opens it; both implementations agree on why.
         expect((await outcomeAsync(async () => {
           const other = await impls[recipientImpl].createSharedUnlockRecipientOffer(options)
-          return other.bind(base, authorized).open(envelope)
+          return openSharedUnlock(recipientImpl === 'current', other.bind(base, authorized), envelope)
         }))).toEqual(twinResult)
       }), settings(Math.min(HEAVY_RUNS, 500)))
   })
