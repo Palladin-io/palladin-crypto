@@ -414,3 +414,41 @@ SecretKeyHandle importKeyBytes({
   kindName: kindName,
   bytes: bytes,
 );
+
+/// The `palladin-vault-xchacha-v1` subkey: HKDF-SHA-256 of `root` with a zero salt and the
+/// descriptor's KDF `info`; vector tests only (production derives inside the descriptor pair).
+SecretKeyHandle deriveSuiteSubkey({
+  required SecretKeyHandle root,
+  required List<int> info,
+}) => RustLib.instance.api.crateApiTestVectorsDeriveSuiteSubkey(
+  root: root,
+  info: info,
+);
+
+/// Generic suite seal under an already derived subkey with caller AAD; vector tests only.
+Uint8List vaultXchachaSeal({
+  required List<int> plaintext,
+  required SecretKeyHandle key,
+  required List<int> aad,
+}) => RustLib.instance.api.crateApiTestVectorsVaultXchachaSeal(
+  plaintext: plaintext,
+  key: key,
+  aad: aad,
+);
+
+/// Generic suite open under an already derived subkey with caller AAD; vector tests only.
+Uint8List vaultXchachaOpen({
+  required List<int> payload,
+  required SecretKeyHandle key,
+  required List<int> aad,
+}) => RustLib.instance.api.crateApiTestVectorsVaultXchachaOpen(
+  payload: payload,
+  key: key,
+  aad: aad,
+);
+
+/// Canonical `PLDNKDF2` HKDF info of a KDF context model; vector tests only.
+Uint8List encodeKdfContext({required String contextJson}) => RustLib
+    .instance
+    .api
+    .crateApiTestVectorsEncodeKdfContext(contextJson: contextJson);

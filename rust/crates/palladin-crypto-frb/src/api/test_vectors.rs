@@ -806,3 +806,86 @@ pub fn import_key_bytes(
     #[cfg(not(feature = "test-vectors"))]
     unavailable()
 }
+
+/// The `palladin-vault-xchacha-v1` subkey: HKDF-SHA-256 of `root` with a zero salt and the
+/// descriptor's KDF `info`; vector tests only (production derives inside the descriptor pair).
+#[frb(sync)]
+pub fn derive_suite_subkey(
+    root: &super::handle::SecretKeyHandle,
+    info: Vec<u8>,
+) -> CryptoResult<super::handle::SecretKeyHandle> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let key = kdf::hkdf_sha256(
+            root.bytes(&super::handle::VAULT_SYMMETRIC_KINDS)?,
+            &[0_u8; 32],
+            &info,
+            32,
+        )
+        .map_err(|_| PalladinCryptoException::new("Error", "HKDF failed"))?;
+        super::handle::SecretKeyHandle::wrap(root.key_kind(), Zeroizing::new(key.to_vec()))
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// Generic suite seal under an already derived subkey with caller AAD; vector tests only.
+#[frb(sync)]
+pub fn vault_xchacha_seal(
+    plaintext: Vec<u8>,
+    key: &super::handle::SecretKeyHandle,
+    aad: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let plaintext = Zeroizing::new(plaintext);
+        let key = super::vault::suite_key(
+            key.bytes(&super::handle::VAULT_SYMMETRIC_KINDS)?.to_vec(),
+        )?;
+        palladin_crypto::XChaChaVaultSuite::seal(&key, &plaintext, &aad)
+            .map(|payload| payload.as_bytes().to_vec())
+            .map_err(|_| super::vault::payload_error())
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// Generic suite open under an already derived subkey with caller AAD; vector tests only.
+#[frb(sync)]
+pub fn vault_xchacha_open(
+    payload: Vec<u8>,
+    key: &super::handle::SecretKeyHandle,
+    aad: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        use secrecy::ExposeSecret;
+        let key = super::vault::suite_key(
+            key.bytes(&super::handle::VAULT_SYMMETRIC_KINDS)?.to_vec(),
+        )?;
+        let payload = palladin_crypto::EncodedSuitePayload::from_bytes(payload)
+            .map_err(|_| super::vault::payload_error())?;
+        palladin_crypto::XChaChaVaultSuite::open(&key, &payload, &aad)
+            .map(|plaintext| plaintext.expose_secret().to_vec())
+            .map_err(|_| {
+                PalladinCryptoException::new(
+                    "Error",
+                    "ciphertext cannot be decrypted using that key",
+                )
+            })
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// Canonical `PLDNKDF2` HKDF info of a KDF context model; vector tests only.
+#[frb(sync)]
+pub fn encode_kdf_context(context_json: String) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        palladin_crypto::canonical_aad::encode_kdf_context(&json(&context_json))
+            .map_err(|error_value| PalladinCryptoException::new(error_value.kind, error_value.message))
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}

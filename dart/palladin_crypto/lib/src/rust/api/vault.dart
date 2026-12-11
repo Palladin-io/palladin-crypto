@@ -9,7 +9,7 @@ import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'protocol.dart';
 
-// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `core_error`, `envelope_key`, `json`, `key_kind`, `payload_error`, `suite_key_of`, `suite_key`, `vault_v2_error`
+// These functions are ignored because they are not marked as `pub`: `canonical_uuid`, `core_error`, `envelope_key`, `json`, `key_kind`, `vault_v2_error`
 
 /// Canonical `PLDNENV2` AAD of a descriptor model and its purpose extension.
 Uint8List encodeEnvelopeAad({
@@ -29,44 +29,37 @@ Uint8List encodeDeliveryBoundGrantAad({
   extensionJson: extensionJson,
 );
 
-/// Canonical `PLDNKDF2` HKDF info of a KDF context model.
-Uint8List encodeKdfContext({required String contextJson}) => RustLib
-    .instance
-    .api
-    .crateApiVaultEncodeKdfContext(contextJson: contextJson);
-
 Uint8List computeFieldSetCommitment({required List<String> fieldIds}) => RustLib
     .instance
     .api
     .crateApiVaultComputeFieldSetCommitment(fieldIds: fieldIds);
 
-/// The `palladin-vault-xchacha-v1` subkey: HKDF-SHA-256 of `root` with a zero salt and the
-/// descriptor's KDF `info`; the subkey keeps the root's kind.
-SecretKeyHandle deriveSuiteSubkey({
+/// Seals one `palladin-vault-xchacha-v1` descriptor envelope (`nonce || ciphertext`). The core
+/// derives the subkey and AAD from `descriptor_json` / `extension_json`, refuses purposes that
+/// carry a key and requires the root kind the purpose names.
+Uint8List sealDescriptorEnvelope({
+  required String descriptorJson,
+  String? extensionJson,
   required SecretKeyHandle root,
-  required List<int> info,
-}) =>
-    RustLib.instance.api.crateApiVaultDeriveSuiteSubkey(root: root, info: info);
-
-/// `palladin-vault-xchacha-v1` payload `nonce(24) || ciphertext || tag(16)` with a fresh nonce.
-Uint8List vaultXchachaSeal({
   required List<int> plaintext,
-  required SecretKeyHandle key,
-  required List<int> aad,
-}) => RustLib.instance.api.crateApiVaultVaultXchachaSeal(
+}) => RustLib.instance.api.crateApiVaultSealDescriptorEnvelope(
+  descriptorJson: descriptorJson,
+  extensionJson: extensionJson,
+  root: root,
   plaintext: plaintext,
-  key: key,
-  aad: aad,
 );
 
-Uint8List vaultXchachaOpen({
+/// Opens one descriptor envelope sealed by [`seal_descriptor_envelope`] or the former generic path.
+Uint8List openDescriptorEnvelope({
+  required String descriptorJson,
+  String? extensionJson,
+  required SecretKeyHandle root,
   required List<int> payload,
-  required SecretKeyHandle key,
-  required List<int> aad,
-}) => RustLib.instance.api.crateApiVaultVaultXchachaOpen(
+}) => RustLib.instance.api.crateApiVaultOpenDescriptorEnvelope(
+  descriptorJson: descriptorJson,
+  extensionJson: extensionJson,
+  root: root,
   payload: payload,
-  key: key,
-  aad: aad,
 );
 
 /// RFC 8785 canonical JSON of the Vault protocol's closed value subset.

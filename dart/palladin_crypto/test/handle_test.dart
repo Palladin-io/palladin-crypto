@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -258,5 +259,50 @@ void main() {
         wrongKind,
       );
     }
+  });
+
+  test('descriptor envelopes open only data purposes under their root', () {
+    String descriptor(int purpose) => jsonEncode({
+      'protocolVersion': 2,
+      'cryptoSuiteId': 'palladin-vault-xchacha-v1',
+      'purpose': purpose,
+      'organizationId': '11111111-1111-4111-8111-111111111111',
+      'vaultId': '22222222-2222-4222-8222-222222222222',
+      'entryId': '33333333-3333-4333-8333-333333333333',
+      'resourceRevision': {'__palladinBigInt': '1'},
+      'keyVersion': 1,
+      'memberKeyGeneration': 1,
+    });
+    final entryKey = SecretKeyHandle.generate(kindName: 'entry-key');
+    final vaultKey = SecretKeyHandle.generate(kindName: 'vault-key');
+    final sealed = sealDescriptorEnvelope(
+      descriptorJson: descriptor(5),
+      root: entryKey,
+      plaintext: const [1, 2, 3],
+    );
+    expect(
+      openDescriptorEnvelope(
+        descriptorJson: descriptor(5),
+        root: entryKey,
+        payload: sealed,
+      ),
+      [1, 2, 3],
+    );
+    expect(
+      () => openDescriptorEnvelope(
+        descriptorJson: descriptor(5),
+        root: vaultKey,
+        payload: sealed,
+      ),
+      throwsA(isA<PalladinCryptoException>()),
+    );
+    expect(
+      () => sealDescriptorEnvelope(
+        descriptorJson: descriptor(8),
+        root: vaultKey,
+        plaintext: const [1],
+      ),
+      throwsA(isA<PalladinCryptoException>()),
+    );
   });
 }
