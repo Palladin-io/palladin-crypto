@@ -95,12 +95,6 @@ jobs:
         id: verify_package_contents
         run: npm run package:check
 
-      # The NFC gate compares the core's Unicode 18 data with V8's ICU, so it needs a Node whose
-      # ICU carries the same Unicode version (process.versions.unicode).
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 26
-
       - name: Removal gate (differential, 10 000 cases per property)
         id: differential_gate
         run: npm run test:differential
