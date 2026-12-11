@@ -353,3 +353,48 @@ OpenedScriptPackage scriptOpenPackage({
 /// have no byte export apart from the Master Key device envelope (decision 27).
 Uint8List exportKeyBytes({required SecretKeyHandle key}) =>
     RustLib.instance.api.crateApiTestVectorsExportKeyBytes(key: key);
+
+Uint8List hkdfSha256({
+  required List<int> ikm,
+  required List<int> salt,
+  required List<int> info,
+  required int length,
+}) => RustLib.instance.api.crateApiTestVectorsHkdfSha256(
+  ikm: ikm,
+  salt: salt,
+  info: info,
+  length: length,
+);
+
+/// libsodium `crypto_scalarmult_base`.
+Uint8List scalarMultBase({required List<int> privateKey}) => RustLib
+    .instance
+    .api
+    .crateApiTestVectorsScalarMultBase(privateKey: privateKey);
+
+/// X-Wing (draft-10) key pair from a 32-byte seed. `private_key` is the seed.
+KeyPairBytes xwingSeedKeypair({required List<int> seed}) =>
+    RustLib.instance.api.crateApiTestVectorsXwingSeedKeypair(seed: seed);
+
+/// X-Wing encapsulation with fresh randomness.
+EncapsulationBytes xwingEncapsulate({required List<int> publicKey}) => RustLib
+    .instance
+    .api
+    .crateApiTestVectorsXwingEncapsulate(publicKey: publicKey);
+
+Uint8List xwingDecapsulate({
+  required List<int> ciphertext,
+  required List<int> seed,
+}) => RustLib.instance.api.crateApiTestVectorsXwingDecapsulate(
+  ciphertext: ciphertext,
+  seed: seed,
+);
+
+/// A key handle from bytes, only to build test inputs from vectors.
+SecretKeyHandle importKeyBytes({
+  required String kindName,
+  required List<int> bytes,
+}) => RustLib.instance.api.crateApiTestVectorsImportKeyBytes(
+  kindName: kindName,
+  bytes: bytes,
+);

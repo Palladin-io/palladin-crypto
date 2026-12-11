@@ -80,12 +80,11 @@ impl SecretKeyHandle {
         Self::wrap(kind, Zeroizing::new(bytes.to_vec()))
     }
 
-    /// Transitional (decision 34): imports a key a consumer still holds as bytes. Removed
-    /// with the byte APIs after the second consumer round.
-    #[frb(sync)]
-    pub fn import_bytes(kind_name: String, bytes: Vec<u8>) -> CryptoResult<SecretKeyHandle> {
+    /// A handle from caller bytes, for test inputs only; see `test_vectors::import_key_bytes`.
+    #[cfg(feature = "test-vectors")]
+    pub(crate) fn from_bytes_for_tests(kind_name: &str, bytes: Vec<u8>) -> CryptoResult<Self> {
         Ok(Self(SecretKey::from_caller_bytes(
-            kind(&kind_name)?,
+            kind(kind_name)?,
             Zeroizing::new(bytes),
         )))
     }

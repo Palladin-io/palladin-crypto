@@ -6,7 +6,7 @@ import 'package:palladin_crypto/test_vectors.dart';
 
 void main() {
   test('only the Master Key leaves as device-envelope bytes', () {
-    final master = SecretKeyHandle.importBytes(
+    final master = importKeyBytes(
       kindName: 'master-key',
       bytes: Uint8List(32)..fillRange(0, 32, 1),
     );
@@ -14,10 +14,7 @@ void main() {
       bytes: master.exportForDeviceEnvelope(),
     );
     expect(opened.kind, 'master-key');
-    final vault = SecretKeyHandle.importBytes(
-      kindName: 'vault-key',
-      bytes: Uint8List(32),
-    );
+    final vault = importKeyBytes(kindName: 'vault-key', bytes: Uint8List(32));
     expect(
       vault.exportForDeviceEnvelope,
       throwsA(isA<PalladinCryptoException>()),
@@ -25,11 +22,11 @@ void main() {
   });
 
   test('the Member private key wrapper takes and returns handles', () {
-    final master = SecretKeyHandle.importBytes(
+    final master = importKeyBytes(
       kindName: 'master-key',
       bytes: Uint8List(32)..fillRange(0, 32, 2),
     );
-    final privateKey = SecretKeyHandle.importBytes(
+    final privateKey = importKeyBytes(
       kindName: 'member-private-key',
       bytes: Uint8List(32)..fillRange(0, 32, 3),
     );
@@ -49,11 +46,11 @@ void main() {
   });
 
   test('recipient private keys are accepted only as Member keys', () {
-    final member = SecretKeyHandle.importBytes(
+    final member = importKeyBytes(
       kindName: 'member-private-key',
       bytes: Uint8List(32)..fillRange(0, 32, 4),
     );
-    final master = SecretKeyHandle.importBytes(
+    final master = importKeyBytes(
       kindName: 'master-key',
       bytes: Uint8List(32)..fillRange(0, 32, 4),
     );
@@ -69,7 +66,7 @@ void main() {
   });
 
   test('matches compares kind and bytes without exporting them', () {
-    SecretKeyHandle key(String kind, int fill) => SecretKeyHandle.importBytes(
+    SecretKeyHandle key(String kind, int fill) => importKeyBytes(
       kindName: kind,
       bytes: Uint8List(32)..fillRange(0, 32, fill),
     );
@@ -119,7 +116,7 @@ void main() {
   });
 
   test('an Agent message key opens nothing but a ReasonDEK', () {
-    final messageKey = SecretKeyHandle.importBytes(
+    final messageKey = importKeyBytes(
       kindName: 'vault-agent-message-private-key',
       bytes: Uint8List(32)..fillRange(0, 32, 6),
     );
@@ -170,7 +167,7 @@ void main() {
   });
 
   test('the suite subkey is HKDF of the root and keeps its kind', () {
-    final root = SecretKeyHandle.importBytes(
+    final root = importKeyBytes(
       kindName: 'vault-key',
       bytes: Uint8List(32)..fillRange(0, 32, 8),
     );
@@ -197,10 +194,7 @@ void main() {
       () => vaultXchachaOpen(payload: sealed, key: root, aad: aad),
       throwsA(isA<PalladinCryptoException>()),
     );
-    final master = SecretKeyHandle.importBytes(
-      kindName: 'master-key',
-      bytes: Uint8List(32),
-    );
+    final master = importKeyBytes(kindName: 'master-key', bytes: Uint8List(32));
     expect(
       () => deriveSuiteSubkey(root: master, info: info),
       throwsA(isA<PalladinCryptoException>()),
@@ -238,5 +232,12 @@ void main() {
       () => vaultXchachaSealKey(wrapped: vaultKey, key: vaultKey, aad: aad),
       throwsA(isA<PalladinCryptoException>()),
     );
+  });
+
+  test('a transfer key pair is a fresh X-Wing seed and its public key', () {
+    final pair = generateTransferKeyPair();
+    expect(pair.privateKey, hasLength(32));
+    expect(xwingSeedKeypair(seed: pair.privateKey).publicKey, pair.publicKey);
+    expect(generateTransferKeyPair().privateKey, isNot(pair.privateKey));
   });
 }

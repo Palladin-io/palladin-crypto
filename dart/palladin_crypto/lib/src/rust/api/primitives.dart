@@ -19,24 +19,6 @@ int randomBelow({required int bound}) =>
 Uint8List sha256({required List<int> input}) =>
     RustLib.instance.api.crateApiPrimitivesSha256(input: input);
 
-Uint8List hkdfSha256({
-  required List<int> ikm,
-  required List<int> salt,
-  required List<int> info,
-  required int length,
-}) => RustLib.instance.api.crateApiPrimitivesHkdfSha256(
-  ikm: ikm,
-  salt: salt,
-  info: info,
-  length: length,
-);
-
-/// libsodium `crypto_scalarmult_base`.
-Uint8List scalarMultBase({required List<int> privateKey}) => RustLib
-    .instance
-    .api
-    .crateApiPrimitivesScalarMultBase(privateKey: privateKey);
-
 bool ed25519Verify({
   required List<int> publicKey,
   required List<int> message,
@@ -45,24 +27,6 @@ bool ed25519Verify({
   publicKey: publicKey,
   message: message,
   signature: signature,
-);
-
-/// X-Wing (draft-10) key pair from a 32-byte seed. `private_key` is the seed.
-KeyPairBytes xwingSeedKeypair({required List<int> seed}) =>
-    RustLib.instance.api.crateApiPrimitivesXwingSeedKeypair(seed: seed);
-
-/// X-Wing encapsulation with fresh randomness.
-EncapsulationBytes xwingEncapsulate({required List<int> publicKey}) => RustLib
-    .instance
-    .api
-    .crateApiPrimitivesXwingEncapsulate(publicKey: publicKey);
-
-Uint8List xwingDecapsulate({
-  required List<int> ciphertext,
-  required List<int> seed,
-}) => RustLib.instance.api.crateApiPrimitivesXwingDecapsulate(
-  ciphertext: ciphertext,
-  seed: seed,
 );
 
 bool mldsa65Verify({

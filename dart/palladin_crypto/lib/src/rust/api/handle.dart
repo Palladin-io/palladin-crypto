@@ -21,16 +21,6 @@ abstract class SecretKeyHandle implements RustOpaqueInterface {
       .api
       .crateApiHandleSecretKeyHandleGenerate(kindName: kindName);
 
-  /// Transitional (decision 34): imports a key a consumer still holds as bytes. Removed
-  /// with the byte APIs after the second consumer round.
-  static SecretKeyHandle importBytes({
-    required String kindName,
-    required List<int> bytes,
-  }) => RustLib.instance.api.crateApiHandleSecretKeyHandleImportBytes(
-    kindName: kindName,
-    bytes: bytes,
-  );
-
   /// The Master Key opened natively from the device envelope.
   static SecretKeyHandle importFromDeviceEnvelope({required List<int> bytes}) =>
       RustLib.instance.api

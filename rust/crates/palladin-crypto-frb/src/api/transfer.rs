@@ -164,3 +164,19 @@ pub fn open_account_recovery_challenge(
         PalladinCryptoException::new("AccountRecoveryChallengeError", error_value.code())
     })
 }
+
+/// A fresh one-time X-Wing transfer key pair (device pairing recipient). The seed is a
+/// single-use transfer secret, kept as bytes by design (see README, byte exceptions).
+#[frb(sync)]
+pub fn generate_transfer_key_pair() -> CryptoResult<super::primitives::KeyPairBytes> {
+    let seed = Zeroizing::new(
+        palladin_crypto_primitives::rng::array::<32>()
+            .map_err(|_| PalladinCryptoException::new("Error", "randomness unavailable"))?,
+    );
+    let pair = palladin_crypto_primitives::xwing::XWingKeyPair::from_seed(seed.as_slice())
+        .map_err(super::primitives::primitive_error)?;
+    Ok(super::primitives::KeyPairBytes {
+        public_key: pair.public_key().to_vec(),
+        private_key: seed.to_vec(),
+    })
+}

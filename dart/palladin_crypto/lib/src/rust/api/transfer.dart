@@ -7,6 +7,7 @@ import '../frb_generated.dart';
 import 'error.dart';
 import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'primitives.dart';
 
 // These functions are ignored because they are not marked as `pub`: `core_error`
 
@@ -109,6 +110,11 @@ Uint8List openAccountRecoveryChallenge({
   userId: userId,
   privateKey: privateKey,
 );
+
+/// A fresh one-time X-Wing transfer key pair (device pairing recipient). The seed is a
+/// single-use transfer secret, kept as bytes by design (see README, byte exceptions).
+KeyPairBytes generateTransferKeyPair() =>
+    RustLib.instance.api.crateApiTransferGenerateTransferKeyPair();
 
 /// `(kemCiphertext, ciphertext)` as base64url.
 class TransferEnvelope {

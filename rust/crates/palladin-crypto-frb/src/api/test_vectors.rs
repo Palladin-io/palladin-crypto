@@ -686,3 +686,94 @@ pub fn export_key_bytes(key: &super::handle::SecretKeyHandle) -> CryptoResult<Ve
     #[cfg(not(feature = "test-vectors"))]
     unavailable()
 }
+
+#[frb(sync)]
+pub fn hkdf_sha256(
+    ikm: Vec<u8>,
+    salt: Vec<u8>,
+    info: Vec<u8>,
+    length: u32,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let ikm = Zeroizing::new(ikm);
+        kdf::hkdf_sha256(&ikm, &salt, &info, length as usize)
+            .map(|output| output.to_vec())
+            .map_err(primitive_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// libsodium `crypto_scalarmult_base`.
+#[frb(sync)]
+pub fn scalar_mult_base(private_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let private_key = Zeroizing::new(private_key);
+        x25519::public_key(&private_key)
+            .map(|key| key.to_vec())
+            .map_err(primitive_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// X-Wing (draft-10) key pair from a 32-byte seed. `private_key` is the seed.
+#[frb(sync)]
+pub fn xwing_seed_keypair(seed: Vec<u8>) -> CryptoResult<KeyPairBytes> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let seed = Zeroizing::new(seed);
+        let pair = xwing::XWingKeyPair::from_seed(&seed).map_err(primitive_error)?;
+        Ok(KeyPairBytes {
+            public_key: pair.public_key().to_vec(),
+            private_key: seed.to_vec(),
+        })
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// X-Wing encapsulation with fresh randomness.
+#[frb(sync)]
+pub fn xwing_encapsulate(public_key: Vec<u8>) -> CryptoResult<EncapsulationBytes> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let (ciphertext, shared) = xwing::encapsulate(&public_key).map_err(primitive_error)?;
+        Ok(EncapsulationBytes {
+            ciphertext: ciphertext.to_vec(),
+            shared_secret: shared.to_vec(),
+        })
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[frb(sync)]
+pub fn xwing_decapsulate(ciphertext: Vec<u8>, seed: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let seed = Zeroizing::new(seed);
+        xwing::XWingKeyPair::from_seed(&seed)
+            .and_then(|pair| pair.decapsulate(&ciphertext))
+            .map(|shared| shared.to_vec())
+            .map_err(primitive_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// A key handle from bytes, only to build test inputs from vectors.
+#[frb(sync)]
+pub fn import_key_bytes(
+    kind_name: String,
+    bytes: Vec<u8>,
+) -> CryptoResult<super::handle::SecretKeyHandle> {
+    #[cfg(feature = "test-vectors")]
+    {
+        super::handle::SecretKeyHandle::from_bytes_for_tests(&kind_name, bytes)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}

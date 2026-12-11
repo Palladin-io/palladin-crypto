@@ -1,5 +1,5 @@
 use flutter_rust_bridge::frb;
-use palladin_crypto_primitives::{ed25519, hash, kdf, rng, x25519, xwing, PrimitiveError};
+use palladin_crypto_primitives::{ed25519, hash, rng, PrimitiveError};
 use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
@@ -45,60 +45,8 @@ pub fn sha256(input: Vec<u8>) -> Vec<u8> {
 }
 
 #[frb(sync)]
-pub fn hkdf_sha256(
-    ikm: Vec<u8>,
-    salt: Vec<u8>,
-    info: Vec<u8>,
-    length: u32,
-) -> CryptoResult<Vec<u8>> {
-    let ikm = Zeroizing::new(ikm);
-    kdf::hkdf_sha256(&ikm, &salt, &info, length as usize)
-        .map(|output| output.to_vec())
-        .map_err(primitive_error)
-}
-
-/// libsodium `crypto_scalarmult_base`.
-#[frb(sync)]
-pub fn scalar_mult_base(private_key: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let private_key = Zeroizing::new(private_key);
-    x25519::public_key(&private_key)
-        .map(|key| key.to_vec())
-        .map_err(primitive_error)
-}
-
-#[frb(sync)]
 pub fn ed25519_verify(public_key: Vec<u8>, message: Vec<u8>, signature: Vec<u8>) -> bool {
     ed25519::verify(&public_key, &message, &signature)
-}
-
-/// X-Wing (draft-10) key pair from a 32-byte seed. `private_key` is the seed.
-#[frb(sync)]
-pub fn xwing_seed_keypair(seed: Vec<u8>) -> CryptoResult<KeyPairBytes> {
-    let seed = Zeroizing::new(seed);
-    let pair = xwing::XWingKeyPair::from_seed(&seed).map_err(primitive_error)?;
-    Ok(KeyPairBytes {
-        public_key: pair.public_key().to_vec(),
-        private_key: seed.to_vec(),
-    })
-}
-
-/// X-Wing encapsulation with fresh randomness.
-#[frb(sync)]
-pub fn xwing_encapsulate(public_key: Vec<u8>) -> CryptoResult<EncapsulationBytes> {
-    let (ciphertext, shared) = xwing::encapsulate(&public_key).map_err(primitive_error)?;
-    Ok(EncapsulationBytes {
-        ciphertext: ciphertext.to_vec(),
-        shared_secret: shared.to_vec(),
-    })
-}
-
-#[frb(sync)]
-pub fn xwing_decapsulate(ciphertext: Vec<u8>, seed: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let seed = Zeroizing::new(seed);
-    xwing::XWingKeyPair::from_seed(&seed)
-        .and_then(|pair| pair.decapsulate(&ciphertext))
-        .map(|shared| shared.to_vec())
-        .map_err(primitive_error)
 }
 
 #[frb(sync)]
