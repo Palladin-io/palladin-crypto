@@ -241,3 +241,41 @@ pub fn open_agent_discovery_envelope(
         .map(|plaintext| plaintext.to_vec())
         .map_err(core_error)
 }
+
+/// `{ submission, agentSigningKey, agentSigningSecret }` of an Agent submission for tests; any
+/// content is sealed, without the contract rules.
+#[wasm_bindgen(js_name = buildTestAgentSubmission)]
+pub fn build_test_agent_submission(
+    identity_json: &str,
+    approver_manifest_json: &str,
+    content_json: &str,
+    label: Option<String>,
+    agent_access_epoch: f64,
+) -> Result<String, JsError> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let epoch = agent_access_epoch as u64;
+    let built = palladin_crypto::submission_test_vectors::build(
+        &json(identity_json),
+        &json(approver_manifest_json),
+        &json(content_json),
+        label.as_deref(),
+        epoch,
+    )
+    .map_err(|code| error("AgentSubmissionCryptoError", code.code()))?;
+    Ok(serde_json::json!({
+        "submission": built.submission,
+        "agentSigningKey": built.agent_signing_key,
+        "agentSigningSecret": palladin_crypto::encoding::to_base64_url(&built.agent_signing_secret),
+    })
+    .to_string())
+}
+
+#[wasm_bindgen(js_name = resignTestAgentSubmission)]
+pub fn resign_test_agent_submission(
+    submission_json: &str,
+    agent_signing_secret: &[u8],
+) -> Result<String, JsError> {
+    palladin_crypto::submission_test_vectors::resign(&json(submission_json), agent_signing_secret)
+        .map(|submission| submission.to_string())
+        .map_err(|code| error("AgentSubmissionCryptoError", code.code()))
+}

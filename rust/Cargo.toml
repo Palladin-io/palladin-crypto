@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/palladin-crypto",
+    "crates/palladin-crypto-frb",
     "crates/palladin-crypto-primitives",
     "crates/palladin-crypto-wasm",
     "crates/palladin-mldsa",
