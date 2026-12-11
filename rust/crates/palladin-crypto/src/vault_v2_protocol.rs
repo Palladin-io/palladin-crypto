@@ -441,9 +441,31 @@ pub(crate) fn decode_base64_url_js(
 }
 
 /// `decryptVaultEnvelope`: opens a per-envelope Vault protocol 2 ciphertext (`header.nonce` and
-/// `ciphertext` or `wrappedEntryDekByVk`). The envelope's AAD must equal the AAD of the
-/// independently built `expected_context`, never one derived from the envelope alone.
+/// `ciphertext` or `wrappedEntryDekByVk`) whose plaintext is data. Profiles that carry a key
+/// (Entry DEK, Vault private key, VDK) open only as a key handle through
+/// `vault_keys::decrypt_vault_envelope_key`, so no facade can return their key bytes.
 pub fn decrypt_vault_envelope(
+    profile_name: &str,
+    envelope: &Value,
+    key: &[u8],
+    expected_context: &Value,
+    minimum_generation: &Value,
+) -> Result<zeroize::Zeroizing<Vec<u8>>, JsError> {
+    if !crate::vault_keys::profile_kinds(profile_name).is_empty() {
+        return Err(error("Vault key envelopes open only as key handles"));
+    }
+    open_vault_envelope(
+        profile_name,
+        envelope,
+        key,
+        expected_context,
+        minimum_generation,
+    )
+}
+
+/// Opens any per-envelope Vault protocol 2 ciphertext. The envelope's AAD must equal the AAD of
+/// the independently built `expected_context`, never one derived from the envelope alone.
+pub(crate) fn open_vault_envelope(
     profile_name: &str,
     envelope: &Value,
     key: &[u8],
@@ -560,7 +582,7 @@ mod envelope_tests {
         expected: &Value,
         key_hex: &str,
     ) -> Result<Vec<u8>, JsError> {
-        decrypt_vault_envelope(
+        open_vault_envelope(
             vector["aadProfile"].as_str().unwrap(),
             envelope,
             &hex::decode(key_hex).unwrap(),
@@ -568,6 +590,29 @@ mod envelope_tests {
             &expected["header"]["memberKeyGeneration"],
         )
         .map(|plaintext| plaintext.to_vec())
+    }
+
+    #[test]
+    fn key_envelopes_never_open_as_bytes() {
+        let envelopes = fixture("vectors/envelopes.json");
+        let mut keys = 0;
+        for vector in envelopes["aeadVectors"].as_array().unwrap() {
+            let profile = vector["aadProfile"].as_str().unwrap();
+            let envelope = &vector["envelope"];
+            let key = hex::decode(vector["decryptionKeyHex"].as_str().unwrap()).unwrap();
+            let generation = &envelope["header"]["memberKeyGeneration"];
+            let opened = decrypt_vault_envelope(profile, envelope, &key, envelope, generation);
+            if crate::vault_keys::profile_kinds(profile).is_empty() {
+                assert!(opened.is_ok(), "{}", vector["id"]);
+            } else {
+                keys += 1;
+                assert_eq!(
+                    opened.err().map(|error| error.message),
+                    Some("Vault key envelopes open only as key handles".to_owned())
+                );
+            }
+        }
+        assert!(keys >= 3);
     }
 
     #[test]
@@ -639,7 +684,7 @@ mod envelope_tests {
             encrypt_vault_envelope(profile, &vector["envelope"], b"synthetic", &key).unwrap();
         assert_ne!(again, nonce);
         assert!(
-            decrypt_vault_envelope(
+            open_vault_envelope(
                 profile,
                 &envelope,
                 &key,

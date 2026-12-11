@@ -104,7 +104,7 @@ pub fn generate_vault_signing_key(key_version: &Value) -> Result<(Value, SecretK
 }
 
 /// The key kinds a per-envelope profile may carry.
-fn profile_kinds(profile: &str) -> &'static [KeyKind] {
+pub(crate) fn profile_kinds(profile: &str) -> &'static [KeyKind] {
     match profile {
         "entry-key-wrapper" => &[KeyKind::EntryKey],
         "vault-discovery-key" => &[KeyKind::VaultDiscoveryKey],
@@ -128,7 +128,7 @@ pub fn decrypt_vault_envelope_key(
     if !profile_kinds(profile).contains(&kind) {
         return Err(kind_error());
     }
-    let opened = crate::vault_v2_protocol::decrypt_vault_envelope(
+    let opened = crate::vault_v2_protocol::open_vault_envelope(
         profile,
         envelope,
         key,

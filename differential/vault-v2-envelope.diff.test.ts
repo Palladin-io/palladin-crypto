@@ -2,6 +2,9 @@
  * Removal gate: per-envelope Vault protocol 2 decrypt and encrypt (the web `vault-v2-envelope`
  * module, the Dart `VaultEnvelopeCryptography`) now come from the Rust core. Seal in either
  * implementation and open in the other; tampered envelopes and expectations fail the same way.
+ *
+ * Intended divergence: profiles that carry a key (Entry DEK, Vault private key, VDK) open only
+ * as a key handle (`decryptVaultEnvelopeKey`); the byte-returning opener refuses them.
  */
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
@@ -12,6 +15,7 @@ import { importKey } from '../src/testing/legacy/bytes'
 
 const profiles = ['member-vault-metadata', 'member-index', 'member-secret', 'agent-discovery', 'entry-key-wrapper',
   'vault-private-key', 'vault-discovery-key', 'encrypted-reason', 'grant-payload'] as const
+const keyProfiles = new Set<string>(['entry-key-wrapper', 'vault-private-key', 'vault-discovery-key'])
 const small = fc.oneof({ weight: 12, arbitrary: fc.integer({ min: 1, max: 4 }) }, { weight: 1, arbitrary: fc.constantFrom(0, -1, 1.5, 0x10000) })
 const revision = fc.oneof({ weight: 12, arbitrary: fc.constantFrom('1', '2', '7') }, { weight: 1, arbitrary: fc.constantFrom('01', '', 'x') })
 const fingerprint = exact(32).map((bytes) => Buffer.from(bytes).toString('base64url'))
@@ -72,7 +76,12 @@ describe('per-envelope Vault protocol 2 ciphertexts', () => {
           if (change === 'missing') delete envelope.ciphertext
           if (change === 'wrapped') { delete envelope.ciphertext; envelope.wrappedEntryDekByVk = sealed.ciphertext }
           const theirs = await outcomeAsync(() => reference.decryptVaultEnvelope(profile, envelope as never, openKey, expected))
-          const ours = await outcomeAsync(() => current.decryptVaultEnvelope(profile, envelope as never, importKey('vault-key', openKey), expected))
+          const open = () => current.decryptVaultEnvelope(profile, envelope as never, importKey('vault-key', openKey), expected)
+          if (keyProfiles.has(profile)) {
+            expect(await open().then(() => 'opened', (error: Error) => error.message)).toBe('Vault key envelopes open only as key handles')
+            continue
+          }
+          const ours = await outcomeAsync(open)
           expect(ours).toEqual(theirs)
           if (change === 'none' || change === 'wrapped') {
             expect(ours).toEqual({ ok: true, value: { bytes: Buffer.from(plaintext).toString('hex') } })

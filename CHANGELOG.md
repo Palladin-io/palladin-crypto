@@ -77,6 +77,9 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
 
   The published core has none of these operations; they exist only in the `test-vectors` build
   that `@palladin/crypto-testing` and the repository's tests use.
+- **Key envelopes open only as handles.** `decryptVaultEnvelope` (wasm and Flutter) refuses the
+  key profiles `entry-key-wrapper`, `vault-private-key` and `vault-discovery-key` with
+  `Vault key envelopes open only as key handles`; open them with `decryptVaultEnvelopeKey`.
 - **Crypto outside the core.** `storeAccountSecretOnDevice`, `loadAccountSecretFromDevice` and
   `deleteAccountSecretFromDevice` are the only cryptography left in TypeScript: the wrapping key
   is a non-extractable WebCrypto key kept in IndexedDB, which by design never leaves the browser

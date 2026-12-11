@@ -16,7 +16,11 @@ export interface VaultEnvelopeExpectations {
   minimumMemberKeyGeneration: number
 }
 
-/** Opens a per-envelope ciphertext whose AAD equals the AAD of `expected.aadContext`. */
+/**
+ * Opens a per-envelope ciphertext whose AAD equals the AAD of `expected.aadContext`. Key profiles
+ * (`entry-key-wrapper`, `vault-private-key`, `vault-discovery-key`) are refused; they open only as
+ * handles through `decryptVaultEnvelopeKey`.
+ */
 export async function decryptVaultEnvelope(
   profile: VaultAadProfile,
   envelope: VaultCiphertextEnvelope,
