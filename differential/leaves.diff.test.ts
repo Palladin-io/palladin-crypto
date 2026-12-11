@@ -176,6 +176,13 @@ describe('key-wrapper v1', () => {
   })
   const vectors = keyWrapperVectors as never as Record<string, Array<Record<string, any>>>
 
+  // Production sealKey takes only a handle of the role the purpose carries (vault-key for purposes
+  // 1 and 5); other purposes are sealed through the test-only byte form with the same wrapper rules.
+  const sealByPurpose = (descriptor: Record<string, any>, key: Uint8Array, recipient: unknown) =>
+    descriptor?.purpose === 1 || descriptor?.purpose === 5
+      ? current.sealKey(descriptor as never, importKey('vault-key', key), recipient as never)
+      : legacy.sealKeyBytes(descriptor as never, key, recipient as never)
+
   it('sealKey output opens in the other implementation (randomized)', async () => {
     let crossed = 0
     for (const vector of vectors.positive) {
@@ -183,7 +190,7 @@ describe('key-wrapper v1', () => {
       const recipient = recipientOf(vector.recipient)
       const key = hex(vector.wrappedKeyHex)!
       for (let round = 0; round < 10; round++) {
-        expect(await reference.openKey(vector.descriptor, await current.sealKey(vector.descriptor, importKey('vault-key', key), recipient as never), recipient as never)).toEqual(key)
+        expect(await reference.openKey(vector.descriptor, await sealByPurpose(vector.descriptor, key, recipient), recipient as never)).toEqual(key)
         expect(await legacy.openKey(vector.descriptor, await reference.sealKey(vector.descriptor, key, recipient as never), recipient as never)).toEqual(key)
         crossed++
       }
@@ -204,7 +211,7 @@ describe('key-wrapper v1', () => {
       same(open, await outcomeAsync(() => reference.openKey(vector.descriptor, vector.encodedSealedKeyPackage, recipient)))
       if (vector.operation === 'seal') {
         const key = hex(vector.wrappedKeyHex) ?? new Uint8Array(32)
-        same((await outcomeAsync(() => current.sealKey(vector.descriptor, importKey('vault-key', key), recipient))).ok ? 'sealed' : (await outcomeAsync(() => current.sealKey(vector.descriptor, importKey('vault-key', key), recipient))),
+        same((await outcomeAsync(() => sealByPurpose(vector.descriptor, key, recipient))).ok ? 'sealed' : (await outcomeAsync(() => sealByPurpose(vector.descriptor, key, recipient))),
           (await outcomeAsync(() => reference.sealKey(vector.descriptor, key, recipient))).ok ? 'sealed' : (await outcomeAsync(() => reference.sealKey(vector.descriptor, key, recipient))))
       }
     }

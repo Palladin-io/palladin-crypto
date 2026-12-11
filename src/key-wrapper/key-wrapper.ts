@@ -35,7 +35,7 @@ export interface KeyWrapperRecipient {
   privateKey?: SecretKeyHandle
 }
 
-export type WrappedKeyKind = 'master-key' | 'vault-key' | 'vault-discovery-key' | 'entry-key' | 'signing-private-key' | 'reason-key'
+export type WrappedKeyKind = 'vault-key' | 'vault-discovery-key' | 'signing-private-key' | 'reason-key'
 
 const wrapperOrHandleError = (kind: string, detail: string): Error | undefined =>
   keyWrapperError(kind, detail) ?? keyHandleError(kind, detail)

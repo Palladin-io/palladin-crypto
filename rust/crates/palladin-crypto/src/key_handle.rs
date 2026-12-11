@@ -29,6 +29,22 @@ pub enum KeyKind {
 }
 
 impl KeyKind {
+    /// The key roles a key-wrapper `purpose` (palladin-protocol registry) carries; a facade seals
+    /// or opens a handle only when its kind is listed, so no wrapper relabels a key as another
+    /// role (for example as the exportable Master Key). DEK purposes the core seals and opens
+    /// itself (grant, Script execution, submission) carry no handle kind.
+    #[must_use]
+    pub fn wrapped_by_purpose(purpose: Option<u64>) -> &'static [KeyKind] {
+        match purpose {
+            Some(1 | 5) => &[Self::VaultKey],
+            Some(2) => &[Self::VaultDiscoveryKey],
+            Some(3) => &[Self::ReasonKey],
+            Some(8) => &[Self::ApproverMessagePrivateKey],
+            Some(9 | 10) => &[Self::SigningPrivateKey],
+            _ => &[],
+        }
+    }
+
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {

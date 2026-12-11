@@ -182,13 +182,11 @@ export function openGrantEnvelopeAsAgent(
     memberKeyGeneration: expected.memberKeyGeneration, recipientKeyKind: AGENT_ENCRYPTION, recipientKeyVersion: agent.keyVersion,
     recipientFingerprint: base64Url(fingerprint), parentDescriptorHash: base64Url(parentHash),
   }
-  return withAgentKey(agent, (privateKey) => {
-    const dek = call((vectors) => vectors.keyWrapperOpen(
+  {
+    const dekBytes = call((vectors) => vectors.keyWrapperOpenBytes(
       toCoreJson(wrapper), toCoreJson(envelope.wrappedGrantDek.encodedSealedKeyPackage),
-      toCoreJson({ keySuiteId: agent.keySuiteId, keyKind: AGENT_ENCRYPTION, keyVersion: agent.keyVersion }), agent.publicKey, privateKey, 'vault-key',
+      toCoreJson({ keySuiteId: agent.keySuiteId, keyKind: AGENT_ENCRYPTION, keyVersion: agent.keyVersion }), agent.publicKey, agent.privateKey,
     ), keyWrapperError)
-    const dekBytes = dek.exportBytes()
-    dek.free()
     const { resourceRevision, ...kdf } = descriptor
     void resourceRevision
     const key = call((vectors) => vectors.deriveVaultSubkey(dekBytes, toCoreJson(kdf)))
@@ -198,7 +196,7 @@ export function openGrantEnvelopeAsAgent(
       dekBytes.fill(0)
       key.fill(0)
     }
-  })
+  }
 }
 
 /** The Vault Discovery key the agent unwraps, bound to its authenticated coordinates. */

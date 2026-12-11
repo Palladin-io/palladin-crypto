@@ -43,6 +43,39 @@ pub fn mldsa65_sign_with_randomness(
         .map_err(|error_value| error("Error", error_value))
 }
 
+/// Seals key bytes for any purpose, to build fixtures; production seals only handles of the
+/// role the purpose carries.
+#[wasm_bindgen(js_name = keyWrapperSealBytes)]
+pub fn key_wrapper_seal_bytes(
+    descriptor_json: &str,
+    wrapped_key: &[u8],
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+) -> Result<String, JsError> {
+    let recipient = publication(recipient_json, public_key, None);
+    key_wrapper_api::seal_key(&json(descriptor_json), wrapped_key, recipient.as_ref())
+        .map_err(wrapper_error)
+}
+
+/// Opens a package of any purpose into bytes, to check fixtures.
+#[wasm_bindgen(js_name = keyWrapperOpenBytes)]
+pub fn key_wrapper_open_bytes(
+    descriptor_json: &str,
+    package_json: &str,
+    recipient_json: &str,
+    public_key: Option<Vec<u8>>,
+    private_key: Vec<u8>,
+) -> Result<Vec<u8>, JsError> {
+    let recipient = publication(recipient_json, public_key, Some(private_key));
+    key_wrapper_api::open_key(
+        &json(descriptor_json),
+        &json(package_json),
+        recipient.as_ref(),
+    )
+    .map(|key| key.to_vec())
+    .map_err(wrapper_error)
+}
+
 #[wasm_bindgen(js_name = keyWrapperSealWithRandomness)]
 pub fn key_wrapper_seal_with_randomness(
     descriptor_json: &str,

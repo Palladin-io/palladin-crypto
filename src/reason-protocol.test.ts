@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ENVELOPE_PURPOSE } from './envelope'
 import { openEncryptedReason, openVaultAgentMessagePrivateKeyHandle, verifyEncryptedReasonSignature, type EncryptedReasonContract } from './reason-protocol'
 import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
-import { computeRecipientFingerprint, encodeKeyWrapperContext, openKeyHandle, sealKey, type KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
+import { computeRecipientFingerprint, encodeKeyWrapperContext, openKeyHandle, type KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
 import { wrapperContextHash } from './key-wrapper/context'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
 import { x25519SealedBoxV1 } from './testing/legacy/key-wrapper/x25519-sealed-box-v1'
@@ -96,7 +96,7 @@ import { toEnvelopeDescriptor } from './vault-envelope'
 import { encodeCanonicalEnvelopeAad } from './canonical-aad'
 import { fromBase64Url } from './encoding'
 import { sha256Digest } from './portable-sha256'
-import { generateRecipientKeyPair, sealVaultEnvelope } from './testing/legacy/bytes'
+import { generateRecipientKeyPair, sealKeyBytes, sealVaultEnvelope } from './testing/legacy/bytes'
 import { deriveVaultSubkey } from './testing/legacy/hkdf'
 import { importKey } from './testing/legacy/bytes'
 
@@ -139,7 +139,7 @@ async function signedReasonFixture(plaintext = '{"reason":"Synthetic request"}',
     parentDescriptorHash: toBase64Url(parentHash) }
   // The Agent runtime writes this wrapper; the frozen suite is produced directly because sealKey refuses it.
   const encodedSealedKeyPackage = suite === KEY_WRAPPER_SUITE.active
-    ? await sealKey(wrapper, importKey('vault-key', dek), { keySuiteId: suite, keyKind: 4, keyVersion: 1, publicKey: recipient.publicKey })
+    ? await sealKeyBytes(wrapper, dek, { keySuiteId: suite, keyKind: 4, keyVersion: 1, publicKey: recipient.publicKey })
     : toBase64Url(await x25519SealedBoxV1.seal(dek, recipient.publicKey, wrapperContextHash(encodeKeyWrapperContext(wrapper))))
   const sealed = fromBase64Url(encodedSealedKeyPackage)
   const prefix = new TextEncoder().encode('PLDNV2SIG:ENCRYPTED-REASON:'), suiteBytes = new TextEncoder().encode(suite)

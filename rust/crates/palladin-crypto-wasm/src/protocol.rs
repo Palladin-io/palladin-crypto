@@ -45,12 +45,11 @@ pub(crate) fn publication(
     })
 }
 
-/// Keys a key-wrapper package may carry as a handle.
-const WRAPPED_KINDS: [KeyKind; 5] = [
-    KeyKind::MasterKey,
+/// Roles a Member or account private key seals and opens through the key wrapper; the
+/// descriptor's purpose narrows them further (`KeyKind::wrapped_by_purpose`).
+const WRAPPED_KINDS: [KeyKind; 3] = [
     KeyKind::VaultKey,
     KeyKind::VaultDiscoveryKey,
-    KeyKind::EntryKey,
     KeyKind::SigningPrivateKey,
 ];
 
@@ -62,12 +61,26 @@ pub fn key_wrapper_seal(
     public_key: Option<Vec<u8>>,
 ) -> Result<String, JsError> {
     let recipient = publication(recipient_json, public_key, None);
+    let descriptor = json(descriptor_json);
     key_wrapper_api::seal_key(
-        &json(descriptor_json),
-        wrapped_key.bytes(&WRAPPED_KINDS)?,
+        &descriptor,
+        wrapped_key.bytes(&purpose_kinds(&descriptor, &WRAPPED_KINDS))?,
         recipient.as_ref(),
     )
     .map_err(wrapper_error)
+}
+
+/// The kinds of `allowed` that the descriptor's purpose may carry.
+fn purpose_kinds(descriptor: &serde_json::Value, allowed: &[KeyKind]) -> Vec<KeyKind> {
+    KeyKind::wrapped_by_purpose(
+        descriptor
+            .get("purpose")
+            .and_then(serde_json::Value::as_u64),
+    )
+    .iter()
+    .copied()
+    .filter(|kind| allowed.contains(kind))
+    .collect()
 }
 
 /// Key-wrapper purpose of a ReasonDEK, the only key the Vault Agent Message key may open.
@@ -95,7 +108,7 @@ pub fn key_wrapper_open(
                         .and_then(serde_json::Value::as_u64)
                         == Some(REASON_DEK_PURPOSE)
             } else {
-                WRAPPED_KINDS.contains(kind)
+                purpose_kinds(&descriptor, &WRAPPED_KINDS).contains(kind)
             }
         })
         .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;
@@ -491,15 +504,6 @@ pub fn verify_producer_signature(
 
 use palladin_crypto::vault_key_wrapping::{self, DiscoveryKeys};
 
-/// Keys sealed to a recipient publication as handles.
-const RECIPIENT_WRAPPED_KINDS: [KeyKind; 5] = [
-    KeyKind::MasterKey,
-    KeyKind::VaultKey,
-    KeyKind::VaultDiscoveryKey,
-    KeyKind::EntryKey,
-    KeyKind::SigningPrivateKey,
-];
-
 #[wasm_bindgen(js_name = wrapKeyForRecipient)]
 pub fn wrap_key_for_recipient(
     key: &SecretKeyHandle,
@@ -507,11 +511,12 @@ pub fn wrap_key_for_recipient(
     public_key: &[u8],
     binding_json: &str,
 ) -> Result<String, JsError> {
+    let binding = json(binding_json);
     vault_key_wrapping::wrap_key_for_recipient(
-        key.bytes(&RECIPIENT_WRAPPED_KINDS)?,
+        key.bytes(&purpose_kinds(&binding, &WRAPPED_KINDS))?,
         &json(recipient_json),
         public_key,
-        &json(binding_json),
+        &binding,
     )
     .map(|wrapped| wrapped.to_string())
     .map_err(vault_protocol_error)
@@ -532,11 +537,12 @@ pub fn unwrap_key_for_recipient(
     key_kind_json: &str,
     kind: &str,
 ) -> Result<SecretKeyHandle, JsError> {
+    let wrapped = json(wrapped_json);
     let kind = KeyKind::from_name(kind)
-        .filter(|kind| RECIPIENT_WRAPPED_KINDS.contains(kind))
+        .filter(|kind| purpose_kinds(&wrapped["descriptor"], &WRAPPED_KINDS).contains(kind))
         .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;
     let key = vault_key_wrapping::unwrap_key_for_recipient(
-        &json(wrapped_json),
+        &wrapped,
         key_suite_id,
         &Zeroizing::new(recipient_key(private_key)?),
         &json(key_kind_json),

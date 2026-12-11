@@ -8,7 +8,7 @@ import { SecretKeyHandle, type SecretKeyKind } from '../../key-handle'
 import { encodeBase64Url } from '../../vault-v2-bytes'
 import { vaultSignatureInput } from '../../vault-v2-signatures'
 import {
-  KEY_WRAPPER_SUITE, type KeyWrapperSuiteId,
+  KEY_WRAPPER_SUITE, keyWrapperError, type KeyWrapperSuiteId,
 } from '../../key-wrapper/registry'
 import {
   deriveRecipientPublicKey, generateRecipientKeyPairHandle, openKeyHandle,
@@ -112,13 +112,23 @@ export async function generateRecipientKeyPair(): Promise<RecipientKeyPair> {
 
 type ByteRecipient = Omit<KeyWrapperRecipient, 'privateKey'> & { privateKey?: KeyLike }
 
+const recipientPublication = (recipient: ByteRecipient) =>
+  toCoreJson({ keySuiteId: recipient.keySuiteId, keyKind: recipient.keyKind, keyVersion: recipient.keyVersion })
+
+/** Seals key bytes for any purpose (fixtures); production `sealKey` takes a handle of the purpose's role. */
+export async function sealKeyBytes(descriptor: KeyWrapperDescriptor, wrappedKey: Uint8Array, recipient: ByteRecipient): Promise<string> {
+  return call((vectors) => vectors.keyWrapperSealBytes(toCoreJson(descriptor), wrappedKey, recipientPublication(recipient), recipient.publicKey), keyWrapperError)
+}
+
 export async function openKey(descriptor: KeyWrapperDescriptor, encodedSealedKeyPackage: string, recipient: ByteRecipient): Promise<Uint8Array> {
   const privateKey = recipient?.privateKey
   if (privateKey === undefined || !(privateKey instanceof Uint8Array || privateKey instanceof SecretKeyHandle)) {
     return exportAndFree(await openKeyHandle(descriptor, encodedSealedKeyPackage, recipient as KeyWrapperRecipient, 'vault-key'))
   }
-  return withKeyLikeAsync('member-private-key', privateKey, async (key) =>
-    exportAndFree(await openKeyHandle(descriptor, encodedSealedKeyPackage, { ...recipient, privateKey: key }, 'vault-key')))
+  const bytes = privateKey instanceof SecretKeyHandle ? exportKey(privateKey) : privateKey
+  return call((vectors) => vectors.keyWrapperOpenBytes(
+    toCoreJson(descriptor), toCoreJson(encodedSealedKeyPackage), recipientPublication(recipient), recipient.publicKey, bytes,
+  ), keyWrapperError)
 }
 
 export interface SigningKeyPair {

@@ -77,6 +77,12 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
 
   The published core has none of these operations; they exist only in the `test-vectors` build
   that `@palladin/crypto-testing` and the repository's tests use.
+- **A wrapped key opens only as the role its purpose carries.** `sealKey`, `openKeyHandle`,
+  `wrapKeyForRecipient` and `unwrapKeyForRecipientHandle` accept a handle kind only when the
+  descriptor's key-wrapper purpose carries that role (purposes 1 and 5: `vault-key`, 2:
+  `vault-discovery-key`, 3: `reason-key`, 9 and 10: `signing-private-key`); otherwise they fail
+  with `key-kind`. `WrappedKeyKind` no longer includes `master-key` or `entry-key`, so no wrapper
+  can relabel a key as the exportable Master Key.
 - **Key envelopes open only as handles.** `decryptVaultEnvelope` (wasm and Flutter) refuses the
   key profiles `entry-key-wrapper`, `vault-private-key` and `vault-discovery-key` with
   `Vault key envelopes open only as key handles`; open them with `decryptVaultEnvelopeKey`.
