@@ -207,4 +207,56 @@ void main() {
     expect(xwingSeedKeypair(seed: pair.privateKey).publicKey, pair.publicKey);
     expect(generateTransferKeyPair().privateKey, isNot(pair.privateKey));
   });
+
+  test('a key wrapper carries only the role its purpose names', () {
+    Matcher wrongKind = throwsA(
+      isA<PalladinCryptoException>().having(
+        (error) => error.kind,
+        'kind',
+        'KeyHandleError',
+      ),
+    );
+    final entryKey = importKeyBytes(
+      kindName: 'entry-key',
+      bytes: Uint8List(32),
+    );
+    final vaultKey = importKeyBytes(
+      kindName: 'vault-key',
+      bytes: Uint8List(32),
+    );
+    for (final (key, purpose) in [
+      (entryKey, 4),
+      (entryKey, 1),
+      (vaultKey, 2),
+    ]) {
+      expect(
+        () => keyWrapperSeal(
+          descriptorJson: '{"purpose":$purpose}',
+          wrappedKey: key,
+          recipientJson: 'null',
+        ),
+        wrongKind,
+      );
+    }
+    final memberKey = importKeyBytes(
+      kindName: 'member-private-key',
+      bytes: Uint8List(32),
+    );
+    for (final (kind, purpose) in [
+      ('master-key', 1),
+      ('vault-key', 2),
+      ('entry-key', 4),
+    ]) {
+      expect(
+        () => keyWrapperOpen(
+          descriptorJson: '{"purpose":$purpose}',
+          encodedPackage: '',
+          recipientJson: 'null',
+          privateKey: memberKey,
+          kind: kind,
+        ),
+        wrongKind,
+      );
+    }
+  });
 }

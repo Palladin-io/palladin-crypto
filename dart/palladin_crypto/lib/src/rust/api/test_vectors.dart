@@ -53,6 +53,22 @@ String keyWrapperSealForVectors({
   randomness: randomness,
 );
 
+/// Opens a key-wrapper package to raw key bytes with a raw recipient private key, as the
+/// Agent side does; vector and interop tests only.
+Uint8List keyWrapperOpenForVectors({
+  required String descriptorJson,
+  required String encodedPackage,
+  required String recipientJson,
+  Uint8List? publicKey,
+  required List<int> privateKey,
+}) => RustLib.instance.api.crateApiTestVectorsKeyWrapperOpenForVectors(
+  descriptorJson: descriptorJson,
+  encodedPackage: encodedPackage,
+  recipientJson: recipientJson,
+  publicKey: publicKey,
+  privateKey: privateKey,
+);
+
 String signWithSuiteForVectors({
   required String suiteId,
   required List<int> privateKey,

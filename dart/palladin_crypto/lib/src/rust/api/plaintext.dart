@@ -45,3 +45,18 @@ bool sameCredentialHost({required String left, required String right}) =>
       left: left,
       right: right,
     );
+
+/// One grant envelope (Vault protocol 2, purpose 10) for the Agent's published encryption key:
+/// the core projects the approved fields of `secret_json` to GrantPayload `version`, seals it
+/// under a fresh grant DEK and wraps that DEK; the DEK never crosses into Dart.
+String buildGrantEnvelope({
+  required String inputJson,
+  required String secretJson,
+  required int version,
+  required double nowMs,
+}) => RustLib.instance.api.crateApiPlaintextBuildGrantEnvelope(
+  inputJson: inputJson,
+  secretJson: secretJson,
+  version: version,
+  nowMs: nowMs,
+);

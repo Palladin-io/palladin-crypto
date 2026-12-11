@@ -51,27 +51,33 @@ pub fn key_wrapper_seal(
     recipient_json: String,
     public_key: Option<Vec<u8>>,
 ) -> CryptoResult<String> {
+    let descriptor = json(&descriptor_json);
     let recipient = publication(&recipient_json, public_key, None);
     key_wrapper_api::seal_key(
-        &json(&descriptor_json),
-        wrapped_key.bytes(&WRAPPED_KINDS)?,
+        &descriptor,
+        wrapped_key.bytes(&purpose_kinds(&descriptor))?,
         recipient.as_ref(),
     )
     .map_err(wrapper_error)
 }
 
-/// Kinds a key-wrapper package may carry.
-const WRAPPED_KINDS: [KeyKind; 3] = [
-    KeyKind::VaultKey,
-    KeyKind::VaultDiscoveryKey,
-    KeyKind::EntryKey,
-];
+/// Kinds a Member-held key-wrapper package may carry.
+const WRAPPED_KINDS: [KeyKind; 2] = [KeyKind::VaultKey, KeyKind::VaultDiscoveryKey];
+
+/// The wrapped kinds the descriptor's purpose names, so a wrapper cannot relabel a key's role.
+fn purpose_kinds(descriptor: &Value) -> Vec<KeyKind> {
+    KeyKind::wrapped_by_purpose(descriptor.get("purpose").and_then(Value::as_u64))
+        .iter()
+        .copied()
+        .filter(|kind| WRAPPED_KINDS.contains(kind))
+        .collect()
+}
 
 /// Key-wrapper purpose of a ReasonDEK, the only key the Vault Agent Message key may open.
 const REASON_DEK_PURPOSE: u64 = 3;
 
 /// Opens a base64url package into a handle of `kind`; descriptor and recipient come from
-/// authenticated state. A Member or account private key opens the wrapped kinds; the Vault
+/// authenticated state. A Member or account private key opens the kind its purpose names; the Vault
 /// Agent Message private key opens only a ReasonDEK (`reason-key`).
 #[frb(sync)]
 pub fn key_wrapper_open(
@@ -90,7 +96,7 @@ pub fn key_wrapper_open(
                 *kind == KeyKind::ReasonKey
                     && descriptor.get("purpose").and_then(Value::as_u64) == Some(REASON_DEK_PURPOSE)
             } else {
-                WRAPPED_KINDS.contains(kind)
+                purpose_kinds(&descriptor).contains(kind)
             }
         })
         .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;

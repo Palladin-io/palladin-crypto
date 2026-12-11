@@ -44,7 +44,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -324557356;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1936037743;
 
 // Section: executor
 
@@ -820,6 +820,44 @@ fn wire__crate__api__test_vectors__box_seal_open_impl(
                     api_sealed,
                     api_public_key,
                     api_private_key,
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__plaintext__build_grant_envelope_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "build_grant_envelope",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_input_json = <String>::sse_decode(&mut deserializer);
+            let api_secret_json = <String>::sse_decode(&mut deserializer);
+            let api_version = <u8>::sse_decode(&mut deserializer);
+            let api_now_ms = <f64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let output_ok = crate::api::plaintext::build_grant_envelope(
+                    api_input_json,
+                    api_secret_json,
+                    api_version,
+                    api_now_ms,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -2678,6 +2716,46 @@ fn wire__crate__api__protocol__key_wrapper_open_impl(
                     api_public_key,
                     &*api_private_key_guard,
                     api_kind,
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__test_vectors__key_wrapper_open_for_vectors_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "key_wrapper_open_for_vectors",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_descriptor_json = <String>::sse_decode(&mut deserializer);
+            let api_encoded_package = <String>::sse_decode(&mut deserializer);
+            let api_recipient_json = <String>::sse_decode(&mut deserializer);
+            let api_public_key = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            let api_private_key = <Vec<u8>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
+                let output_ok = crate::api::test_vectors::key_wrapper_open_for_vectors(
+                    api_descriptor_json,
+                    api_encoded_package,
+                    api_recipient_json,
+                    api_public_key,
+                    api_private_key,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -6174,13 +6252,13 @@ fn pde_ffi_dispatcher_primary_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         14 => wire__crate__api__test_vectors__argon2id_impl(port, ptr, rust_vec_len, data_len),
-        29 => {
+        30 => {
             wire__crate__api__identity__derive_recovery_key_impl(port, ptr, rust_vec_len, data_len)
         }
-        57 => {
+        58 => {
             wire__crate__api__identity__identity_v1_derive_impl(port, ptr, rust_vec_len, data_len)
         }
-        59 => {
+        60 => {
             wire__crate__api__identity__identity_v2_derive_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -6246,250 +6324,256 @@ fn pde_ffi_dispatcher_sync_impl(
         16 => wire__crate__api__test_vectors__box_keypair_impl(ptr, rust_vec_len, data_len),
         17 => wire__crate__api__test_vectors__box_seal_impl(ptr, rust_vec_len, data_len),
         18 => wire__crate__api__test_vectors__box_seal_open_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__vault__canonical_vault_json_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__protocol__composite_message_representative_impl(
+        19 => wire__crate__api__plaintext__build_grant_envelope_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__vault__canonical_vault_json_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__protocol__composite_message_representative_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        21 => wire__crate__api__protocol__composite_public_key_impl(ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__protocol__composite_sign_impl(ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__test_vectors__composite_sign_for_vectors_impl(
+        22 => wire__crate__api__protocol__composite_public_key_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__protocol__composite_sign_impl(ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__test_vectors__composite_sign_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__protocol__composite_verify_impl(ptr, rust_vec_len, data_len),
-        25 => {
+        25 => wire__crate__api__protocol__composite_verify_impl(ptr, rust_vec_len, data_len),
+        26 => {
             wire__crate__api__vault__compute_field_set_commitment_impl(ptr, rust_vec_len, data_len)
         }
-        26 => wire__crate__api__plaintext__credential_host_impl(ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__vault__decrypt_vault_envelope_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__vault__decrypt_vault_envelope_key_impl(ptr, rust_vec_len, data_len),
-        30 => {
+        27 => wire__crate__api__plaintext__credential_host_impl(ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__vault__decrypt_vault_envelope_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__vault__decrypt_vault_envelope_key_impl(ptr, rust_vec_len, data_len),
+        31 => {
             wire__crate__api__protocol__derive_signing_public_key_impl(ptr, rust_vec_len, data_len)
         }
-        31 => wire__crate__api__vault__derive_suite_subkey_impl(ptr, rust_vec_len, data_len),
-        32 => {
+        32 => wire__crate__api__vault__derive_suite_subkey_impl(ptr, rust_vec_len, data_len),
+        33 => {
             wire__crate__api__vault__derive_vault_projection_key_impl(ptr, rust_vec_len, data_len)
         }
-        33 => wire__crate__api__asset__detect_presentation_asset_media_type_impl(
+        34 => wire__crate__api__asset__detect_presentation_asset_media_type_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        34 => {
+        35 => {
             wire__crate__api__test_vectors__ed25519_seed_keypair_impl(ptr, rust_vec_len, data_len)
         }
-        35 => wire__crate__api__test_vectors__ed25519_sign_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__primitives__ed25519_verify_impl(ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__vault__encode_delivery_bound_grant_aad_impl(
+        36 => wire__crate__api__test_vectors__ed25519_sign_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__primitives__ed25519_verify_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__vault__encode_delivery_bound_grant_aad_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        38 => wire__crate__api__identity__encode_emergency_kit_qr_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__vault__encode_envelope_aad_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__vault__encode_kdf_context_impl(ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__vault__encode_vault_aad_impl(ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__vault__encrypt_vault_envelope_impl(ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__test_vectors__encrypt_vault_envelope_for_vectors_impl(
+        39 => wire__crate__api__identity__encode_emergency_kit_qr_impl(ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__vault__encode_envelope_aad_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__vault__encode_kdf_context_impl(ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__vault__encode_vault_aad_impl(ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__vault__encrypt_vault_envelope_impl(ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__test_vectors__encrypt_vault_envelope_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        44 => wire__crate__api__vault__encrypt_vault_envelope_key_impl(ptr, rust_vec_len, data_len),
-        45 => {
+        45 => wire__crate__api__vault__encrypt_vault_envelope_key_impl(ptr, rust_vec_len, data_len),
+        46 => {
             wire__crate__api__vault__encrypted_reason_transcript_impl(ptr, rust_vec_len, data_len)
         }
-        46 => wire__crate__api__entry_share__entry_share_aad_impl(ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__entry_share__entry_share_open_impl(ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__entry_share__entry_share_prepare_impl(ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__test_vectors__export_key_bytes_impl(ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__identity__format_secret_key_impl(ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__vault__generate_agent_message_key_pair_impl(
+        47 => wire__crate__api__entry_share__entry_share_aad_impl(ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__entry_share__entry_share_open_impl(ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__entry_share__entry_share_prepare_impl(ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__test_vectors__export_key_bytes_impl(ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__identity__format_secret_key_impl(ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__vault__generate_agent_message_key_pair_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        52 => {
+        53 => {
             wire__crate__api__protocol__generate_member_key_pair_impl(ptr, rust_vec_len, data_len)
         }
-        53 => {
+        54 => {
             wire__crate__api__transfer__generate_transfer_key_pair_impl(ptr, rust_vec_len, data_len)
         }
-        54 => wire__crate__api__vault__generate_vault_signing_key_impl(ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__test_vectors__hkdf_sha256_impl(ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__test_vectors__hmac_sha256_impl(ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__test_vectors__identity_v1_outputs_from_root_impl(
+        55 => wire__crate__api__vault__generate_vault_signing_key_impl(ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__test_vectors__hkdf_sha256_impl(ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__test_vectors__hmac_sha256_impl(ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__test_vectors__identity_v1_outputs_from_root_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        60 => wire__crate__api__test_vectors__identity_v2_outputs_from_root_impl(
+        61 => wire__crate__api__test_vectors__identity_v2_outputs_from_root_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        61 => wire__crate__api__test_vectors__identity_v2_prehash_impl(ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__test_vectors__import_key_bytes_impl(ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__script__is_allowed_script_reference_env_name_impl(
+        62 => wire__crate__api__test_vectors__identity_v2_prehash_impl(ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__test_vectors__import_key_bytes_impl(ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__script__is_allowed_script_reference_env_name_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => {
+        65 => {
             wire__crate__api__protocol__key_wrapper_encode_context_impl(ptr, rust_vec_len, data_len)
         }
-        65 => wire__crate__api__protocol__key_wrapper_fingerprint_impl(ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__protocol__key_wrapper_open_impl(ptr, rust_vec_len, data_len),
-        67 => wire__crate__api__protocol__key_wrapper_public_key_impl(ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__protocol__key_wrapper_seal_impl(ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__test_vectors__key_wrapper_seal_for_vectors_impl(
+        66 => wire__crate__api__protocol__key_wrapper_fingerprint_impl(ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__protocol__key_wrapper_open_impl(ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__test_vectors__key_wrapper_open_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        70 => wire__crate__api__test_vectors__mldsa65_public_key_impl(ptr, rust_vec_len, data_len),
-        71 => wire__crate__api__test_vectors__mldsa65_sign_impl(ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__test_vectors__mldsa65_sign_for_vectors_impl(
+        69 => wire__crate__api__protocol__key_wrapper_public_key_impl(ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__protocol__key_wrapper_seal_impl(ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__test_vectors__key_wrapper_seal_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        73 => wire__crate__api__primitives__mldsa65_verify_impl(ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__transfer__open_account_recovery_challenge_impl(
+        72 => wire__crate__api__test_vectors__mldsa65_public_key_impl(ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__test_vectors__mldsa65_sign_impl(ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__test_vectors__mldsa65_sign_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        75 => wire__crate__api__vault__open_entry_key_impl(ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__account__open_member_private_key_impl(ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__search__open_member_search_index_impl(ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__asset__open_presentation_asset_impl(ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__vault__open_vault_derived_key_impl(ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__vault__open_vault_signing_key_impl(ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__transfer__pairing_assert_scanned_recipient_impl(
+        75 => wire__crate__api__primitives__mldsa65_verify_impl(ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__transfer__open_account_recovery_challenge_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        82 => wire__crate__api__transfer__pairing_encode_qr_impl(ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__transfer__pairing_offer_impl(ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__transfer__pairing_open_impl(ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__transfer__pairing_parse_qr_impl(ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__transfer__pairing_recipient_key_digest_impl(
+        77 => wire__crate__api__vault__open_entry_key_impl(ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__account__open_member_private_key_impl(ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__search__open_member_search_index_impl(ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__asset__open_presentation_asset_impl(ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__vault__open_vault_derived_key_impl(ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__vault__open_vault_signing_key_impl(ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__transfer__pairing_assert_scanned_recipient_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        87 => wire__crate__api__transfer__pairing_sas_impl(ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__transfer__pairing_seal_impl(ptr, rust_vec_len, data_len),
-        89 => wire__crate__api__test_vectors__pairing_seal_for_vectors_impl(
+        84 => wire__crate__api__transfer__pairing_encode_qr_impl(ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__transfer__pairing_offer_impl(ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__transfer__pairing_open_impl(ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__transfer__pairing_parse_qr_impl(ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__transfer__pairing_recipient_key_digest_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        90 => wire__crate__api__identity__parse_emergency_kit_qr_impl(ptr, rust_vec_len, data_len),
-        91 => wire__crate__api__identity__parse_secret_key_impl(ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__plaintext__plaintext_encode_impl(ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__plaintext__plaintext_parse_impl(ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__plaintext__plaintext_project_impl(ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__transfer__qr_sign_in_offer_impl(ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__test_vectors__qr_sign_in_open_impl(ptr, rust_vec_len, data_len),
-        97 => wire__crate__api__transfer__qr_sign_in_parse_qr_impl(ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__transfer__qr_sign_in_recipient_key_digest_impl(
+        89 => wire__crate__api__transfer__pairing_sas_impl(ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__transfer__pairing_seal_impl(ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__test_vectors__pairing_seal_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        99 => wire__crate__api__transfer__qr_sign_in_seal_impl(ptr, rust_vec_len, data_len),
-        100 => wire__crate__api__test_vectors__qr_sign_in_seal_for_vectors_impl(
+        92 => wire__crate__api__identity__parse_emergency_kit_qr_impl(ptr, rust_vec_len, data_len),
+        93 => wire__crate__api__identity__parse_secret_key_impl(ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__plaintext__plaintext_encode_impl(ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__plaintext__plaintext_parse_impl(ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__plaintext__plaintext_project_impl(ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__transfer__qr_sign_in_offer_impl(ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__test_vectors__qr_sign_in_open_impl(ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__transfer__qr_sign_in_parse_qr_impl(ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__transfer__qr_sign_in_recipient_key_digest_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        101 => wire__crate__api__primitives__random_below_impl(ptr, rust_vec_len, data_len),
-        102 => wire__crate__api__primitives__random_bytes_impl(ptr, rust_vec_len, data_len),
-        103 => {
+        101 => wire__crate__api__transfer__qr_sign_in_seal_impl(ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__test_vectors__qr_sign_in_seal_for_vectors_impl(
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        103 => wire__crate__api__primitives__random_below_impl(ptr, rust_vec_len, data_len),
+        104 => wire__crate__api__primitives__random_bytes_impl(ptr, rust_vec_len, data_len),
+        105 => {
             wire__crate__api__search__rebind_member_search_index_impl(ptr, rust_vec_len, data_len)
         }
-        104 => {
+        106 => {
             wire__crate__api__search__reseal_member_search_index_impl(ptr, rust_vec_len, data_len)
         }
-        105 => wire__crate__api__plaintext__same_credential_host_impl(ptr, rust_vec_len, data_len),
-        106 => wire__crate__api__test_vectors__scalar_mult_base_impl(ptr, rust_vec_len, data_len),
-        107 => wire__crate__api__script__script_build_manifest_impl(ptr, rust_vec_len, data_len),
-        108 => wire__crate__api__script__script_manifest_digest_impl(ptr, rust_vec_len, data_len),
-        109 => {
+        107 => wire__crate__api__plaintext__same_credential_host_impl(ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__test_vectors__scalar_mult_base_impl(ptr, rust_vec_len, data_len),
+        109 => wire__crate__api__script__script_build_manifest_impl(ptr, rust_vec_len, data_len),
+        110 => wire__crate__api__script__script_manifest_digest_impl(ptr, rust_vec_len, data_len),
+        111 => {
             wire__crate__api__test_vectors__script_open_package_impl(ptr, rust_vec_len, data_len)
         }
-        110 => wire__crate__api__script__script_seal_package_impl(ptr, rust_vec_len, data_len),
-        111 => {
+        112 => wire__crate__api__script__script_seal_package_impl(ptr, rust_vec_len, data_len),
+        113 => {
             wire__crate__api__script__script_validate_parameters_impl(ptr, rust_vec_len, data_len)
         }
-        112 => wire__crate__api__test_vectors__seal_account_private_key_for_vectors_impl(
+        114 => wire__crate__api__test_vectors__seal_account_private_key_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        113 => wire__crate__api__vault__seal_entry_key_impl(ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__account__seal_member_private_key_impl(ptr, rust_vec_len, data_len),
-        115 => wire__crate__api__search__seal_member_search_index_impl(ptr, rust_vec_len, data_len),
-        116 => wire__crate__api__asset__seal_presentation_asset_impl(ptr, rust_vec_len, data_len),
-        117 => wire__crate__api__test_vectors__seal_presentation_asset_for_vectors_impl(
+        115 => wire__crate__api__vault__seal_entry_key_impl(ptr, rust_vec_len, data_len),
+        116 => wire__crate__api__account__seal_member_private_key_impl(ptr, rust_vec_len, data_len),
+        117 => wire__crate__api__search__seal_member_search_index_impl(ptr, rust_vec_len, data_len),
+        118 => wire__crate__api__asset__seal_presentation_asset_impl(ptr, rust_vec_len, data_len),
+        119 => wire__crate__api__test_vectors__seal_presentation_asset_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        118 => wire__crate__api__vault__seal_vault_derived_key_impl(ptr, rust_vec_len, data_len),
-        119 => wire__crate__api__test_vectors__secretbox_open_impl(ptr, rust_vec_len, data_len),
-        120 => wire__crate__api__test_vectors__secretbox_seal_impl(ptr, rust_vec_len, data_len),
-        121 => wire__crate__api__primitives__sha256_impl(ptr, rust_vec_len, data_len),
-        122 => wire__crate__api__protocol__sign_with_suite_impl(ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__test_vectors__sign_with_suite_for_vectors_impl(
+        120 => wire__crate__api__vault__seal_vault_derived_key_impl(ptr, rust_vec_len, data_len),
+        121 => wire__crate__api__test_vectors__secretbox_open_impl(ptr, rust_vec_len, data_len),
+        122 => wire__crate__api__test_vectors__secretbox_seal_impl(ptr, rust_vec_len, data_len),
+        123 => wire__crate__api__primitives__sha256_impl(ptr, rust_vec_len, data_len),
+        124 => wire__crate__api__protocol__sign_with_suite_impl(ptr, rust_vec_len, data_len),
+        125 => wire__crate__api__test_vectors__sign_with_suite_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        124 => {
+        126 => {
             wire__crate__api__protocol__signing_key_fingerprint_impl(ptr, rust_vec_len, data_len)
         }
-        125 => {
+        127 => {
             wire__crate__api__asset__validate_presentation_asset_impl(ptr, rust_vec_len, data_len)
         }
-        126 => {
+        128 => {
             wire__crate__api__vault__vault_public_key_fingerprint_impl(ptr, rust_vec_len, data_len)
         }
-        127 => wire__crate__api__vault__vault_signature_input_impl(ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__vault__vault_signing_key_continuity_transcript_impl(
+        129 => wire__crate__api__vault__vault_signature_input_impl(ptr, rust_vec_len, data_len),
+        130 => wire__crate__api__vault__vault_signing_key_continuity_transcript_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        129 => wire__crate__api__vault__vault_xchacha_open_impl(ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__vault__vault_xchacha_seal_impl(ptr, rust_vec_len, data_len),
-        131 => wire__crate__api__test_vectors__vault_xchacha_seal_for_vectors_impl(
+        131 => wire__crate__api__vault__vault_xchacha_open_impl(ptr, rust_vec_len, data_len),
+        132 => wire__crate__api__vault__vault_xchacha_seal_impl(ptr, rust_vec_len, data_len),
+        133 => wire__crate__api__test_vectors__vault_xchacha_seal_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        132 => wire__crate__api__test_vectors__vector_functions_available_impl(
+        134 => wire__crate__api__test_vectors__vector_functions_available_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        133 => wire__crate__api__protocol__verify_with_suite_impl(ptr, rust_vec_len, data_len),
-        134 => wire__crate__api__test_vectors__xchacha_open_impl(ptr, rust_vec_len, data_len),
-        135 => wire__crate__api__test_vectors__xchacha_seal_impl(ptr, rust_vec_len, data_len),
-        136 => wire__crate__api__test_vectors__xwing_decapsulate_impl(ptr, rust_vec_len, data_len),
-        137 => wire__crate__api__test_vectors__xwing_encapsulate_impl(ptr, rust_vec_len, data_len),
-        138 => wire__crate__api__test_vectors__xwing_encapsulate_for_vectors_impl(
+        135 => wire__crate__api__protocol__verify_with_suite_impl(ptr, rust_vec_len, data_len),
+        136 => wire__crate__api__test_vectors__xchacha_open_impl(ptr, rust_vec_len, data_len),
+        137 => wire__crate__api__test_vectors__xchacha_seal_impl(ptr, rust_vec_len, data_len),
+        138 => wire__crate__api__test_vectors__xwing_decapsulate_impl(ptr, rust_vec_len, data_len),
+        139 => wire__crate__api__test_vectors__xwing_encapsulate_impl(ptr, rust_vec_len, data_len),
+        140 => wire__crate__api__test_vectors__xwing_encapsulate_for_vectors_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        139 => wire__crate__api__test_vectors__xwing_seed_keypair_impl(ptr, rust_vec_len, data_len),
+        141 => wire__crate__api__test_vectors__xwing_seed_keypair_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

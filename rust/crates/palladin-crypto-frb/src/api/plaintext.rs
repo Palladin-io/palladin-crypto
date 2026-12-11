@@ -122,3 +122,25 @@ pub fn credential_host(url_or_host: String) -> Option<String> {
 pub fn same_credential_host(left: String, right: String) -> bool {
     plaintext::same_credential_host(&left, &right)
 }
+
+/// One grant envelope (Vault protocol 2, purpose 10) for the Agent's published encryption key:
+/// the core projects the approved fields of `secret_json` to GrantPayload `version`, seals it
+/// under a fresh grant DEK and wraps that DEK; the DEK never crosses into Dart.
+#[frb(sync)]
+pub fn build_grant_envelope(
+    input_json: String,
+    secret_json: String,
+    version: u8,
+    now_ms: f64,
+) -> CryptoResult<String> {
+    let secret_json = Zeroizing::new(secret_json);
+    let secret = plaintext::checked_member_secret(&json(&secret_json)).map_err(plaintext_error)?;
+    palladin_crypto::grant_producer::build_grant_envelope(
+        &json(&input_json),
+        &secret,
+        version,
+        now_ms,
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(|error_value| PalladinCryptoException::new(error_value.kind, error_value.message))
+}

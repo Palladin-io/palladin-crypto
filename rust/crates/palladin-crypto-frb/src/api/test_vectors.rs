@@ -119,6 +119,35 @@ pub fn key_wrapper_seal_for_vectors(
     unavailable()
 }
 
+/// Opens a key-wrapper package to raw key bytes with a raw recipient private key, as the
+/// Agent side does; vector and interop tests only.
+#[frb(sync)]
+pub fn key_wrapper_open_for_vectors(
+    descriptor_json: String,
+    encoded_package: String,
+    recipient_json: String,
+    public_key: Option<Vec<u8>>,
+    private_key: Vec<u8>,
+) -> CryptoResult<Vec<u8>> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let recipient = protocol::publication(
+            &recipient_json,
+            public_key,
+            Some(Zeroizing::new(private_key)),
+        );
+        key_wrapper_api::open_key(
+            &protocol::json(&descriptor_json),
+            &serde_json::Value::String(encoded_package),
+            recipient.as_ref(),
+        )
+        .map(|key| key.to_vec())
+        .map_err(protocol::wrapper_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
 #[frb(sync)]
 pub fn sign_with_suite_for_vectors(
     suite_id: String,

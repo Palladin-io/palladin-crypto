@@ -8,7 +8,7 @@ import 'error.dart';
 import 'handle.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `composite_error`, `json`, `new`, `publication`, `suite_error`, `wrapper_error`
+// These functions are ignored because they are not marked as `pub`: `composite_error`, `json`, `new`, `publication`, `purpose_kinds`, `suite_error`, `wrapper_error`
 
 /// Seals a 32-byte key with fresh randomness; returns the canonical base64url package.
 String keyWrapperSeal({
@@ -24,7 +24,7 @@ String keyWrapperSeal({
 );
 
 /// Opens a base64url package into a handle of `kind`; descriptor and recipient come from
-/// authenticated state. A Member or account private key opens the wrapped kinds; the Vault
+/// authenticated state. A Member or account private key opens the kind its purpose names; the Vault
 /// Agent Message private key opens only a ReasonDEK (`reason-key`).
 SecretKeyHandle keyWrapperOpen({
   required String descriptorJson,
