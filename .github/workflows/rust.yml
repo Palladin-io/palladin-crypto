@@ -129,6 +129,10 @@ jobs:
       - run: rustup target add ${{ matrix.target }}
       - name: Build
         run: cargo build --workspace --exclude palladin-crypto-wasm --locked --release --target ${{ matrix.target }}
+        env:
+          # The frb cdylib links for iOS like the plugin podspec (13.0); the default (10.0)
+          # lacks ___chkstk_darwin for objects built for newer iOS.
+          IPHONEOS_DEPLOYMENT_TARGET: '13.0'
 
   wasm:
     name: Build wasm32-unknown-unknown

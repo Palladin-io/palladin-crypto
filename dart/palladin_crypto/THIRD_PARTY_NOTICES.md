@@ -158,11 +158,9 @@ The iOS and Android builds of `palladin_crypto` link
 | `time-macros` | `0.2.32` | MIT OR Apache-2.0 | `0cec06e0e55f`, `7fdbca77dec6` |
 | `time` | `0.3.55` | MIT OR Apache-2.0 | `0cec06e0e55f`, `7fdbca77dec6` |
 | `tinystr` | `0.8.5` | Unicode-3.0 | `cde87abe221f` |
-| `tinyvec` | `1.13.3` | Zlib OR Apache-2.0 OR MIT | `58d1e17ffe51`, `bccaa8b6c09f`, `943f36fd309f` |
 | `tokio` | `1.54.1` | MIT | `3e1bef82aa0d` |
 | `typenum` | `1.20.1` | MIT OR Apache-2.0 | `db11fec99467`, `516b24e051bf`, `87ebb37988ef` |
 | `unicode-ident` | `1.0.27` | (MIT OR Apache-2.0) AND Unicode-3.0 | `95bd3988beee`, `30fefc3a7d6a`, `361d79129578` |
-| `unicode-normalization` | `0.1.26` | (MIT OR Apache-2.0) AND Unicode-3.0 | `769f80b5bcb4`, `033a9383ff21`, `361d79129578` |
 | `universal-hash` | `0.5.1` | MIT OR Apache-2.0 | `59013a5c8d3a`, `7cfd98aeed13` |
 | `url` | `2.5.9` | MIT OR Apache-2.0 | `769f80b5bcb4`, `7a8093fb4a93` |
 | `utf_types` | `1.0.0` | Apache-2.0 OR MIT | `58d1e17ffe51`, `7dc2f6402447` |
@@ -183,7 +181,7 @@ The iOS and Android builds of `palladin_crypto` link
 
 ## Notice `033a9383ff21`
 
-Applies to: gimli 0.34.0, unicode-normalization 0.1.26
+Applies to: gimli 0.34.0
 
     Copyright (c) 2015 The Rust Project Developers
 
@@ -1414,7 +1412,7 @@ Applies to: object 0.40.0
 
 ## Notice `361d79129578`
 
-Applies to: unicode-ident 1.0.27, unicode-normalization 0.1.26
+Applies to: unicode-ident 1.0.27
 
     UNICODE LICENSE V3
 
@@ -2694,7 +2692,7 @@ Applies to: powerfmt 0.2.1
 
 ## Notice `58d1e17ffe51`
 
-Applies to: cmov 0.5.4, ctutils 0.4.9, secrecy 0.10.3, tinyvec 1.13.3, utf8_iter 1.1.0, utf_types 1.0.0, zeroize 1.9.2, zeroize_derive 1.5.0
+Applies to: cmov 0.5.4, ctutils 0.4.9, secrecy 0.10.3, utf8_iter 1.1.0, utf_types 1.0.0, zeroize 1.9.2, zeroize_derive 1.5.0
 
 
                                      Apache License
@@ -4111,7 +4109,7 @@ Applies to: miniz_oxide 0.9.1
 
 ## Notice `769f80b5bcb4`
 
-Applies to: addr2line 0.27.1, arrayvec 0.7.9, atomic 0.5.3, backtrace 0.3.77, base64 0.22.1, cfg-if 1.0.5, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, form_urlencoded 1.2.3, gimli 0.34.0, hashbrown 0.14.5, idna 1.1.0, idna_adapter 1.2.2, lazy_static 1.5.1, lock_api 0.4.14, log 0.4.35, num_cpus 1.17.0, object 0.40.0, once_cell 1.21.4, parking_lot_core 0.9.12, percent-encoding 2.3.2, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, rustc-demangle 0.1.28, scopeguard 1.2.0, smallvec 1.16.6, stable_deref_trait 1.2.1, threadpool 1.8.1, unicode-normalization 0.1.26, url 2.5.9, uuid 1.29.3
+Applies to: addr2line 0.27.1, arrayvec 0.7.9, atomic 0.5.3, backtrace 0.3.77, base64 0.22.1, cfg-if 1.0.5, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, form_urlencoded 1.2.3, gimli 0.34.0, hashbrown 0.14.5, idna 1.1.0, idna_adapter 1.2.2, lazy_static 1.5.1, lock_api 0.4.14, log 0.4.35, num_cpus 1.17.0, object 0.40.0, once_cell 1.21.4, parking_lot_core 0.9.12, percent-encoding 2.3.2, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, rustc-demangle 0.1.28, scopeguard 1.2.0, smallvec 1.16.6, stable_deref_trait 1.2.1, threadpool 1.8.1, url 2.5.9, uuid 1.29.3
 
                                   Apache License
                             Version 2.0, January 2004
@@ -4907,22 +4905,6 @@ Applies to: cipher 0.4.4
     OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
     IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
-
-## Notice `943f36fd309f`
-
-Applies to: tinyvec 1.13.3
-
-    Copyright (c) 2019 Daniel "Lokathor" Gee.
-
-    This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
-
-    Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
-
-    1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
-
-    2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
-
-    3. This notice may not be removed or altered from any source distribution.
 
 ## Notice `94b1870d380c`
 
@@ -6220,16 +6202,6 @@ Applies to: mldsa-native 2.1.0
        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
        See the License for the specific language governing permissions and
        limitations under the License.
-
-## Notice `bccaa8b6c09f`
-
-Applies to: tinyvec 1.13.3
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## Notice `c5accbbd8546`
 
