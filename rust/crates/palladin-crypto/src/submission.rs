@@ -448,9 +448,7 @@ impl AgentEntrySubmission {
             .transpose()?;
         let (agent_suite, approver_suite) =
             wrapped_dek_suites.unwrap_or((WrapperSuite::LEGACY, WrapperSuite::LEGACY));
-        let organization_id = uuid(object, "organizationId")?;
-        let submission_id = uuid(object, "submissionId")?;
-        let agent_id = uuid(object, "agentId")?;
+        let identity = identity_from_object(object)?;
         let submission_revision = positive_decimal(object, "submissionRevision")?;
         let agent_access_epoch = positive_decimal(object, "agentAccessEpoch")?;
         let approver_manifest_revision = positive_decimal(object, "approverManifestRevision")?;
@@ -483,57 +481,8 @@ impl AgentEntrySubmission {
         if encoded_payload.len() > MAX_ENCODED_PAYLOAD_BYTES {
             return Err(SubmissionError::FieldTooLarge);
         }
-        let kind = match object.get("submissionKind").and_then(Value::as_u64) {
-            Some(1) => Some(SubmissionKind::New),
-            Some(2) => Some(SubmissionKind::Update),
-            _ => None,
-        };
-        let target_object = object
-            .get("target")
-            .and_then(Value::as_object)
-            .ok_or(SubmissionError::InvalidField)?;
-        let kind = kind
-            .filter(|kind| target_object.get("kind").and_then(Value::as_str) == Some(kind.name()))
-            .ok_or(SubmissionError::InvalidTarget)?;
-        let entry_type = match object.get("entryType").and_then(Value::as_u64) {
-            Some(0) => SubmissionEntryType::Key,
-            Some(1) => SubmissionEntryType::Credential,
-            _ => return Err(SubmissionError::UnsupportedEntryType),
-        };
-        let target = match kind {
-            SubmissionKind::New => {
-                check_fields(target_object, &["kind"], &["suggestedVaultId"])?;
-                SubmissionTarget::New {
-                    suggested_vault_id: target_object
-                        .contains_key("suggestedVaultId")
-                        .then(|| uuid(target_object, "suggestedVaultId"))
-                        .transpose()?,
-                }
-            }
-            SubmissionKind::Update => {
-                check_fields(
-                    target_object,
-                    &["kind", "vaultId", "entryId", "expectedEntryRevision"],
-                    &[],
-                )?;
-                SubmissionTarget::Update {
-                    vault_id: uuid(target_object, "vaultId")?,
-                    entry_id: uuid(target_object, "entryId")?,
-                    expected_entry_revision: positive_decimal(
-                        target_object,
-                        "expectedEntryRevision",
-                    )?,
-                }
-            }
-        };
         Ok(Self {
-            identity: SubmissionIdentity {
-                organization_id,
-                submission_id,
-                agent_id,
-                entry_type,
-                target,
-            },
+            identity,
             submission_revision,
             agent_access_epoch,
             agent_key_version,
@@ -1570,6 +1519,63 @@ fn encrypt_payload(
     Ok(encoded)
 }
 
+/// The identity fields of a transport object: organization, submission, Agent, kind, Entry type
+/// and target.
+fn identity_from_object(
+    object: &Map<String, Value>,
+) -> Result<SubmissionIdentity, SubmissionError> {
+    let organization_id = uuid(object, "organizationId")?;
+    let submission_id = uuid(object, "submissionId")?;
+    let agent_id = uuid(object, "agentId")?;
+    let kind = match object.get("submissionKind").and_then(Value::as_u64) {
+        Some(1) => Some(SubmissionKind::New),
+        Some(2) => Some(SubmissionKind::Update),
+        _ => None,
+    };
+    let target_object = object
+        .get("target")
+        .and_then(Value::as_object)
+        .ok_or(SubmissionError::InvalidField)?;
+    let kind = kind
+        .filter(|kind| target_object.get("kind").and_then(Value::as_str) == Some(kind.name()))
+        .ok_or(SubmissionError::InvalidTarget)?;
+    let entry_type = match object.get("entryType").and_then(Value::as_u64) {
+        Some(0) => SubmissionEntryType::Key,
+        Some(1) => SubmissionEntryType::Credential,
+        _ => return Err(SubmissionError::UnsupportedEntryType),
+    };
+    let target = match kind {
+        SubmissionKind::New => {
+            check_fields(target_object, &["kind"], &["suggestedVaultId"])?;
+            SubmissionTarget::New {
+                suggested_vault_id: target_object
+                    .contains_key("suggestedVaultId")
+                    .then(|| uuid(target_object, "suggestedVaultId"))
+                    .transpose()?,
+            }
+        }
+        SubmissionKind::Update => {
+            check_fields(
+                target_object,
+                &["kind", "vaultId", "entryId", "expectedEntryRevision"],
+                &[],
+            )?;
+            SubmissionTarget::Update {
+                vault_id: uuid(target_object, "vaultId")?,
+                entry_id: uuid(target_object, "entryId")?,
+                expected_entry_revision: positive_decimal(target_object, "expectedEntryRevision")?,
+            }
+        }
+    };
+    Ok(SubmissionIdentity {
+        organization_id,
+        submission_id,
+        agent_id,
+        entry_type,
+        target,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn seal_revision(
     identity: SubmissionIdentity,
@@ -1966,5 +1972,92 @@ mod instant_tests {
         ] {
             assert!(!is_instant(invalid), "{invalid}");
         }
+    }
+}
+
+/// An Agent's side of a submission for consumers' tests: fresh Agent keys, any content (the
+/// contract rules are deliberately not applied, so tests can send content openers must refuse),
+/// and re-signing after a test edits the transport object.
+#[cfg(feature = "test-vectors")]
+pub mod test_vectors {
+    use super::*;
+    use crate::{Ed25519Identity, HybridSigningIdentity};
+
+    pub struct TestAgentSubmission {
+        pub submission: Value,
+        pub agent_signing_key: SigningKeyPublication,
+        /// The hybrid signing key for [`resign`]; test material only.
+        pub agent_signing_secret: Zeroizing<Vec<u8>>,
+    }
+
+    fn agent_signing(secret: Option<&[u8]>) -> Result<AgentSigningIdentity, SubmissionError> {
+        let ed25519 =
+            Ed25519Identity::generate().map_err(|_| SubmissionError::RandomGenerationFailed)?;
+        let hybrid = match secret {
+            Some(secret) => HybridSigningIdentity::from_secure_storage(secret.to_vec()),
+            None => HybridSigningIdentity::generate(),
+        }
+        .map_err(|_| SubmissionError::InvalidInput)?;
+        Ok(AgentSigningIdentity::new(ed25519, Some(hybrid)))
+    }
+
+    /// Seals `content` (with `label`) for the approver key the manifest publishes and signs it
+    /// with a fresh hybrid Agent key. `identity` has the transport fields `organizationId`,
+    /// `submissionId`, `agentId`, `submissionKind`, `entryType` and `target`.
+    pub fn build(
+        identity: &Value,
+        approver_manifest: &Value,
+        content: &Value,
+        label: Option<&str>,
+        agent_access_epoch: u64,
+    ) -> Result<TestAgentSubmission, SubmissionError> {
+        let identity =
+            identity_from_object(identity.as_object().ok_or(SubmissionError::InvalidField)?)?;
+        let manifest = OrganizationApproverManifest::from_value(approver_manifest)?;
+        let approver = verify_approver_manifest_chain(&[manifest], identity.organization_id, None)?
+            .ok_or(SubmissionError::InvalidInput)?;
+        let mut payload = json!({ "schema": PAYLOAD_SCHEMA, "identity": identity.to_value(), "content": content });
+        if let (Some(label), Value::Object(object)) = (label, &mut payload) {
+            object.insert("label".into(), json!(label));
+        }
+        let plaintext = Zeroizing::new(canonical_json(&payload)?);
+        let mut dek = Zeroizing::new([0_u8; 32]);
+        let mut nonce = [0_u8; NONCE_BYTES];
+        getrandom::fill(dek.as_mut()).map_err(|_| SubmissionError::RandomGenerationFailed)?;
+        getrandom::fill(&mut nonce).map_err(|_| SubmissionError::RandomGenerationFailed)?;
+        let dek = SecretBox::new(Box::new(*dek));
+        let encoded_payload = encrypt_payload(&identity, &dek, &nonce, &plaintext)?;
+        let agent_encryption =
+            EncryptionIdentity::generate().map_err(|_| SubmissionError::RandomGenerationFailed)?;
+        let signing = agent_signing(None)?;
+        let hybrid = signing.hybrid().ok_or(SubmissionError::InvalidInput)?;
+        let agent_signing_key = hybrid.publication();
+        let agent_signing_secret = Zeroizing::new(hybrid.secure_storage_bytes().to_vec());
+        let submission = seal_revision(
+            identity,
+            encoded_payload,
+            &dek,
+            1,
+            agent_access_epoch,
+            1,
+            &agent_encryption.recipient_public_key(),
+            &signing,
+            &approver,
+        )?;
+        Ok(TestAgentSubmission {
+            submission: submission.to_value(),
+            agent_signing_key,
+            agent_signing_secret,
+        })
+    }
+
+    /// The same transport object signed again by the Agent key, after a test changed its fields.
+    pub fn resign(
+        submission: &Value,
+        agent_signing_secret: &[u8],
+    ) -> Result<Value, SubmissionError> {
+        let mut submission = AgentEntrySubmission::from_value(submission)?;
+        sign_submission(&mut submission, &agent_signing(Some(agent_signing_secret))?)?;
+        Ok(submission.to_value())
     }
 }

@@ -101,7 +101,7 @@ fn expiry_instant(input: &Value) -> Result<Option<Value>, JsError> {
 }
 
 /// Builds one grant envelope. `version` 1 projects TOTP to its code at `now_ms`; version 2
-/// carries the operation-time TOTP source.
+/// carries the operation-time TOTP source; version 3 adds the custom field labels.
 pub fn build_grant_envelope(
     input: &Value,
     secret: &MemberSecret,
@@ -145,7 +145,9 @@ pub fn build_grant_envelope(
             )));
         }
     }
-    let payload = if version == 2 {
+    let payload = if version == 3 {
+        vault_plaintext::project_grant_payload_v3(secret, &field_ids)
+    } else if version == 2 {
         vault_plaintext::project_grant_payload_v2(secret, &field_ids)
     } else {
         vault_plaintext::project_grant_payload(secret, &field_ids, now_ms)

@@ -122,6 +122,10 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   `assertMinimumGeneration`, `VAULT_PROTOCOL_VERSION`, `VAULT_ALGORITHM_SUITE`, and the byte
   helpers `concatBytes`, `encodeU16`, `encodeU32`, `encodeU64`, `encodeUtf8`, `encodeHex`,
   `decodeHex`, `decodeUuid`, `encodeBase64Url`, `decodeBase64Url`.
+- GrantPayload v3 (v2 plus the Member's label on every granted custom field, as in 0.17.3):
+  `projectGrantPayloadV3`, `encodeGrantPayloadV3`, `parseGrantPayloadV3`,
+  `projectCanonicalGrantPayloadV3`, `buildCanonicalGrantEnvelopeV3`. A decomposed label is carried
+  in NFC, as the MemberSecret model normalizes structural text.
 - Grant and Script payloads: `projectGrantPayloadV2`, `encodeGrantPayloadV2`,
   `parseGrantPayloadV2`, `projectScriptReferencePayload`, `encodeScriptReferencePayload`,
   `parseScriptReferencePayload`, `grantPayloadPolicyFieldId`.
@@ -133,7 +137,8 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   version, with the `test-vectors` core build for consumers' fixture tests: explicit-nonce and
   explicit-randomness seals, `aeadXChaChaSealWithNonce`, `x25519SeedKeyPair`, and agent
   simulation (`generateAgentKeyPair`, `openScriptExecutionPackageAsAgent`,
-  `openGrantEnvelopeAsAgent`, `openAgentDiscoveryAsAgent`). Never a production dependency.
+  `openGrantEnvelopeAsAgent`, `openAgentDiscoveryAsAgent` with a wrapped Vault Discovery key,
+  `buildAgentSubmission`, `resignAgentSubmission`). Never a production dependency.
 
 ### Size
 

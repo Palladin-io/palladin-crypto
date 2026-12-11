@@ -55,6 +55,8 @@ pub enum PlaintextError {
     UnknownKind(String),
     #[error("Invalid GrantPayload v2")]
     InvalidGrantPayloadV2,
+    #[error("Invalid GrantPayload v3")]
+    InvalidGrantPayloadV3,
     #[error("Text contains an unpaired UTF-16 surrogate")]
     UnpairedSurrogate,
 }
@@ -262,6 +264,57 @@ pub fn encode_grant_payload_v2(value: &Value) -> Result<Zeroizing<Vec<u8>>, Plai
     canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
 }
 
+/// GrantPayload v3 must arrive in canonical form; any deviation is the same opaque error.
+pub fn parse_grant_payload_v3(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
+    let result = (|| {
+        let mut value = Sensitive(parse_json(bytes)?);
+        let canonical_text = Zeroizing::new(canonical(&value.0)?);
+        if canonical_text.as_bytes() != bytes {
+            return Err(PlaintextError::InvalidGrantPayloadV3);
+        }
+        validate_grant_payload_v3(&mut value.0)?;
+        Ok(VaultJson(value.take()))
+    })();
+    result.map_err(|_| PlaintextError::InvalidGrantPayloadV3)
+}
+
+pub fn encode_grant_payload_v3(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    let mut value = Sensitive(value.clone());
+    validate_grant_payload_v3(&mut value.0)?;
+    canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
+}
+
+/// v2 plus the Member's label on every granted custom field and on no other field. A label only
+/// selects among granted fields; it is never an identifier or an authorization.
+fn validate_grant_payload_v3(value: &mut Value) -> Result<(), PlaintextError> {
+    const SCHEMA: &str = "palladin.grant-payload.v3";
+    validate_grant_payload_shape(value, SCHEMA)
+        .map_err(|_| PlaintextError::InvalidGrantPayloadV3)?;
+    validate_grant_payload_v2_fields(value).map_err(|_| PlaintextError::InvalidGrantPayloadV3)?;
+    let fields = value["fields"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    for field in fields {
+        let label = match field.get("label") {
+            None => None,
+            Some(label) => Some(
+                label
+                    .as_str()
+                    .ok_or(PlaintextError::InvalidGrantPayloadV3)?,
+            ),
+        };
+        if !crate::envelope::is_valid_grant_field_label(
+            SCHEMA,
+            field["id"].as_str().unwrap_or_default(),
+            label,
+        ) {
+            return Err(PlaintextError::InvalidGrantPayloadV3);
+        }
+    }
+    Ok(())
+}
+
 fn validate_current_grant_payload(value: &mut Value) -> Result<(), PlaintextError> {
     validate_grant_payload_shape(value, "palladin.grant-payload.v1")?;
     schema::validate_grant_fields(value, schema::validate_derived_totp_output)
@@ -449,6 +502,7 @@ pub fn project_agent_discovery(secret: &MemberSecret) -> Result<Option<VaultJson
 enum PayloadVersion {
     V1 { now_ms: f64 },
     V2,
+    V3,
 }
 
 /// GrantPayload v1 with each TOTP field projected to its code at `now_ms`.
@@ -466,6 +520,15 @@ pub fn project_grant_payload_v2(
     field_ids: &[String],
 ) -> Result<VaultJson, PlaintextError> {
     project_payload(secret, field_ids, false, PayloadVersion::V2)
+}
+
+/// Opt-in v3 producer: v2 plus the Member's label on every granted custom field; requires a
+/// v3-capable Agent runtime.
+pub fn project_grant_payload_v3(
+    secret: &MemberSecret,
+    field_ids: &[String],
+) -> Result<VaultJson, PlaintextError> {
+    project_payload(secret, field_ids, false, PayloadVersion::V3)
 }
 
 /// Exact Script refs may project discovery fields, only as runtime values (TOTP as a derived
@@ -544,14 +607,21 @@ fn project_payload(
         };
         let projected = if kind == "totp" && !value.is_null() {
             match version {
-                PayloadVersion::V2 => runtime_totp_source(value)?,
+                PayloadVersion::V2 | PayloadVersion::V3 => runtime_totp_source(value)?,
                 PayloadVersion::V1 { now_ms } => derived_totp(value, now_ms)?,
             }
         } else {
             value.clone()
         };
         if let Value::Array(items) = &mut fields.0 {
-            items.push(json!({ "id": payload_id, "kind": kind, "mode": mode, "value": projected }));
+            let mut item =
+                json!({ "id": payload_id, "kind": kind, "mode": mode, "value": projected });
+            if let (PayloadVersion::V3, Some(field), Value::Object(object)) =
+                (version, custom, &mut item)
+            {
+                object.insert("label".into(), field["label"].clone());
+            }
+            items.push(item);
         }
     }
     if let Value::Array(items) = &mut fields.0 {
@@ -564,12 +634,14 @@ fn project_payload(
     }
     let schema = match version {
         PayloadVersion::V2 => "palladin.grant-payload.v2",
+        PayloadVersion::V3 => "palladin.grant-payload.v3",
         PayloadVersion::V1 { .. } => "palladin.grant-payload.v1",
     };
     let mut payload =
         Sensitive(json!({ "schema": schema, "entryType": entry_type, "fields": fields.take() }));
     match version {
         PayloadVersion::V2 => validate_grant_payload_v2(&mut payload.0)?,
+        PayloadVersion::V3 => validate_grant_payload_v3(&mut payload.0)?,
         PayloadVersion::V1 { .. } if allow_discovery_runtime => {
             validate_script_reference_payload(&payload.0)?;
         }
@@ -1002,6 +1074,62 @@ mod tests {
                 "{kind} {mode}"
             );
         }
+    }
+
+    #[test]
+    fn grant_payload_v3_vectors_round_trip_and_invalid_payloads_fail() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../vectors/protocol/grant-payload/v3/vectors.json"
+        ))
+        .unwrap();
+        for vector in fixture["vectors"].as_array().unwrap() {
+            let canonical_text = vector["plaintextCanonical"].as_str().unwrap();
+            let parsed = parse_grant_payload_v3(canonical_text.as_bytes()).unwrap();
+            assert_eq!(parsed.as_value(), &vector["plaintext"], "{}", vector["id"]);
+            assert_eq!(
+                &*encode_grant_payload_v3(&vector["plaintext"]).unwrap(),
+                canonical_text.as_bytes()
+            );
+        }
+        for invalid in fixture["invalidPayloads"].as_array().unwrap() {
+            let payload = invalid
+                .get("plaintext")
+                .or_else(|| invalid.get("payload"))
+                .unwrap();
+            assert!(
+                encode_grant_payload_v3(payload).is_err(),
+                "{}",
+                invalid["id"]
+            );
+        }
+    }
+
+    #[test]
+    fn grant_payload_v3_labels_exactly_the_granted_custom_fields() {
+        let secret = checked_member_secret(&json!({
+            "schema": "palladin.member-secret.v1", "memberLabel": "Synthetic", "agentLabel": null,
+            "discoverable": false, "description": null, "icon": null, "color": null, "entryType": "key",
+            "agentFieldAccess": {
+                "memberLabel": "never", "agentLabel": "never", "description": "never", "icon": "never",
+                "color": "never", "entryType": "never", "key.value": "onGrantValue", "notes": "never",
+                "custom:0b5c7a8e-3f1d-4c2a-9e6b-1d2c3b4a5f60": "onGrantValue"
+            },
+            "content": { "value": "synthetic-key", "notes": null, "customFields": [
+                { "id": "custom:0b5c7a8e-3f1d-4c2a-9e6b-1d2c3b4a5f60", "label": "auth_token", "type": "concealed", "value": "synthetic-token" }
+            ] }
+        }))
+        .unwrap();
+        let ids = vec![
+            "custom:0b5c7a8e-3f1d-4c2a-9e6b-1d2c3b4a5f60".to_owned(),
+            "key.value".to_owned(),
+        ];
+        let payload = project_grant_payload_v3(&secret, &ids).unwrap();
+        let fields = payload.as_value()["fields"].as_array().unwrap();
+        assert_eq!(payload.as_value()["schema"], "palladin.grant-payload.v3");
+        assert_eq!(fields[0]["label"], "auth_token");
+        assert!(fields[1].get("label").is_none());
+        let bytes = payload.to_canonical_bytes().unwrap();
+        assert_eq!(parse_grant_payload_v3(&bytes).unwrap(), payload);
     }
 
     #[test]
