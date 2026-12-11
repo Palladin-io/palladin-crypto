@@ -36,30 +36,32 @@ MCP-agent clients can decrypt it.
   `npm run test:differential` (frozen reference in `differential/reference`,
   10 000 generated cases per deterministic property, cross-implementation
   matrix for randomized operations, positive and negative vectors) passes.
-- **Key wrapper suites come from the registry.** Product code uses
-  `sealKey`/`openKey` with a `wrapperSuiteId`; algorithm code lives only in
-  `src/key-wrapper/suites/`. A new suite needs a palladin-protocol registry
+- **Key wrapper suites come from the registry.** Product code seals and opens
+  keys with a `wrapperSuiteId`; the suite algorithms live in the Rust core and
+  `src/key-wrapper/` is a facade. A new suite needs a palladin-protocol registry
   entry and vectors first. Only an `active` suite seals.
 - **Signature suites come from the registry.** Signatures with a
-  `signatureSuiteId` use `signWithSuite`/`verifyWithSuite`; algorithm code lives
-  only in `src/signature-suite/suites/`. The verifier takes the suite from the
-  pinned signing key publication, never from the envelope. Production ML-DSA
-  signing is hedged; deterministic randomness exists only to reproduce vectors.
+  `signatureSuiteId` go through the registry facade in `src/signature-suite/`
+  over the Rust core. The verifier takes the suite from the pinned signing key
+  publication, never from the envelope. Production ML-DSA signing is hedged;
+  deterministic randomness exists only to reproduce vectors.
+- **Keys stay in the core.** Master Key, Vault keys, VDK, DEKs and private keys
+  cross the facade only as `SecretKeyHandle`s (one kind per key role, `free()`
+  on the JS side); ephemeral inject and shared-unlock secrets live in core
+  session objects. Keys leave as bytes only in the owner-approved exceptions:
+  the Master Key device envelope, the Account Secret and Emergency Kit, the
+  one-time X-Wing seeds for QR sign-in and device pairing, and the Entry share
+  link key from the URL. Byte-key forms for fixtures exist only in the
+  `test-vectors` build and `@palladin/crypto-testing`.
 
-## Provider abstraction
+## Test-only companion package
 
-The public API routes through a swappable `CryptoProvider`:
-
-- `LibsodiumProvider` — the only live implementation (name kept for API
-  stability): XSalsa20-Poly1305 secretbox, X25519 `crypto_box_seal` and
-  Argon2id, all in the Rust core and byte-identical to libsodium/hash-wasm.
-- `WebCryptoProvider` — reserved, empty slot for the passkeys work (ECDSA P-256).
-  Implements the contract but every method throws `NotImplementedError`. Do not
-  wire it into `getCryptoProvider()`.
-
-TOTP (RFC 6238), the password generator, and the passphrase generator are
-standalone standard utilities - they are unrelated to the swappable asymmetric
-scheme, so they do not route through the provider.
+`@palladin/crypto-testing` (`testing/`, built from `src/test-vectors.ts` with
+`npm run build:testing`) carries the `test-vectors` core: caller-chosen nonces
+and randomness, byte-key forms and agent-side openers for consumers' fixture
+tests. It is released only at the package's own version and must never be a
+runtime dependency of a client. `scripts/build-wasm.mjs` refuses a production
+core that exports a vector-only function.
 
 ## Layout
 
@@ -71,16 +73,17 @@ dart/palladin_crypto/      # Flutter FFI plugin over rust/crates/palladin-crypto
 src/
   core/                    # wasm loader, error mapping, JSON transport (generated/ is git-ignored)
   index.ts                 # public barrel
-  provider/                # CryptoProvider contract + implementations
-  testing/                 # test-only helpers (libsodium reference, never exported)
+  key-handle.ts            # SecretKeyHandle kinds and withKey
+  test-vectors.ts          # entry of @palladin/crypto-testing (test-vectors core)
+  testing/                 # test-only helpers and legacy byte forms (never exported)
   argon2.ts                # KDF params + deriveKey
   identity-kdf.ts          # Frozen Identity password KDF v1 + profile guard
   identity-account-secret.ts # Identity KDF v2 (Account Secret), Secret Key, Emergency Kit QR
   device-pairing.ts        # Secret Key transfer between devices (X-Wing)
   browser-device-wrapper.ts # Account Secret under a non-extractable WebCrypto key
-  key-wrapper/             # Algorithm-neutral key wrapper: registry, API, suites/
-  signature-suite/         # Signature suites (Ed25519, RFC 10073 Ed25519 + ML-DSA-65): registry, API, suites/
-  sodium.ts                # keypair + symmetric helpers (via provider)
+  key-wrapper/             # Algorithm-neutral key wrapper facade: registry, API
+  signature-suite/         # Signature suite facade (Ed25519, RFC 10073 Ed25519 + ML-DSA-65)
+  sodium.ts                # randomBytes + wipe
   encoding.ts              # base64 <-> bytes
   entry-crypto.ts          # encrypt/decrypt entry payloads
   vault-key.ts             # protocol 1 VK unseal (read-only)
@@ -92,7 +95,9 @@ src/
 
 ## Build & test
 
-- `npm run build:wasm` - builds the Rust core for wasm32 and embeds it (needs the
+- `npm run build:wasm` - builds the Rust core for wasm32 and embeds it; `build`, `build:testing`
+  and the test scripts rebuild it automatically when its inputs (Rust sources, `Cargo.lock`,
+  toolchain, wasm-bindgen, binaryen) changed since the last build (needs the
   pinned Rust toolchain, `wasm-bindgen-cli` matching `rust/Cargo.lock`, binaryen
   `wasm-opt` version 133 on `PATH` or in `WASM_OPT`, and LLVM clang with the wasm32
   backend for the vendored C; set `CC_wasm32_unknown_unknown`).
@@ -101,7 +106,7 @@ src/
 - `cd dart/palladin_crypto && flutter_rust_bridge_codegen generate` regenerates the
   Dart bindings (codegen 2.13.0); `flutter test` loads the host build from
   `cargo build -p palladin-crypto-frb --features test-vectors` (or
-  `PALLADIN_CRYPTO_LIBRARY`). The Flutter facade stays byte-oriented like the wasm one;
+  `PALLADIN_CRYPTO_LIBRARY`). Like the wasm facade, it passes keys as opaque handles;
   no Dart crypto implementations. Deterministic seals (`package:palladin_crypto/test_vectors.dart`)
   exist only in that host test build; app builds never enable `test-vectors`.
 - `npm run test:differential` - the removal gate.
