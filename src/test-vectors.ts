@@ -12,6 +12,8 @@ import type {
   OpenedScriptExecutionPackageV1, ScriptExecutionEncryptedPackageV1, ScriptExecutionPackageExpectedContextV1,
 } from './script-execution'
 import type { AgentDiscoveryV1 } from './current-vault-plaintext'
+import { AgentSubmissionCryptoError, type AgentSubmissionErrorCode } from './approver-submission'
+import type { SigningKeyPublication } from './signature-suite/signature-suite'
 
 // No import of the X-Wing suite modules: tests mock them and load this module from the mock.
 const keyWrapperError = (kind: string, detail: string): Error | undefined =>
@@ -199,15 +201,95 @@ export function openGrantEnvelopeAsAgent(
   })
 }
 
-/** The AgentDiscovery of an Entry, opened with the Vault Discovery key bytes. */
+/** The Vault Discovery key the agent unwraps, bound to its authenticated coordinates. */
+export interface AgentVaultDiscoveryKey {
+  /** The `wrappedVdk` of the agent's discovery envelope (`createAgentDiscoveryMaterial`). */
+  wrappedVdk: { descriptor: unknown, encodedSealedKeyPackage: string }
+  agent: TestAgentKey & { keyVersion: number }
+  expected: { organizationId: string, vaultId: string, agentId: string, vdkVersion: number }
+}
+
+/**
+ * The AgentDiscovery of an Entry as the agent reads it: the Vault Discovery key is unwrapped with
+ * the agent key against a descriptor built from `expected` (key-wrapper purpose 2,
+ * agentVaultDiscoveryKey, recipient kind 1), never from the wrapper, then opens the envelope.
+ */
 export function openAgentDiscoveryAsAgent(
   envelope: { descriptor: { purpose: number } } & Record<string, unknown>,
-  vaultDiscoveryKey: Uint8Array,
+  vaultDiscoveryKey: Uint8Array | AgentVaultDiscoveryKey,
 ): AgentDiscoveryV1 {
-  const plaintext = call((vectors) => vectors.openAgentDiscoveryEnvelope(toCoreJson(envelope), vaultDiscoveryKey))
+  const vdk = vaultDiscoveryKey instanceof Uint8Array ? vaultDiscoveryKey : unwrapVaultDiscoveryKey(vaultDiscoveryKey)
   try {
-    return JSON.parse(call((vectors) => vectors.plaintextParse('agentDiscovery', plaintext))) as AgentDiscoveryV1
+    const plaintext = call((vectors) => vectors.openAgentDiscoveryEnvelope(toCoreJson(envelope), vdk))
+    try {
+      return JSON.parse(call((vectors) => vectors.plaintextParse('agentDiscovery', plaintext))) as AgentDiscoveryV1
+    } finally {
+      plaintext.fill(0)
+    }
   } finally {
-    plaintext.fill(0)
+    if (vdk !== vaultDiscoveryKey) vdk.fill(0)
   }
+}
+
+function unwrapVaultDiscoveryKey({ wrappedVdk, agent, expected }: AgentVaultDiscoveryKey): Uint8Array {
+  const fingerprint = call((vectors) => vectors.keyWrapperFingerprint(agent.keySuiteId, AGENT_ENCRYPTION, agent.publicKey), keyWrapperError)
+  const descriptor = {
+    protocolVersion: 2, wrapperSuiteId: agent.keySuiteId, purpose: 2,
+    scope: { organizationId: expected.organizationId, vaultId: expected.vaultId, agentId: expected.agentId },
+    resourceRevision: String(expected.vdkVersion), wrappedKeyVersion: expected.vdkVersion,
+    recipientKeyKind: AGENT_ENCRYPTION, recipientKeyVersion: agent.keyVersion, recipientFingerprint: base64Url(fingerprint),
+  }
+  return withAgentKey(agent, (privateKey) => {
+    const vdk = call((vectors) => vectors.keyWrapperOpen(
+      toCoreJson(descriptor), toCoreJson(wrappedVdk.encodedSealedKeyPackage),
+      toCoreJson({ keySuiteId: agent.keySuiteId, keyKind: AGENT_ENCRYPTION, keyVersion: agent.keyVersion }), agent.publicKey, privateKey,
+      'vault-discovery-key',
+    ), keyWrapperError)
+    try {
+      return vdk.exportBytes()
+    } finally {
+      vdk.free()
+    }
+  })
+}
+
+const submissionError = (kind: string, detail: string): Error | undefined =>
+  kind === 'AgentSubmissionCryptoError' ? new AgentSubmissionCryptoError(detail as AgentSubmissionErrorCode) : undefined
+
+export interface BuildAgentSubmissionInput {
+  organizationId: string
+  submissionId: string
+  agentId: string
+  /** Transport values: 1 new, 2 update. */
+  submissionKind: number
+  /** Transport values: 0 Key, 1 Credential. */
+  entryType: number
+  target: Record<string, unknown>
+  /** The organization's approver manifest whose message key receives the DEK. */
+  approverManifest: unknown
+  /** The submission `content`, sealed as given: the contract rules are not applied. */
+  payload: Record<string, unknown>
+  label?: string
+  agentAccessEpoch?: number
+}
+
+export interface TestAgentSubmission {
+  submission: Record<string, unknown>
+  agentSigningKey: SigningKeyPublication
+  /** The fresh hybrid Agent signing key, for {@link resignAgentSubmission}. */
+  agentSigningSecret: Uint8Array
+}
+
+/** An Agent's entry submission to the approvers of `approverManifest`, from fresh Agent keys. */
+export function buildAgentSubmission(input: BuildAgentSubmissionInput): TestAgentSubmission {
+  const { approverManifest, payload, label, agentAccessEpoch = 1, ...identity } = input
+  const built = JSON.parse(call((vectors) => vectors.buildTestAgentSubmission(
+    toCoreJson(identity), toCoreJson(approverManifest), toCoreJson(payload), label, agentAccessEpoch,
+  ), submissionError)) as { submission: Record<string, unknown>, agentSigningKey: SigningKeyPublication, agentSigningSecret: string }
+  return { submission: built.submission, agentSigningKey: built.agentSigningKey, agentSigningSecret: fromBase64Url(built.agentSigningSecret) }
+}
+
+/** The submission signed again by its Agent key after a test changed its fields. */
+export function resignAgentSubmission(submission: Record<string, unknown>, agentSigningSecret: Uint8Array): Record<string, unknown> {
+  return JSON.parse(call((vectors) => vectors.resignTestAgentSubmission(toCoreJson(submission), agentSigningSecret), submissionError)) as Record<string, unknown>
 }

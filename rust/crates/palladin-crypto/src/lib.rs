@@ -38,6 +38,9 @@ pub mod shared_unlock;
 pub mod signature_suite;
 pub mod signature_suite_api;
 mod submission;
+/// An Agent's side of a submission for consumers' tests.
+#[cfg(feature = "test-vectors")]
+pub use submission::test_vectors as submission_test_vectors;
 mod suite;
 pub mod totp;
 pub mod totp_uri;

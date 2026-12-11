@@ -133,7 +133,8 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   version, with the `test-vectors` core build for consumers' fixture tests: explicit-nonce and
   explicit-randomness seals, `aeadXChaChaSealWithNonce`, `x25519SeedKeyPair`, and agent
   simulation (`generateAgentKeyPair`, `openScriptExecutionPackageAsAgent`,
-  `openGrantEnvelopeAsAgent`, `openAgentDiscoveryAsAgent`). Never a production dependency.
+  `openGrantEnvelopeAsAgent`, `openAgentDiscoveryAsAgent` with a wrapped Vault Discovery key,
+  `buildAgentSubmission`, `resignAgentSubmission`). Never a production dependency.
 
 ### Size
 
