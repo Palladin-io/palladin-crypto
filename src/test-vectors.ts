@@ -3,9 +3,7 @@
  * takes caller-supplied randomness. The published package never imports this module and its
  * embedded core has none of these exports.
  */
-import * as bindings from './core/generated-test/palladin_crypto_wasm.js'
-import { WASM_BASE64 } from './core/generated-test/wasm-bytes'
-import { rethrow } from './core/wasm'
+import { testVectorsCall as call } from './testing/test-core'
 import { KeyWrapperError, type KeyWrapperErrorCode } from './key-wrapper/registry'
 import { signatureSuiteError } from './signature-suite/suites/ed25519-mldsa65-v1'
 
@@ -15,24 +13,6 @@ const keyWrapperError = (kind: string, detail: string): Error | undefined =>
 
 const XWING_PUBLIC_KEY_BYTES = 1216
 const XWING_CIPHERTEXT_BYTES = 1120
-
-let initialized = false
-
-function core(): typeof bindings {
-  if (!initialized) {
-    bindings.initSync({ module: Uint8Array.from(atob(WASM_BASE64), (character) => character.charCodeAt(0)) })
-    initialized = true
-  }
-  return bindings
-}
-
-function call<T>(operation: (vectors: typeof bindings) => T, custom?: (kind: string, detail: string) => Error | undefined): T {
-  try {
-    return operation(core())
-  } catch (error) {
-    return rethrow(error, custom)
-  }
-}
 
 export function xwingEncapsulateWithRandomness(publicKey: Uint8Array, randomness: Uint8Array): { kemCiphertext: Uint8Array, sharedSecret: Uint8Array } {
   if (publicKey.length !== XWING_PUBLIC_KEY_BYTES) throw new RangeError('Invalid X-Wing public key length')
@@ -94,3 +74,4 @@ export function x25519SeedKeyPair(seed: Uint8Array): { publicKey: Uint8Array, pr
   const pair = call((vectors) => vectors.x25519SeedKeyPair(seed))
   return { privateKey: pair.slice(0, 32), publicKey: pair.slice(32) }
 }
+

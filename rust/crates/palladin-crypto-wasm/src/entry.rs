@@ -435,32 +435,89 @@ pub fn pairing_assert_scanned_recipient(
 
 use palladin_crypto::inject_session::{self, ReadyInput};
 
-/// The 112-byte session material after the host signature and session id verify.
-#[wasm_bindgen(js_name = injectAcceptReady)]
-#[allow(clippy::too_many_arguments)]
-pub fn inject_accept_ready(
-    extension_origin: &str,
-    extension_nonce: &[u8],
-    extension_kem_seed: &[u8],
-    host_nonce: &[u8],
-    kem_ciphertext: &[u8],
-    host_signing_public_key: &[u8],
-    signature: &[u8],
-    session_id: &str,
-) -> Result<Vec<u8>, JsError> {
-    let input = ReadyInput {
-        extension_origin,
-        extension_nonce,
-        extension_kem_seed,
-        host_nonce,
-        kem_ciphertext,
-        host_signing_public_key,
-        signature,
-        session_id,
-    };
-    inject_session::accept_ready(&input)
-        .map(|(_, material)| material.to_vec())
-        .map_err(core_error)
+/// The extension's one-time X-Wing key for one inject session; the seed stays in the core and
+/// is consumed by `acceptReady` (or zeroed by `free()`).
+#[wasm_bindgen]
+pub struct InjectClientKeys {
+    seed: Option<Zeroizing<Vec<u8>>>,
+    public_key: Vec<u8>,
+}
+
+impl InjectClientKeys {
+    fn from_seed_bytes(seed: Zeroizing<Vec<u8>>) -> Result<Self, JsError> {
+        let public_key = palladin_crypto_primitives::xwing::XWingKeyPair::from_seed(&seed)
+            .map_err(|_| error("InjectChannelError", "binding"))?
+            .public_key()
+            .to_vec();
+        Ok(Self {
+            seed: Some(seed),
+            public_key,
+        })
+    }
+}
+
+#[wasm_bindgen]
+impl InjectClientKeys {
+    pub fn generate() -> Result<InjectClientKeys, JsError> {
+        let seed = palladin_crypto_primitives::rng::array::<32>()
+            .map_err(|_| error("Error", "randomness unavailable"))?;
+        Self::from_seed_bytes(Zeroizing::new(seed.to_vec()))
+    }
+
+    /// Only to reproduce the shared protocol vectors.
+    #[cfg(feature = "test-vectors")]
+    #[wasm_bindgen(js_name = fromSeed)]
+    pub fn from_seed(seed: Vec<u8>) -> Result<InjectClientKeys, JsError> {
+        Self::from_seed_bytes(Zeroizing::new(seed))
+    }
+
+    #[wasm_bindgen(getter, js_name = publicKey)]
+    #[must_use]
+    pub fn public_key(&self) -> Vec<u8> {
+        self.public_key.clone()
+    }
+
+    /// The session keys after the host signature and session id verify; the seed is consumed
+    /// whether or not the ready frame is accepted.
+    #[wasm_bindgen(js_name = acceptReady)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn accept_ready(
+        &mut self,
+        extension_origin: &str,
+        extension_nonce: &[u8],
+        host_nonce: &[u8],
+        kem_ciphertext: &[u8],
+        host_signing_public_key: &[u8],
+        signature: &[u8],
+        session_id: &str,
+    ) -> Result<InjectChannelKeys, JsError> {
+        let seed = self
+            .seed
+            .take()
+            .ok_or_else(|| error("InjectChannelError", "disposed"))?;
+        let input = ReadyInput {
+            extension_origin,
+            extension_nonce,
+            extension_kem_seed: &seed,
+            host_nonce,
+            kem_ciphertext,
+            host_signing_public_key,
+            signature,
+            session_id,
+        };
+        let (session_id, material) = inject_session::accept_ready(&input).map_err(core_error)?;
+        Ok(InjectChannelKeys {
+            material,
+            session_id,
+        })
+    }
+}
+
+/// The directional keys and nonce bases of one accepted inject session; `free()` zeroes them.
+#[wasm_bindgen]
+pub struct InjectChannelKeys {
+    material: Zeroizing<Vec<u8>>,
+    session_id: String,
 }
 
 fn sequence(value: &str) -> Result<u64, JsError> {
@@ -469,45 +526,42 @@ fn sequence(value: &str) -> Result<u64, JsError> {
         .map_err(|_| error("InjectChannelError", "frame"))
 }
 
-#[wasm_bindgen(js_name = injectSealFrame)]
-pub fn inject_seal_frame(
-    key: &[u8],
-    nonce_base: &[u8],
-    session_id: &str,
-    direction: &str,
-    sequence_text: &str,
-    plaintext: &[u8],
-) -> Result<Vec<u8>, JsError> {
-    inject_session::seal_frame(
-        key,
-        nonce_base,
-        session_id,
-        direction,
-        sequence(sequence_text)?,
-        plaintext,
-    )
-    .map_err(core_error)
-}
+#[wasm_bindgen]
+impl InjectChannelKeys {
+    #[wasm_bindgen(getter, js_name = sessionId)]
+    #[must_use]
+    pub fn session_id(&self) -> String {
+        self.session_id.clone()
+    }
 
-#[wasm_bindgen(js_name = injectOpenFrame)]
-pub fn inject_open_frame(
-    key: &[u8],
-    nonce_base: &[u8],
-    session_id: &str,
-    direction: &str,
-    sequence_text: &str,
-    ciphertext: &[u8],
-) -> Result<Vec<u8>, JsError> {
-    inject_session::open_frame(
-        key,
-        nonce_base,
-        session_id,
-        direction,
-        sequence(sequence_text)?,
-        ciphertext,
-    )
-    .map(|plaintext| plaintext.to_vec())
-    .map_err(core_error)
+    /// An extension-to-host frame.
+    #[wasm_bindgen(js_name = sealFrame)]
+    pub fn seal_frame(&self, sequence_text: &str, plaintext: &[u8]) -> Result<Vec<u8>, JsError> {
+        inject_session::seal_frame(
+            &self.material[32..64],
+            &self.material[88..112],
+            &self.session_id,
+            "extension-to-host",
+            sequence(sequence_text)?,
+            plaintext,
+        )
+        .map_err(core_error)
+    }
+
+    /// A host-to-extension frame.
+    #[wasm_bindgen(js_name = openFrame)]
+    pub fn open_frame(&self, sequence_text: &str, ciphertext: &[u8]) -> Result<Vec<u8>, JsError> {
+        inject_session::open_frame(
+            &self.material[..32],
+            &self.material[64..88],
+            &self.session_id,
+            "host-to-extension",
+            sequence(sequence_text)?,
+            ciphertext,
+        )
+        .map(|plaintext| plaintext.to_vec())
+        .map_err(core_error)
+    }
 }
 
 use palladin_crypto::key_wrapper_api::RecipientPublication;
@@ -769,22 +823,6 @@ pub fn shared_unlock_transcript(
 }
 
 /// `nonce(24) || ciphertext(48)` under a fresh nonce.
-#[wasm_bindgen(js_name = sharedUnlockSeal)]
-pub fn shared_unlock_seal(
-    shared_secret: &[u8],
-    transcript: &[u8],
-    direction: &str,
-    master_key: &SecretKeyHandle,
-) -> Result<Vec<u8>, JsError> {
-    shared_unlock::seal(
-        shared_secret,
-        transcript,
-        direction,
-        master_key.bytes(&[KeyKind::MasterKey])?,
-    )
-    .map_err(shared_unlock_error)
-}
-
 #[wasm_bindgen(js_name = sharedUnlockCheckEnvelope)]
 pub fn shared_unlock_check_envelope(
     envelope_json: &str,
@@ -802,23 +840,152 @@ pub fn shared_unlock_check_envelope(
     .map_err(shared_unlock_error)
 }
 
-#[wasm_bindgen(js_name = sharedUnlockOpenEnvelope)]
-pub fn shared_unlock_open_envelope(
-    seed: &[u8],
-    envelope_json: &str,
-    expected_json: &str,
-    recipient_public_key: &str,
-    authorized_hash_json: &str,
-) -> Result<SecretKeyHandle, JsError> {
-    shared_unlock::open_envelope(
-        seed,
-        &json(envelope_json),
-        &json(expected_json),
-        recipient_public_key,
-        &json(authorized_hash_json),
-    )
-    .map_err(shared_unlock_error)
-    .and_then(|plaintext| SecretKeyHandle::wrap(KeyKind::MasterKey, plaintext))
+/// The recipient's one-time X-Wing key for one shared unlock; the seed stays in the core and is
+/// consumed by `open` (or zeroed by `free()`).
+#[wasm_bindgen]
+pub struct SharedUnlockRecipientKeys {
+    seed: Option<Zeroizing<Vec<u8>>>,
+    public_key: String,
+}
+
+impl SharedUnlockRecipientKeys {
+    fn from_seed_bytes(seed: Zeroizing<Vec<u8>>) -> Result<Self, JsError> {
+        let public_key = palladin_crypto_primitives::xwing::XWingKeyPair::from_seed(&seed)
+            .map_err(|_| shared_unlock_error("shape"))?
+            .public_key()
+            .to_vec();
+        Ok(Self {
+            seed: Some(seed),
+            public_key: palladin_crypto::encoding::to_base64_url(&public_key),
+        })
+    }
+}
+
+#[wasm_bindgen]
+impl SharedUnlockRecipientKeys {
+    pub fn generate() -> Result<SharedUnlockRecipientKeys, JsError> {
+        let seed = palladin_crypto_primitives::rng::array::<32>()
+            .map_err(|_| error("Error", "randomness unavailable"))?;
+        Self::from_seed_bytes(Zeroizing::new(seed.to_vec()))
+    }
+
+    /// Only to reproduce the shared protocol vectors.
+    #[cfg(feature = "test-vectors")]
+    #[wasm_bindgen(js_name = fromSeed)]
+    pub fn from_seed(seed: Vec<u8>) -> Result<SharedUnlockRecipientKeys, JsError> {
+        Self::from_seed_bytes(Zeroizing::new(seed))
+    }
+
+    /// Base64url X-Wing public key.
+    #[wasm_bindgen(getter, js_name = publicKey)]
+    #[must_use]
+    pub fn public_key(&self) -> String {
+        self.public_key.clone()
+    }
+
+    /// The Master Key of a checked envelope; the seed is consumed whether or not it opens.
+    pub fn open(
+        &mut self,
+        envelope_json: &str,
+        expected_json: &str,
+        authorized_hash_json: &str,
+    ) -> Result<SecretKeyHandle, JsError> {
+        let seed = self
+            .seed
+            .take()
+            .ok_or_else(|| shared_unlock_error("state"))?;
+        shared_unlock::open_envelope(
+            &seed,
+            &json(envelope_json),
+            &json(expected_json),
+            &self.public_key,
+            &json(authorized_hash_json),
+        )
+        .map_err(shared_unlock_error)
+        .and_then(|plaintext| SecretKeyHandle::wrap(KeyKind::MasterKey, plaintext))
+    }
+}
+
+/// The source's encapsulation to one recipient key; the shared secret stays in the core and is
+/// consumed by `seal` (or zeroed by `free()`).
+#[wasm_bindgen]
+pub struct SharedUnlockSourceKeys {
+    shared_secret: Option<Zeroizing<[u8; 32]>>,
+    kem_ciphertext: String,
+}
+
+impl SharedUnlockSourceKeys {
+    fn from_encapsulation(
+        encapsulated: Result<
+            (
+                [u8; palladin_crypto_primitives::xwing::CIPHERTEXT_BYTES],
+                Zeroizing<[u8; 32]>,
+            ),
+            palladin_crypto_primitives::PrimitiveError,
+        >,
+    ) -> Result<Self, JsError> {
+        let (ciphertext, shared) = encapsulated.map_err(|_| shared_unlock_error("public-key"))?;
+        Ok(Self {
+            shared_secret: Some(shared),
+            kem_ciphertext: palladin_crypto::encoding::to_base64_url(&ciphertext),
+        })
+    }
+}
+
+#[wasm_bindgen]
+impl SharedUnlockSourceKeys {
+    /// Rejects a recipient key with another length or failing the FIPS 203 modulus check.
+    pub fn encapsulate(recipient_public_key: &[u8]) -> Result<SharedUnlockSourceKeys, JsError> {
+        Self::from_encapsulation(palladin_crypto_primitives::xwing::encapsulate(
+            recipient_public_key,
+        ))
+    }
+
+    /// Only to reproduce the shared protocol vectors.
+    #[cfg(feature = "test-vectors")]
+    #[wasm_bindgen(js_name = encapsulateWithRandomness)]
+    pub fn encapsulate_with_randomness(
+        recipient_public_key: &[u8],
+        randomness: &[u8],
+    ) -> Result<SharedUnlockSourceKeys, JsError> {
+        let randomness: [u8; palladin_crypto_primitives::xwing::ENCAPSULATION_RANDOMNESS_BYTES] =
+            randomness
+                .try_into()
+                .map_err(|_| shared_unlock_error("shape"))?;
+        Self::from_encapsulation(
+            palladin_crypto_primitives::xwing::encapsulate_deterministic(
+                recipient_public_key,
+                &randomness,
+            ),
+        )
+    }
+
+    /// Base64url X-Wing ciphertext.
+    #[wasm_bindgen(getter, js_name = kemCiphertext)]
+    #[must_use]
+    pub fn kem_ciphertext(&self) -> String {
+        self.kem_ciphertext.clone()
+    }
+
+    /// `nonce || ciphertext` of the Master Key; the shared secret is consumed.
+    pub fn seal(
+        &mut self,
+        transcript: &[u8],
+        direction: &str,
+        master_key: &SecretKeyHandle,
+    ) -> Result<Vec<u8>, JsError> {
+        let shared = self
+            .shared_secret
+            .take()
+            .ok_or_else(|| shared_unlock_error("state"))?;
+        shared_unlock::seal(
+            shared.as_slice(),
+            transcript,
+            direction,
+            master_key.bytes(&[KeyKind::MasterKey])?,
+        )
+        .map_err(shared_unlock_error)
+    }
 }
 
 use palladin_crypto::entry_share;

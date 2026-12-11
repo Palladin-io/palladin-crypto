@@ -1,6 +1,5 @@
 import { fromBase64Url, toBase64Url } from './encoding'
-import { call, coreReady } from './core/wasm'
-import { generateXWingSeed, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
+import { coreReady, rethrow } from './core/wasm'
 import { SIGNATURE_SUITE } from './signature-suite/registry'
 
 /**
@@ -132,6 +131,29 @@ export function parseInjectSessionOffer(value: unknown): InjectSessionOffer {
 
 
 
+/** The core's session objects; the extension KEM seed and the session keys never leave them. */
+export interface InjectChannelKeysObject {
+  sealFrame(sequence: string, plaintext: Uint8Array): Uint8Array
+  openFrame(sequence: string, ciphertext: Uint8Array): Uint8Array
+  free(): void
+}
+export interface InjectClientKeysObject {
+  readonly publicKey: Uint8Array
+  acceptReady(
+    extensionOrigin: string, extensionNonce: Uint8Array, hostNonce: Uint8Array, kemCiphertext: Uint8Array,
+    hostSigningPublicKey: Uint8Array, signature: Uint8Array, sessionId: string,
+  ): InjectChannelKeysObject
+  free(): void
+}
+
+function guarded<T>(operation: () => T): T {
+  try {
+    return operation()
+  } catch (error) {
+    return rethrow(error, injectError)
+  }
+}
+
 class SecureChannel implements InjectSecureChannel {
   private outboundSequence = 0n
   private inboundSequence = 0n
@@ -139,10 +161,7 @@ class SecureChannel implements InjectSecureChannel {
 
   constructor(
     private readonly sessionId: string,
-    private readonly outboundKey: Uint8Array,
-    private readonly inboundKey: Uint8Array,
-    private readonly outboundNonceBase: Uint8Array,
-    private readonly inboundNonceBase: Uint8Array,
+    private readonly keys: InjectChannelKeysObject,
   ) {}
 
   async seal(plaintext: Uint8Array): Promise<InjectSecureFrame> {
@@ -150,21 +169,17 @@ class SecureChannel implements InjectSecureChannel {
     if (!(plaintext instanceof Uint8Array) || plaintext.length < 1 || plaintext.length > MAX_PLAINTEXT_BYTES) {
       throw new TypeError('Secure-frame plaintext exceeds the permitted size')
     }
-    await coreReady()
+    await Promise.resolve()
     this.assertActive()
     const sequence = this.outboundSequence
-    {
-      const ciphertext = call((core) => core.injectSealFrame(
-        this.outboundKey, this.outboundNonceBase, this.sessionId, 'extension-to-host', sequence.toString(10), plaintext,
-      ), injectError)
-      this.outboundSequence += 1n
-      return {
-        protocol: INJECT_PROVIDER_SESSION_PROTOCOL,
-        type: 'secure',
-        sessionId: this.sessionId,
-        sequence: sequence.toString(10),
-        ciphertext: toBase64Url(ciphertext),
-      }
+    const ciphertext = guarded(() => this.keys.sealFrame(sequence.toString(10), plaintext))
+    this.outboundSequence += 1n
+    return {
+      protocol: INJECT_PROVIDER_SESSION_PROTOCOL,
+      type: 'secure',
+      sessionId: this.sessionId,
+      sequence: sequence.toString(10),
+      ciphertext: toBase64Url(ciphertext),
     }
   }
 
@@ -184,12 +199,10 @@ class SecureChannel implements InjectSecureChannel {
       fail('frame')
     }
     try {
-      await coreReady()
+      await Promise.resolve()
       this.assertActive()
       if (sequence !== this.inboundSequence) fail('frame')
-      const plaintext = call((core) => core.injectOpenFrame(
-        this.inboundKey, this.inboundNonceBase, this.sessionId, 'host-to-extension', sequence.toString(10), ciphertext,
-      ), injectError)
+      const plaintext = guarded(() => this.keys.openFrame(sequence.toString(10), ciphertext))
       this.inboundSequence += 1n
       return plaintext
     } finally {
@@ -200,10 +213,7 @@ class SecureChannel implements InjectSecureChannel {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    this.outboundKey.fill(0)
-    this.inboundKey.fill(0)
-    this.outboundNonceBase.fill(0)
-    this.inboundNonceBase.fill(0)
+    this.keys.free()
   }
 
   private assertActive(): void {
@@ -217,41 +227,46 @@ class SecureChannel implements InjectSecureChannel {
 
 /**
  * Creates the browser side of the authenticated native-host session. The extension's X-Wing seed
- * lives in RAM until acceptReady or dispose.
+ * is generated and kept in the core until acceptReady or dispose.
  */
 export async function createInjectClientSession(options: CreateInjectClientSessionOptions): Promise<InjectClientSession> {
   const core = await coreReady()
-  return createInjectClientSessionWithMaterial(options, await generateXWingSeed(), core.randomBytes(NONCE_BYTES))
+  return createInjectClientSessionFromKeys(options, guarded(() => core.InjectClientKeys.generate()), core.randomBytes(NONCE_BYTES))
 }
 
-/** Fixed material exists only to reproduce the shared protocol vectors; production uses {@link createInjectClientSession}. */
-export async function createInjectClientSessionWithMaterial(
+/** The session over core-held keys; fixed keys exist only in the test-vectors build. */
+export async function createInjectClientSessionFromKeys(
   options: CreateInjectClientSessionOptions,
-  kemSeed: Uint8Array,
+  keys: InjectClientKeysObject,
   extensionNonce: Uint8Array,
 ): Promise<InjectClientSession> {
-  if (typeof options !== 'object' || options === null || Object.keys(options).sort().join(',') !== 'extensionOrigin,offer') {
-    throw new TypeError('Invalid inject client options')
-  }
-  if (!EXTENSION_ORIGIN.test(options.extensionOrigin)) throw new TypeError('Invalid browser extension origin')
-  const offer = parseInjectSessionOffer(options.offer)
-  const hostSigningPublicKey = exactBytes(offer.hostSigningPublicKey, HOST_PUBLIC_KEY_BYTES)
-  const core = await coreReady()
-  const extensionKemPublicKey = xwingPublicKey(kemSeed)
-  const openFrame: InjectSessionOpen = {
-    protocol: INJECT_PROVIDER_SESSION_PROTOCOL,
-    type: 'session.open',
-    extensionNonce: toBase64Url(extensionNonce),
-    extensionKemPublicKey: toBase64Url(extensionKemPublicKey),
-  }
   let disposed = false
   let accepting = false
-
   const dispose = (): void => {
     if (disposed) return
     disposed = true
-    wipeBytes(kemSeed)
-    wipeBytes(extensionNonce)
+    keys.free()
+    extensionNonce.fill(0)
+  }
+  let openFrame: InjectSessionOpen
+  let hostSigningPublicKey: Uint8Array
+  try {
+    if (typeof options !== 'object' || options === null || Object.keys(options).sort().join(',') !== 'extensionOrigin,offer') {
+      throw new TypeError('Invalid inject client options')
+    }
+    if (!EXTENSION_ORIGIN.test(options.extensionOrigin)) throw new TypeError('Invalid browser extension origin')
+    const offer = parseInjectSessionOffer(options.offer)
+    hostSigningPublicKey = exactBytes(offer.hostSigningPublicKey, HOST_PUBLIC_KEY_BYTES)
+    await Promise.resolve()
+    openFrame = {
+      protocol: INJECT_PROVIDER_SESSION_PROTOCOL,
+      type: 'session.open',
+      extensionNonce: toBase64Url(extensionNonce),
+      extensionKemPublicKey: toBase64Url(keys.publicKey),
+    }
+  } catch (error) {
+    dispose()
+    throw error
   }
 
   return {
@@ -271,29 +286,18 @@ export async function createInjectClientSessionWithMaterial(
         exactBytes(ready.sessionId, 32)
         try {
           // Signature verification was asynchronous; a concurrent second ready frame must still see `accepting`.
-          await coreReady()
+          await Promise.resolve()
           if (disposed) fail('disposed')
-          const material = call((core) => core.injectAcceptReady(
-            options.extensionOrigin, extensionNonce, kemSeed, hostNonce, kemCiphertext, hostSigningPublicKey, signature,
+          const channelKeys = guarded(() => keys.acceptReady(
+            options.extensionOrigin, extensionNonce, hostNonce, kemCiphertext, hostSigningPublicKey, signature,
             ready.sessionId as string,
-          ), injectError)
-          try {
-            const channel = new SecureChannel(
-              ready.sessionId as string,
-              material.slice(32, 64),
-              material.slice(0, 32),
-              material.slice(88, 112),
-              material.slice(64, 88),
-            )
-            dispose()
-            return channel
-          } finally {
-            wipeBytes(material)
-          }
+          ))
+          dispose()
+          return new SecureChannel(ready.sessionId as string, channelKeys)
         } finally {
-          wipeBytes(hostNonce)
-          wipeBytes(kemCiphertext)
-          wipeBytes(signature)
+          hostNonce.fill(0)
+          kemCiphertext.fill(0)
+          signature.fill(0)
         }
       } catch (error) {
         dispose()
@@ -302,8 +306,4 @@ export async function createInjectClientSessionWithMaterial(
     },
     dispose,
   }
-}
-
-function wipeBytes(bytes: Uint8Array): void {
-  bytes.fill(0)
 }

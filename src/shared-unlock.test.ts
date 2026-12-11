@@ -11,32 +11,44 @@ import {
 } from './shared-unlock'
 import type { SharedUnlockContext, SharedUnlockEnvelope } from './shared-unlock'
 
+type Tracked = { freed: boolean }
 const kem = vi.hoisted(() => ({
   seed: null as Uint8Array | null,
   randomness: null as Uint8Array | null,
-  lastSeed: null as Uint8Array | null,
-  lastSharedSecret: null as Uint8Array | null,
+  sourceInTestCore: false,
+  lastRecipient: null as { freed: boolean } | null,
+  lastSource: null as { freed: boolean } | null,
 }))
-// Test-only deterministic X-Wing inputs reproduce the protocol fixtures; production uses fresh randomness.
-vi.mock('./key-wrapper/suites/xwing-kem', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./key-wrapper/suites/xwing-kem')>()
-  const { xwingEncapsulateWithRandomness } = await import('./test-vectors')
+function track<T extends { free(): void }>(keys: T): T & Tracked {
+  const tracked = keys as T & Tracked
+  const free = keys.free.bind(keys)
+  tracked.freed = false
+  tracked.free = () => { tracked.freed = true; free() }
+  return tracked
+}
+// Test-only deterministic X-Wing inputs reproduce the protocol fixtures; production keys come from the core.
+vi.mock('./shared-unlock-keys', async (importOriginal) => {
+  const { sharedUnlockKeys: actual } = await importOriginal<typeof import('./shared-unlock-keys')>()
+  const vectors = await import('./testing/protocol-vectors')
   return {
-    ...actual,
-    generateXWingSeed: async () => {
-      const seed = kem.seed ?? await actual.generateXWingSeed()
-      kem.seed = null
-      kem.lastSeed = seed
-      return seed
-    },
-    xwingEncapsulate: async (publicKey: Uint8Array) => {
-      const randomness = kem.randomness
-      kem.randomness = null
-      const result = randomness
-        ? xwingEncapsulateWithRandomness(publicKey, randomness)
-        : await actual.xwingEncapsulate(publicKey)
-      kem.lastSharedSecret = result.sharedSecret
-      return result
+    sharedUnlockKeys: {
+      recipient: () => {
+        const seed = kem.seed
+        kem.seed = null
+        const keys = track(seed ? vectors.sharedUnlockRecipientKeysFromSeed(seed) : actual.recipient())
+        kem.lastRecipient = keys
+        return keys
+      },
+      source: (publicKey: Uint8Array) => {
+        const randomness = kem.randomness
+        kem.randomness = null
+        kem.sourceInTestCore = randomness !== null
+        const keys = track(randomness ? vectors.sharedUnlockSourceKeysWithRandomness(publicKey, randomness) : actual.source(publicKey))
+        kem.lastSource = keys
+        return keys
+      },
+      importMasterKey: (bytes: Uint8Array) =>
+        kem.sourceInTestCore ? vectors.importTestVectorsMasterKey(bytes) : actual.importMasterKey(bytes),
     },
   }
 })
@@ -72,7 +84,7 @@ interface SealCase {
 }
 const fixture = rawFixture as unknown as { positive: Vector[] }
 const negative = rawNegative as unknown as { transport: TransportCase[]; seal: SealCase[] }
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); kem.seed = null; kem.randomness = null })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); kem.seed = null; kem.randomness = null; kem.sourceInTestCore = false })
 const bytes = fromBase64Url
 const codeOf = async (action: () => unknown): Promise<string> => {
   try { await action(); return 'accepted' } catch (error) {
@@ -103,7 +115,7 @@ for (const vector of fixture.positive) {
       expect(offer.publicKey).toBe(recipientPublicKey)
       const masterKey = await offer.bind(expected, vector.transcriptHash).open(vector.envelope)
       expect(toBase64Url(masterKey)).toBe(vector.synthetic.masterKey)
-      expect(kem.lastSeed!.every(byte => byte === 0)).toBe(true)
+      expect(kem.lastRecipient!.freed).toBe(true)
       masterKey.fill(0)
     })
     it('seals the golden envelope under a fresh nonce and wipes its shared secret without changing the caller MK', async () => {
@@ -119,14 +131,14 @@ for (const vector of fixture.positive) {
       const resealed = sharedUnlockSealWithNonce(bytes(vector.sharedSecret), bytes(vector.transcript), expected.direction, masterKey, bytes(goldenNonce))
       expect(toBase64Url(resealed.subarray(24))).toBe(goldenCiphertext)
       expect(masterKey).toEqual(bytes(vector.synthetic.masterKey))
-      expect(kem.lastSharedSecret!.every(byte => byte === 0)).toBe(true)
+      expect(kem.lastSource!.freed).toBe(true)
       expect(await codeOf(() => source.seal(masterKey))).toBe('state')
     })
     it('source refuses a transcript hash Identity did not compute for its KEM ciphertext', async () => {
       const other = fixture.positive.find(item => item.name !== vector.name)!
       const offer = await sourceOffer()
       expect(await codeOf(() => offer.bind(expected, other.transcriptHash))).toBe('binding')
-      expect(kem.lastSharedSecret!.every(byte => byte === 0)).toBe(true)
+      expect(kem.lastSource!.freed).toBe(true)
       expect(await codeOf(() => offer.bind(expected, vector.transcriptHash))).toBe('cancelled')
     })
     it('round-trips with fresh randomness', async () => {
@@ -294,6 +306,6 @@ describe('offers before Identity authorization', () => {
     const disposed = await createSharedUnlockRecipientOffer({ assertCurrent: () => {}, now: clock })
     disposed.dispose()
     expect(await codeOf(() => disposed.bind(expected, vector.transcriptHash))).toBe('cancelled')
-    expect(kem.lastSeed!.every(byte => byte === 0)).toBe(true)
+    expect(kem.lastRecipient!.freed).toBe(true)
   })
 })

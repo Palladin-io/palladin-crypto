@@ -70,6 +70,11 @@ validation now runs in the core; `src/` is a thin facade. Mobile (Dart, through
 - **`credentialHost` returns a host only for an http(s) URL or a bare host** (`host`,
   `host:port/path`). Text with any other scheme (`mailto:`, `javascript:`, `foo://`) has no
   host, so a userinfo part can no longer turn it into one.
+- **One-time session secrets stay in the core.** The inject session's extension X-Wing seed
+  and its directional keys and nonce bases, the shared unlock recipient seed and the source's
+  KEM shared secret live in core objects; JavaScript holds only an object whose `free()`
+  zeroes them. The public functions are unchanged. The fixed-material inject session
+  (`createInjectClientSessionWithMaterial`) exists only in the repository's tests.
 - **Removed `sealGeneratorHistory`, `openGeneratorHistory`, `GENERATOR_HISTORY_MAX_BYTES`**
   and their types. No client uses the local generator history any more.
 - **The account private key is the Member private key** (`member-private-key`); there is no

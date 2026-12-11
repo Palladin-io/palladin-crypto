@@ -5,7 +5,10 @@
  */
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import * as current from '../src/inject-provider-channel'
+import * as currentChannel from '../src/inject-provider-channel'
+import { createInjectClientSessionWithMaterial } from '../src/testing/protocol-vectors'
+
+const current = { ...currentChannel, createInjectClientSessionWithMaterial }
 import * as reference from './reference/src/inject-provider-channel'
 import vectors from '../vectors/protocol/inject-provider/v2/vectors.json'
 import { RUNS, outcomeAsync, settings } from './harness'
