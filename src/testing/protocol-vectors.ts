@@ -3,7 +3,7 @@
  * Not part of `@palladin/crypto` or `@palladin/crypto-testing`.
  */
 import { createInjectClientSessionFromKeys, type CreateInjectClientSessionOptions, type InjectClientSession } from '../inject-provider-channel'
-import type { SharedUnlockMasterKey, SharedUnlockRecipientKeys, SharedUnlockSourceKeys } from '../shared-unlock-keys'
+import type { SharedUnlockRecipientKeys, SharedUnlockSourceKeys } from '../shared-unlock-keys'
 import { testVectorsCall as call } from './test-core'
 
 /** The inject client session over a fixed extension KEM seed and nonce. */
@@ -22,9 +22,4 @@ export function sharedUnlockRecipientKeysFromSeed(seed: Uint8Array): SharedUnloc
 
 export function sharedUnlockSourceKeysWithRandomness(recipientPublicKey: Uint8Array, randomness: Uint8Array): SharedUnlockSourceKeys {
   return call((vectors) => vectors.SharedUnlockSourceKeys.encapsulateWithRandomness(recipientPublicKey, randomness))
-}
-
-/** A Master Key in the test core, for the source keys above. */
-export function importTestVectorsMasterKey(bytes: Uint8Array): SharedUnlockMasterKey {
-  return call((vectors) => vectors.SecretKeyHandle.importBytes('master-key', bytes))
 }

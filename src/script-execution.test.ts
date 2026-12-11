@@ -1,35 +1,17 @@
 import { openScriptExecutionPackageAsAgent } from './test-vectors'
 import { describe, expect, it } from 'vitest'
-import { generateRecipientKeyPair } from './key-wrapper/key-wrapper'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
-
-import {
-  assertScriptExecutionPackage,
-  buildScriptExecutionManifest,
-  buildCanonicalScriptExecutionManifest,
-  buildScriptExecutionPackageBinding,
-  effectiveReturnResultToAgent,
-  encodeScriptExecutionManifest,
-  encodeScriptExecutionParameters,
-  openScriptExecutionPackage,
-  parseScriptExecutionManifest,
-  refreshScriptExecutionPackage,
-  refreshCanonicalScriptExecutionPackage,
-  refreshScriptExecutionPackageBinding,
-  sealScriptExecutionPackage,
-  sealCanonicalScriptExecutionPackage,
-  scriptExecutionDiscovery,
-  validateScriptExecutionParameters,
-  type ScriptExecutionAuthorizationV1,
-  type ScriptExecutionPackageScopeV1,
-} from './script-execution'
+import { assertScriptExecutionPackage, buildScriptExecutionManifest, buildCanonicalScriptExecutionManifest, buildScriptExecutionPackageBinding, effectiveReturnResultToAgent, encodeScriptExecutionManifest, encodeScriptExecutionParameters, parseScriptExecutionManifest, refreshScriptExecutionPackage, refreshCanonicalScriptExecutionPackage, refreshScriptExecutionPackageBinding, sealScriptExecutionPackage, sealCanonicalScriptExecutionPackage, scriptExecutionDiscovery, validateScriptExecutionParameters, type ScriptExecutionAuthorizationV1, type ScriptExecutionPackageScopeV1 } from './script-execution'
 import { encodeMemberSecret, parseGrantPayload, type MemberSecretV1 } from './current-vault-plaintext'
 import { loadSodium } from './testing/libsodium'
 import * as currentPlaintext from './current-vault-plaintext'
 import { wipe } from './sodium'
 import { fromBase64Url, toBase64Url } from './encoding'
 import { SIGNATURE_SUITE } from './signature-suite/registry'
-import { generateSigningKeyPair, signingKeyFingerprint } from './signature-suite/signature-suite'
+import { signingKeyFingerprint } from './signature-suite/signature-suite'
+import { generateRecipientKeyPair, generateSigningKeyPair } from './testing/legacy/bytes'
+import { importKey } from './testing/legacy/bytes'
+import { openScriptExecutionPackage } from './testing/legacy/script-execution'
 
 const organizationId = '11111111-1111-4111-8111-111111111111'
 const agentId = '22222222-2222-4222-8222-222222222222'
@@ -212,13 +194,13 @@ describe('Script execution package', () => {
     try {
       const input = { manifest: value, grantId: directAuthorization.grantId, packageRevision: '1',
         recipientAgentKeyVersion: 2, recipientAgentKey: recipient,
-        vaultSigningKeyVersion: 5, vaultSigningPrivateKey: signer.privateKey, entries }
+        vaultSigningKeyVersion: 5, vaultSigningPrivateKey: importKey('signing-private-key', signer.privateKey), entries }
       await expect(sealScriptExecutionPackage(input)).rejects.toThrow()
       let sealed = await sealCanonicalScriptExecutionPackage(input)
       if (mode === 'refresh') {
         const next = { ...value, scriptRevision: '8' }
-        await expect(refreshScriptExecutionPackage(sealed, next, entries, recipient, signer.privateKey)).rejects.toThrow()
-        sealed = await refreshCanonicalScriptExecutionPackage(sealed, next, entries, recipient, signer.privateKey)
+        await expect(refreshScriptExecutionPackage(sealed, next, entries, recipient, importKey('signing-private-key', signer.privateKey))).rejects.toThrow()
+        sealed = await refreshCanonicalScriptExecutionPackage(sealed, next, entries, recipient, importKey('signing-private-key', signer.privateKey))
         expect(sealed.packageRevision).toBe('2')
         expect(sealed.grantId).toBe(input.grantId)
       }
@@ -253,7 +235,7 @@ describe('Script execution package', () => {
     try {
       const sealed = await sealCanonicalScriptExecutionPackage({ manifest: manifest(), grantId: directAuthorization.grantId,
         packageRevision: '1', recipientAgentKeyVersion: 2, recipientAgentKey: recipient,
-        vaultSigningKeyVersion: 6, vaultSigningPrivateKey: signer.privateKey, vaultSigningPublication: publication, entries })
+        vaultSigningKeyVersion: 6, vaultSigningPrivateKey: importKey('signing-private-key', signer.privateKey), vaultSigningPublication: publication, entries })
       expect(sealed.signatureSuiteId).toBe(SIGNATURE_SUITE.ed25519MlDsa65)
       expect(sealed.vaultSigningKeyFingerprint).toBe(toBase64Url(signingKeyFingerprint(publication)))
       expect(fromBase64Url(sealed.producerSignature, 4096)).toHaveLength(3373)
@@ -267,7 +249,7 @@ describe('Script execution package', () => {
         .rejects.toThrow()
       await expect(sealCanonicalScriptExecutionPackage({ manifest: manifest(), grantId: directAuthorization.grantId,
         packageRevision: '1', recipientAgentKeyVersion: 2, recipientAgentKey: recipient,
-        vaultSigningKeyVersion: 7, vaultSigningPrivateKey: signer.privateKey, vaultSigningPublication: publication, entries: packageEntries() }))
+        vaultSigningKeyVersion: 7, vaultSigningPrivateKey: importKey('signing-private-key', signer.privateKey), vaultSigningPublication: publication, entries: packageEntries() }))
         .rejects.toThrow('does not match the signing key version')
     } finally {
       wipe(recipient.privateKey); wipe(signer.privateKey)
@@ -281,7 +263,7 @@ describe('Script execution package', () => {
     try {
       const sealed = await sealCanonicalScriptExecutionPackage({ manifest: manifest(), grantId: directAuthorization.grantId,
         packageRevision: '1', recipientAgentKeyVersion: 2, recipientAgentKey: recipient,
-        vaultSigningKeyVersion: 5, vaultSigningPrivateKey: signer.privateKey, entries: packageEntries() })
+        vaultSigningKeyVersion: 5, vaultSigningPrivateKey: importKey('signing-private-key', signer.privateKey), entries: packageEntries() })
       expect(sealed).not.toHaveProperty('signatureSuiteId')
       const hybrid = await generateSigningKeyPair(SIGNATURE_SUITE.ed25519MlDsa65)
       const publication = { signatureSuiteId: hybrid.signatureSuiteId, keyKind: 3, keyVersion: 5, publicKey: toBase64Url(hybrid.publicKey) }
@@ -420,7 +402,7 @@ describe('Script execution package', () => {
       recipientAgentKeyVersion: 2,
       recipientAgentKey: recipient,
       vaultSigningKeyVersion: 5,
-      vaultSigningPrivateKey: signer.privateKey,
+      vaultSigningPrivateKey: importKey('signing-private-key', signer.privateKey),
       entries: packageEntries(),
     })
 
@@ -453,7 +435,7 @@ describe('Script execution package', () => {
       nextManifest,
       packageEntries(),
       recipient,
-      signer.privateKey,
+      importKey('signing-private-key', signer.privateKey),
     )
     expect(refreshed.grantId).toBe(sealed.grantId)
     expect(refreshed.packageRevision).toBe('2')
@@ -471,7 +453,7 @@ describe('Script execution package', () => {
     const input = {
       manifest: manifest(), grantId: directAuthorization.grantId, packageRevision: '1',
       recipientAgentKeyVersion: 1, recipientAgentKey: recipient,
-      vaultSigningKeyVersion: 5, vaultSigningPrivateKey: signer.privateKey, entries: packageEntries(),
+      vaultSigningKeyVersion: 5, vaultSigningPrivateKey: importKey('signing-private-key', signer.privateKey), entries: packageEntries(),
     }
     const legacyAgent = sodium.crypto_box_keypair()
     await expect(sealScriptExecutionPackage({
@@ -498,7 +480,7 @@ describe('Script execution package', () => {
       recipientAgentKeyVersion: 1,
       recipientAgentKey: recipient,
       vaultSigningKeyVersion: 5,
-      vaultSigningPrivateKey: signer.privateKey,
+      vaultSigningPrivateKey: importKey('signing-private-key', signer.privateKey),
       entries: packageEntries().slice(0, -1),
     })).rejects.toThrow(/incomplete/)
 
@@ -509,7 +491,7 @@ describe('Script execution package', () => {
       recipientAgentKeyVersion: 1,
       recipientAgentKey: recipient,
       vaultSigningKeyVersion: 5,
-      vaultSigningPrivateKey: signer.privateKey,
+      vaultSigningPrivateKey: importKey('signing-private-key', signer.privateKey),
       entries: packageEntries(),
     })
     await expect(openScriptExecutionPackage(sealed, attacker, {

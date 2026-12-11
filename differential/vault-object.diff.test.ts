@@ -9,6 +9,8 @@ import * as referenceIndex from './reference/src/index'
 import * as currentSignatures from '../src/vault-v2-signatures'
 import * as referenceSignatures from './reference/src/vault-v2-signatures'
 import { RUNS, exact, outcome, settings, uuid } from './harness'
+import * as legacy from '../src/testing/legacy/compat'
+import { importKey } from '../src/testing/legacy/bytes'
 
 const leaf = fc.oneof(
   { weight: 6, arbitrary: fc.oneof(fc.string({ unit: 'grapheme', maxLength: 8 }), fc.nat(), fc.boolean(), fc.constant(null)) },
@@ -25,7 +27,7 @@ const publication = fc.record({
   publicKey: fc.oneof(exact(32).map((key) => reference.toBase64Url(key)), exact(1984).map((key) => reference.toBase64Url(key)), fc.constant('AA')),
 })
 
-const current = { ...currentIndex, ...currentSignatures }
+const current = { ...currentIndex, ...currentSignatures, deriveApproverHybridSigningKey: legacy.deriveApproverHybridSigningKey }
 const reference = { ...referenceIndex, ...referenceSignatures }
 for (const name of ['canonicalizeVaultJson', 'vaultSignatureInput', 'vaultSigningKeyContinuityTranscript', 'deriveApproverHybridSigningKey'] as const) {
   if (typeof current[name] !== 'function' || typeof reference[name] !== 'function') throw new Error(`${name} is not exported`)
@@ -45,7 +47,7 @@ describe('Vault signed objects', () => {
         const scope = { organizationId, vaultId }
         expect(outcome(() => current.vaultSigningKeyContinuityTranscript(scope, previous as never, next as never)))
           .toEqual(outcome(() => reference.vaultSigningKeyContinuityTranscript(scope, previous as never, next as never)))
-        expect(outcome(() => current.deriveApproverHybridSigningKey(root, organizationId, version)))
+        expect(outcome(() => current.deriveApproverHybridSigningKey(importKey('signing-private-key', root), organizationId, version)))
           .toEqual(outcome(() => reference.deriveApproverHybridSigningKey(root, organizationId, version)))
       }), settings(RUNS))
   })

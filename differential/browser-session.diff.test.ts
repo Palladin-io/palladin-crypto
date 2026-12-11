@@ -7,7 +7,8 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import * as current from '../src/browser-session-envelope'
 import * as reference from './reference/src/browser-session-envelope'
-import { RUNS, exact, outcome, outcomeAsync, settings } from './harness'
+import { RUNS, exact, outcome, outcomeAsync, settings , keyFor } from './harness'
+import { importKey } from '../src/testing/legacy/bytes'
 
 const base = {
   apiUrl: 'https://api.example.test/v1', accountId: '11111111-1111-4111-8111-111111111111', clientId: 'abcdefghijklmnop',
@@ -34,7 +35,7 @@ describe('browser session envelope', () => {
         const p = withPolicy ? policy : {}
         const plaintext = new Uint8Array([1, 2, 3])
         const masterKey = new Uint8Array(32).fill(7)
-        const left = await outcomeAsync(() => current.sealBrowserSessionEnvelope(plaintext, masterKey, context as never, p))
+        const left = await outcomeAsync(() => current.sealBrowserSessionEnvelope(plaintext, importKey('master-key', masterKey), context as never, p))
         const right = await outcomeAsync(() => reference.sealBrowserSessionEnvelope(plaintext, masterKey, context as never, p))
         expect(left.ok).toBe(right.ok)
         if (!left.ok) {
@@ -56,10 +57,10 @@ describe('browser session envelope', () => {
     await fc.assert(fc.asyncProperty(fc.constantFrom('current', 'reference'), fc.uint8Array({ minLength: 1, maxLength: 64 }), exact(32),
       fc.boolean(), fc.constantFrom<unknown>(999, 1000, 1999, 2000, -1, 1.5, NaN),
       async (side, plaintext, masterKey, wrongKey, now) => {
-        const sealed = await (side === 'current' ? current : reference).sealBrowserSessionEnvelope(plaintext, masterKey, base)
+        const sealed = await (side === 'current' ? current : reference).sealBrowserSessionEnvelope(plaintext, keyFor(side === 'current', 'master-key', masterKey), base)
         const key = wrongKey ? masterKey.map((byte, index) => (index === 0 ? byte ^ 1 : byte)) : masterKey
         const options = { now: () => now as number }
-        expect(await outcomeAsync(() => current.openBrowserSessionEnvelope(sealed, key, options)))
+        expect(await outcomeAsync(() => current.openBrowserSessionEnvelope(sealed, importKey('master-key', key), options)))
           .toEqual(await outcomeAsync(() => reference.openBrowserSessionEnvelope(sealed, key, options)))
       }), settings(Math.min(RUNS, 2_000)))
   })

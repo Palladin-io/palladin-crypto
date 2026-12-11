@@ -6,7 +6,9 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import * as current from '../src/index'
 import * as reference from './reference/src/index'
-import { RUNS, exact, outcomeAsync, settings } from './harness'
+import { RUNS, exact, outcomeAsync, settings , keyFor } from './harness'
+import * as legacy from '../src/testing/legacy/compat'
+import { importKey } from '../src/testing/legacy/bytes'
 
 const same = async (left: Promise<unknown> | (() => Promise<unknown>), right: () => Promise<unknown>) =>
   expect(await outcomeAsync(typeof left === 'function' ? left : () => left)).toEqual(await outcomeAsync(right))
@@ -31,20 +33,20 @@ describe('Vault envelopes (randomized cross matrix, deterministic KDF)', () => {
       const extension = extensionFor(descriptor.purpose)
       const { resourceRevision: _, binding: __, scope, ...rest } = descriptor
       const kdf = { ...rest, ...scope } as never
-      await same(() => current.deriveVaultSubkey(key, kdf), () => reference.deriveVaultSubkey(key, kdf))
-      const sealedNew = await outcomeAsync(() => current.sealVaultEnvelope(descriptor as never, plaintext, key, extension as never))
+      await same(() => legacy.deriveVaultSubkey(key, kdf), () => reference.deriveVaultSubkey(key, kdf))
+      const sealedNew = await outcomeAsync(() => legacy.sealVaultEnvelope(descriptor as never, plaintext, key, extension as never))
       const sealedOld = await outcomeAsync(() => reference.sealVaultEnvelope(descriptor as never, plaintext, key, extension as never))
       expect(sealedNew.ok).toBe(sealedOld.ok)
       if (!sealedNew.ok || !sealedOld.ok) {
         expect(sealedNew).toEqual(sealedOld)
         return
       }
-      const fromNew = await current.sealVaultEnvelope(descriptor as never, plaintext, key, extension as never)
+      const fromNew = await legacy.sealVaultEnvelope(descriptor as never, plaintext, key, extension as never)
       const fromOld = await reference.sealVaultEnvelope(descriptor as never, plaintext, key, extension as never)
       expect(await reference.openVaultEnvelope(fromNew, key, extension as never)).toEqual(plaintext)
-      expect(await current.openVaultEnvelope(fromOld, key, extension as never)).toEqual(plaintext)
+      expect(await legacy.openVaultEnvelope(fromOld, key, extension as never)).toEqual(plaintext)
       const tampered = { ...fromOld, descriptor: { ...fromOld.descriptor, keyVersion: fromOld.descriptor.keyVersion + 1 } }
-      await same(() => current.openVaultEnvelope(tampered, key, extension as never), () => reference.openVaultEnvelope(tampered, key, extension as never))
+      await same(() => legacy.openVaultEnvelope(tampered, key, extension as never), () => reference.openVaultEnvelope(tampered, key, extension as never))
     }), settings(Math.min(RUNS, 5_000)))
   })
 })
@@ -67,13 +69,13 @@ describe('current canonical Entry envelopes (randomized cross matrix)', () => {
       const expected = { organizationId, vaultId, entryId, revision: revision.toString() }
       const body = secret(password, username)
       for (const [sealer, opener] of [[current, reference], [reference, current]] as const) {
-        const sealed = await sealer.sealCurrentCanonicalEntry(coordinates, body as never, vaultKey, discoveryKey, operation as never)
-        expect(await opener.openCurrentMemberSecret(sealed.entryKey, sealed.memberSecret, vaultKey, expected)).toEqual(body)
+        const sealed = await sealer.sealCurrentCanonicalEntry(coordinates, body as never, keyFor(sealer === current, 'vault-key', vaultKey), keyFor(sealer === current, 'vault-discovery-key', discoveryKey), operation as never)
+        expect(await opener.openCurrentMemberSecret(sealed.entryKey, sealed.memberSecret, keyFor(opener === current, 'vault-key', vaultKey), expected)).toEqual(body)
         expect(sealed.agentDiscovery).not.toBeNull()
-        expect(await current.openMemberIndex(sealed.entryKey, sealed.memberIndex, vaultKey, expected))
+        expect(await current.openMemberIndex(sealed.entryKey, sealed.memberIndex, importKey('vault-key', vaultKey), expected))
           .toEqual(await reference.openMemberIndex(sealed.entryKey, sealed.memberIndex, vaultKey, expected))
         const wrong = { ...expected, revision: `${expected.revision}1` }
-        await same(() => current.openCurrentMemberSecret(sealed.entryKey, sealed.memberSecret, vaultKey, wrong),
+        await same(() => current.openCurrentMemberSecret(sealed.entryKey, sealed.memberSecret, importKey('vault-key', vaultKey), wrong),
           () => reference.openCurrentMemberSecret(sealed.entryKey, sealed.memberSecret, vaultKey, wrong))
       }
     }), settings(Math.min(RUNS, 2_000)))

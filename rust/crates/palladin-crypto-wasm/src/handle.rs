@@ -15,6 +15,7 @@ pub(crate) fn handle_error(code: KeyHandleError) -> JsError {
     error("KeyHandleError", code)
 }
 
+#[cfg(feature = "test-vectors")]
 fn kind(name: &str) -> Result<KeyKind, JsError> {
     KeyKind::from_name(name).ok_or_else(|| handle_error(KeyHandleError::WrongKind))
 }
@@ -58,8 +59,8 @@ impl SecretKeyHandle {
         self.0.matches(&other.0)
     }
 
-    /// Transitional (decision 34): imports a key a consumer still holds as bytes. Removed
-    /// with the byte APIs after the second consumer round.
+    /// Test key bytes into a handle; only in the `test-vectors` build (decision 34).
+    #[cfg(feature = "test-vectors")]
     #[wasm_bindgen(js_name = importBytes)]
     pub fn import_bytes(kind_name: &str, bytes: Vec<u8>) -> Result<SecretKeyHandle, JsError> {
         Ok(Self(SecretKey::from_caller_bytes(
@@ -68,8 +69,8 @@ impl SecretKeyHandle {
         )))
     }
 
-    /// Transitional (decision 34): the bytes for a consumer that still takes them. Removed
-    /// with the byte APIs after the second consumer round.
+    /// A test handle's bytes; only in the `test-vectors` build (decision 34).
+    #[cfg(feature = "test-vectors")]
     #[wasm_bindgen(js_name = exportBytes)]
     #[must_use]
     pub fn export_bytes(&self) -> Vec<u8> {

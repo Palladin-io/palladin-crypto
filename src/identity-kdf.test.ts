@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest'
-
 import { fromBase64Url, toBase64Url } from './encoding'
-import {
-  assertIdentityKdfProfile,
-  deriveIdentityV1,
-  IDENTITY_KDF_PROFILE,
-  IDENTITY_KDF_PROFILE_ID,
-  IDENTITY_SECURITY_VERSION,
-} from './identity-kdf'
+import { assertIdentityKdfProfile, IDENTITY_KDF_PROFILE, IDENTITY_KDF_PROFILE_ID, IDENTITY_SECURITY_VERSION } from './identity-kdf'
 import { wipe } from './sodium'
+import { deriveIdentityV1 } from './testing/legacy/identity'
 
 const vector = {
   password: 'Pąssw🔐rd-密碼-v1',

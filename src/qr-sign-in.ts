@@ -1,10 +1,8 @@
 import { shortAuthenticationString } from './device-pairing'
 import { call, coreReady } from './core/wasm'
-import { keyHandleError, SecretKeyHandle, withKey, type KeyInput } from './key-handle'
-import { generateXWingSeed, XWING_SEED_BYTES, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
-import { getCryptoProvider } from './provider/active-provider'
+import { keyHandleError, SecretKeyHandle, withKey } from './key-handle'
+import { generateXWingSeed, xwingPublicKey } from './key-wrapper/suites/xwing-kem'
 import { singleUseSession } from './single-use-session'
-import { wipe } from './sodium'
 
 /** Passwordless QR sign-in of palladin-protocol `qr-sign-in/v1`. */
 export const QR_SIGN_IN_PROTOCOL_VERSION = 1
@@ -74,8 +72,8 @@ export interface QrSignInApprovedClaim extends QrSignInEnvelope {
 }
 
 export interface QrSignInMaterial {
-  /** 32-byte X-Wing seed of the account's current member key. Memory only. */
-  memberPrivateKey: Uint8Array
+  /** The account's current Member private key. */
+  memberPrivateKey: SecretKeyHandle
   memberKeyVersion: number
   memberKeySuiteId: string
   /** 32-byte Account Secret (Secret Key). */
@@ -100,13 +98,9 @@ export interface SealQrSignInInput {
   sasConfirmed: true
 }
 
-const MEMBER_KEY_VERSION_OFFSET = XWING_SEED_BYTES
-const SUITE_LENGTH_OFFSET = MEMBER_KEY_VERSION_OFFSET + 4
-const SUITE_OFFSET = SUITE_LENGTH_OFFSET + 1
-
 /** Browser: fresh one-time X-Wing key pair; never persisted. */
 export async function generateQrSignInKeyPair(): Promise<QrSignInKeyPair> {
-  await getCryptoProvider().ready()
+  await coreReady()
   const privateKey = await generateXWingSeed()
   return { privateKey, publicKey: xwingPublicKey(privateKey) }
 }
@@ -136,7 +130,6 @@ const qrError = (kind: string, detail: string): Error | undefined =>
   kind === 'QrSignInError' ? new QrSignInError(detail as QrSignInErrorCode) : undefined
 const qrOrHandleError = (kind: string, detail: string): Error | undefined => qrError(kind, detail) ?? keyHandleError(kind, detail)
 
-
 function sessionFields(session: QrSignInSession): string[] {
   return [String(session.accountId), text(session.signInId), text(session.challenge), text(session.recipientPublicKeyDigest)]
 }
@@ -155,9 +148,8 @@ export function computeQrSignInSas(session: QrSignInSession): string {
  * so a backend cannot redirect the material to another key.
  */
 /** {@link QrSignInMaterial} whose Member private key may be a handle (the phone's sealing side). */
-export type QrSignInSealMaterial = Omit<QrSignInMaterial, 'memberPrivateKey'> & { memberPrivateKey: KeyInput }
 
-export async function sealQrSignInEnvelope(input: SealQrSignInInput, material: QrSignInSealMaterial): Promise<QrSignInEnvelope> {
+export async function sealQrSignInEnvelope(input: SealQrSignInInput, material: QrSignInMaterial): Promise<QrSignInEnvelope> {
   if (input.sasConfirmed !== true) throw new QrSignInError('sas-not-confirmed')
   const session: QrSignInSession = {
     accountId: input.accountId,
@@ -167,12 +159,12 @@ export async function sealQrSignInEnvelope(input: SealQrSignInInput, material: Q
   }
   const recipientPublicKey = input.served?.recipientPublicKey
   const bytes = (value: unknown) => (value instanceof Uint8Array ? value : undefined)
-  await getCryptoProvider().ready()
+  await coreReady()
   const version = typeof material.memberKeyVersion === 'number' ? material.memberKeyVersion : Number.NaN
   const suite = typeof material.memberKeySuiteId === 'string' ? material.memberKeySuiteId : undefined
   const memberKey = material.memberPrivateKey
-  const [kemCiphertext, ciphertext] = memberKey instanceof SecretKeyHandle || memberKey instanceof Uint8Array
-    ? withKey('member-private-key', memberKey, (key) => call((core) => core.qrSignInSeal(
+  const [kemCiphertext, ciphertext] = memberKey instanceof SecretKeyHandle
+    ? withKey(memberKey, (key) => call((core) => core.qrSignInSeal(
       sessionFields(session), text(input.served?.challenge), bytes(recipientPublicKey), key, version, suite, bytes(material.accountSecret),
     ), qrOrHandleError))
     : call((core) => core.qrSignInSealWithoutMemberKey(
@@ -217,61 +209,17 @@ export function parseQrSignInApprovedClaim<TField extends string>(
 }
 
 /**
- * Browser: opens the approved envelope. `request` is the browser's own state
- * and `boundAccountId` the account from the bound claim response that entered
- * the SAS; values echoed by the approved response are never used as bindings.
- * Call `assertQrSignInMemberKey` before using the result.
- */
-export async function openQrSignInEnvelope(
-  request: QrSignInRequest,
-  boundAccountId: string,
-  approved: QrSignInApprovedClaim,
-): Promise<QrSignInMaterial> {
-  assertApprovedClaimFields(approved)
-  if (approved.accountId !== boundAccountId) throw new QrSignInError('claimed-account-mismatch')
-  if (!(request.keyPair.privateKey instanceof Uint8Array) || request.keyPair.privateKey.length !== XWING_SEED_BYTES) {
-    throw new QrSignInError('aead-failure')
-  }
-  await getCryptoProvider().ready()
-  const session = [String(boundAccountId), text(request.signInId), text(request.challenge), '']
-  const plaintext = call((core) => core.qrSignInOpen(session, request.keyPair.privateKey, text(approved.kemCiphertext), text(approved.ciphertext)), qrError)
-  try {
-    const suiteLength = plaintext[SUITE_LENGTH_OFFSET]
-    return {
-      memberPrivateKey: plaintext.slice(0, XWING_SEED_BYTES),
-      memberKeyVersion: new DataView(plaintext.buffer, plaintext.byteOffset + MEMBER_KEY_VERSION_OFFSET, 4).getUint32(0, false),
-      memberKeySuiteId: String.fromCharCode(...plaintext.subarray(SUITE_OFFSET, SUITE_OFFSET + suiteLength)),
-      accountSecret: plaintext.slice(SUITE_OFFSET + suiteLength),
-    }
-  } finally {
-    wipe(plaintext)
-  }
-}
-
-export function assertQrSignInMemberKey(material: QrSignInMaterial, account: QrSignInAccountMemberKey): void {
-  try {
-    call((core) => core.qrSignInAssertMemberKey(
-      bytes(material.memberPrivateKey), versionNumber(material.memberKeyVersion), text(material.memberKeySuiteId),
-      bytes(account.memberPublicKey), versionNumber(account.memberKeyVersion), text(account.memberKeySuiteId),
-    ), qrError)
-  } catch (error) {
-    if (material.memberPrivateKey instanceof Uint8Array) wipe(material.memberPrivateKey)
-    if (material.accountSecret instanceof Uint8Array) wipe(material.accountSecret)
-    throw error
-  }
-}
-
-/**
- * Browser: {@link openQrSignInEnvelope} and {@link assertQrSignInMemberKey} in one step, with the
- * Member private key as a handle. `account` is the account's current Member key from
- * authenticated account state.
+ * Browser: opens the approved envelope and checks the Member key against the account's current
+ * key in one step. `request` is the browser's own state, `boundAccountId` the account from the
+ * bound claim response that entered the SAS, and `account` the Member key from authenticated
+ * account state; values echoed by the approved response are never used as bindings.
  */
 export async function openQrSignInMaterialHandle(
   request: QrSignInRequest,
   boundAccountId: string,
   approved: QrSignInApprovedClaim,
   account: QrSignInAccountMemberKey,
-): Promise<Omit<QrSignInMaterial, 'memberPrivateKey'> & { memberPrivateKey: SecretKeyHandle }> {
+): Promise<QrSignInMaterial> {
   assertApprovedClaimFields(approved)
   if (approved.accountId !== boundAccountId) throw new QrSignInError('claimed-account-mismatch')
   await coreReady()
@@ -294,7 +242,7 @@ export async function openQrSignInMaterialHandle(
 
 export interface QrSignInBrowserSession {
   /** Opens the one approved claim of this session; `atMs` defaults to the current time. */
-  open(boundAccountId: string, approved: QrSignInApprovedClaim, atMs?: number): Promise<QrSignInMaterial>
+  open(boundAccountId: string, approved: QrSignInApprovedClaim, account: QrSignInAccountMemberKey, atMs?: number): Promise<QrSignInMaterial>
   /** Ends the session without a claim, for example on rejection or cancel, and wipes the one-time key. */
   dispose(): void
 }
@@ -311,7 +259,8 @@ export function createQrSignInBrowserSession(request: QrSignInRequest, createdAt
     consumed: () => new QrSignInError('sign-in-consumed'),
   })
   return {
-    open: (boundAccountId, approved, atMs = Date.now()) => gate.claim(atMs, () => openQrSignInEnvelope(request, boundAccountId, approved)),
+    open: (boundAccountId, approved, account, atMs = Date.now()) =>
+      gate.claim(atMs, () => openQrSignInMaterialHandle(request, boundAccountId, approved, account)),
     dispose: gate.dispose,
   }
 }

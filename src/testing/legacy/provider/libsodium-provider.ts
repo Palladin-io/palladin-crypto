@@ -1,4 +1,5 @@
-import { assertWellFormedText, call, init } from '../core/wasm'
+import { assertWellFormedText, init } from '../../../core/wasm'
+import { testVectorsCall as call } from '../../test-core'
 import type { Argon2Params, CryptoProvider, KeyPair } from './crypto-provider'
 
 /**

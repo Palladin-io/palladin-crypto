@@ -13,9 +13,6 @@ export type SecretKeyKind =
   | 'member-private-key' | 'signing-private-key'
   | 'vault-agent-message-private-key' | 'reason-key'
 
-/** A key as a handle or, until consumers migrate (decision 34), as bytes. */
-export type KeyInput = Uint8Array | SecretKeyHandle
-
 export class KeyHandleError extends Error {
   readonly code: 'key-kind' | 'key-length'
 
@@ -29,28 +26,10 @@ export class KeyHandleError extends Error {
 export const keyHandleError = (kind: string, detail: string): Error | undefined =>
   kind === 'KeyHandleError' ? new KeyHandleError(detail as 'key-kind' | 'key-length') : undefined
 
-/**
- * Runs `operation` with a handle for `key`. Bytes are imported into a temporary handle that is
- * freed afterwards; anything else becomes an empty key the operation rejects as malformed.
- */
-export function withKey<T>(kind: SecretKeyKind, key: unknown, operation: (handle: SecretKeyHandle) => T): T {
-  if (key instanceof SecretKeyHandle) return operation(key)
-  const bytes = key instanceof Uint8Array ? key : new Uint8Array(0)
-  const handle = call((core) => core.SecretKeyHandle.importBytes(kind, bytes))
-  try {
-    return operation(handle)
-  } finally {
-    handle.free()
-  }
-}
-
-/** Transitional (decision 34): the bytes of a handle a byte API returns, freeing the handle. */
-export function exportAndFree(handle: SecretKeyHandle): Uint8Array {
-  try {
-    return handle.exportBytes()
-  } finally {
-    handle.free()
-  }
+/** Runs `operation` with `key`, which must be a core handle; its kind is checked by the core. */
+export function withKey<T>(key: unknown, operation: (handle: SecretKeyHandle) => T): T {
+  if (!(key instanceof SecretKeyHandle)) throw new KeyHandleError('key-kind')
+  return operation(key)
 }
 
 /**

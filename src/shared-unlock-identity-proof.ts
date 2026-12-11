@@ -2,8 +2,8 @@ import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
 import { toBase64Url } from './encoding'
 import { SIGNATURE_SUITE } from './signature-suite/registry'
-import { generateSigningKeyPair, signWithSuite } from './signature-suite/signature-suite'
-import { wipe } from './sodium'
+import { generateSigningKeyPairHandle, signWithSuite } from './signature-suite/signature-suite'
+import type { SecretKeyHandle } from './key-handle'
 
 /** palladin-protocol `contracts/shared-unlock/v2/identity-proof.json` (hybrid Ed25519 + ML-DSA-65, key kind 9). */
 export const SHARED_UNLOCK_IDENTITY_PROOF_PROTOCOL = 'palladin.shared-unlock.identity-proof.v2' as const
@@ -44,17 +44,17 @@ export interface SharedUnlockIdentityProofSignerOptions {
  * browser route. Sign consume, then commit, at most once each for one operation.
  * assertCurrent must use independent Identity/browser/lifecycle authority; this
  * helper cannot prove a browser identity or replace server-side single consume.
- * The 64-byte hybrid seed remains RAM-only and is wiped on commit or any error. */
+ * The hybrid private key stays in the core and is freed on commit or any error. */
 export async function createSharedUnlockIdentityProofSigner(options: SharedUnlockIdentityProofSignerOptions): Promise<SharedUnlockIdentityProofSigner> {
   if (typeof options?.assertCurrent !== 'function') reject()
-  const pair = await generateSigningKeyPair(SIGNATURE_SUITE_ID)
+  const pair = await generateSigningKeyPairHandle(SIGNATURE_SUITE_ID)
   return createSharedUnlockIdentityProofSignerWithKey(options, pair.privateKey, toBase64Url(pair.publicKey))
 }
 
 /** Fixed keys exist only to reproduce the shared protocol fixtures; production uses {@link createSharedUnlockIdentityProofSigner}. */
 export function createSharedUnlockIdentityProofSignerWithKey(
   options: SharedUnlockIdentityProofSignerOptions,
-  privateKey: Uint8Array,
+  privateKey: SecretKeyHandle,
   publicKey: string,
 ): SharedUnlockIdentityProofSigner {
   const { assertCurrent } = options
@@ -62,7 +62,7 @@ export function createSharedUnlockIdentityProofSignerWithKey(
   const now = options.now ?? Date.now
   let stage: 'initial' | 'consumed' | 'signing' | 'disposed' = 'initial'
   let bound: Readonly<SharedUnlockIdentityProofContext> | undefined
-  function dispose() { stage = 'disposed'; wipe(privateKey) }
+  function dispose() { if (stage !== 'disposed') privateKey.free(); stage = 'disposed' }
   function current(expected: SharedUnlockIdentityProofContext): Readonly<SharedUnlockIdentityProofContext> {
     const value = snapshot(expected)
     if (bound && fields.some(field => bound![field] !== value[field])) reject()

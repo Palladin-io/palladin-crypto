@@ -105,9 +105,9 @@ impl SecretKey {
         }
     }
 
-    /// Transitional (decision 34): bytes a client still holds. No length check, so the
-    /// operation reports a malformed key exactly as its byte API did. Removed with the byte
-    /// APIs after the second consumer round.
+    /// Test key bytes without a length check, so an operation reports a malformed key; only in
+    /// the `test-vectors` build (decision 34).
+    #[cfg(feature = "test-vectors")]
     #[must_use]
     pub fn from_caller_bytes(kind: KeyKind, bytes: Zeroizing<Vec<u8>>) -> Self {
         Self { kind, bytes }

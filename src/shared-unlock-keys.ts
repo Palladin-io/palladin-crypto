@@ -23,6 +23,4 @@ export interface SharedUnlockSourceKeys {
 export const sharedUnlockKeys = {
   recipient: (): SharedUnlockRecipientKeys => core().SharedUnlockRecipientKeys.generate(),
   source: (recipientPublicKey: Uint8Array): SharedUnlockSourceKeys => core().SharedUnlockSourceKeys.encapsulate(recipientPublicKey),
-  /** A Master Key in the same core as the keys that seal it. */
-  importMasterKey: (bytes: Uint8Array): SharedUnlockMasterKey => core().SecretKeyHandle.importBytes('master-key', bytes),
 }

@@ -222,6 +222,7 @@ pub fn verify_with_suite(
     .map_err(suite_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = keyWrapperSuiteSeal)]
 pub fn key_wrapper_suite_seal(
     suite_id: &str,
@@ -233,6 +234,7 @@ pub fn key_wrapper_suite_seal(
         .map_err(wrapper_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = keyWrapperSuiteOpen)]
 pub fn key_wrapper_suite_open(
     suite_id: &str,
@@ -347,6 +349,7 @@ pub fn assert_vault_envelope_bindings(profile: &str, context_json: &str) -> Resu
         .map_err(vault_protocol_error)
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = deriveVaultProjectionKey)]
 pub fn derive_vault_projection_key(
     base_key: &SecretKeyHandle,
@@ -425,6 +428,7 @@ pub fn open_vault_agent_message_private_key(
 use palladin_crypto::vault_signing_key;
 
 /// The opened `manifestPrivateByVk` plaintext bound to its publication, as a handle.
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = openedVaultSigningKey)]
 pub fn opened_vault_signing_key(
     publication_json: &str,

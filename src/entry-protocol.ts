@@ -2,7 +2,7 @@ import * as currentPlaintext from './current-vault-plaintext'
 import { plaintextError, type MemberIndexV1 } from './current-vault-plaintext'
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { keyHandleError, withKey, type KeyInput } from './key-handle'
+import { keyHandleError, withKey, type SecretKeyHandle } from './key-handle'
 import type { CredentialMemberSecret } from './credential-discovery'
 import type { VaultEnvelopeContract } from './vault-envelope'
 
@@ -44,11 +44,11 @@ export interface ExpectedEntryEnvelopeCoordinates {
 export async function sealCurrentCanonicalEntry(
   coordinates: EntryCryptoCoordinates,
   secret: currentPlaintext.MemberSecretV1,
-  vaultKey: KeyInput,
-  vaultDiscoveryKey: KeyInput,
+  vaultKey: SecretKeyHandle,
+  vaultDiscoveryKey: SecretKeyHandle,
   operation: 1 | 2 | 3 | 4 | 5,
 ): Promise<CanonicalEntryEnvelopes> {
-  return JSON.parse(withKey('vault-key', vaultKey, (vault) => withKey('vault-discovery-key', vaultDiscoveryKey, (discovery) =>
+  return JSON.parse(withKey(vaultKey, (vault) => withKey(vaultDiscoveryKey, (discovery) =>
     call((core) => core.sealCurrentCanonicalEntry(
       toCoreJson(coordinates), toCoreJson(secret), vault, discovery, toCoreJson(operation),
     ), entryError)))) as CanonicalEntryEnvelopes
@@ -61,18 +61,18 @@ export const sealCanonicalEntry = sealCurrentCanonicalEntry
 export const sealCanonicalCredentialEntry: (
   coordinates: EntryCryptoCoordinates,
   secret: CredentialMemberSecret,
-  vaultKey: KeyInput,
-  vaultDiscoveryKey: KeyInput,
+  vaultKey: SecretKeyHandle,
+  vaultDiscoveryKey: SecretKeyHandle,
   operation: 1 | 2 | 3 | 4 | 5,
 ) => Promise<CanonicalEntryEnvelopes> = sealCurrentCanonicalEntry
 
 export async function openMemberIndex(
   entryKey: VaultEnvelopeContract<VaultKeyBinding>,
   envelope: VaultEnvelopeContract<EmptyBinding>,
-  vaultKey: KeyInput,
+  vaultKey: SecretKeyHandle,
   expected: ExpectedEntryEnvelopeCoordinates,
 ): Promise<MemberIndexV1> {
-  return JSON.parse(withKey('vault-key', vaultKey, (key) => call((core) => core.openMemberIndex(
+  return JSON.parse(withKey(vaultKey, (key) => call((core) => core.openMemberIndex(
     toCoreJson(entryKey), toCoreJson(envelope), key, toCoreJson(expected),
   ), entryError))) as MemberIndexV1
 }
@@ -80,10 +80,10 @@ export async function openMemberIndex(
 export async function openCurrentMemberSecret(
   entryKey: VaultEnvelopeContract<VaultKeyBinding>,
   memberSecret: VaultEnvelopeContract<MemberSecretBinding>,
-  vaultKey: KeyInput,
+  vaultKey: SecretKeyHandle,
   expected: ExpectedEntryEnvelopeCoordinates,
 ): Promise<currentPlaintext.MemberSecretV1> {
-  return JSON.parse(withKey('vault-key', vaultKey, (key) => call((core) => core.openCurrentMemberSecret(
+  return JSON.parse(withKey(vaultKey, (key) => call((core) => core.openCurrentMemberSecret(
     toCoreJson(entryKey), toCoreJson(memberSecret), key, toCoreJson(expected),
   ), entryError))) as currentPlaintext.MemberSecretV1
 }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import vectors from '../vectors/local/account-private-key-v1/vectors.json'
 import { fromBase64Url } from './encoding'
-import { deriveIdentityV2, deriveIdentityV2Keys } from './identity-account-secret'
-import { deriveIdentityV1, deriveIdentityV1Keys } from './identity-kdf'
-import { openAccountPrivateKey, openAccountPrivateKeyHandle, sealAccountPrivateKey } from './account-private-key'
+import { deriveIdentityV2Keys } from './identity-account-secret'
+import { deriveIdentityV1Keys } from './identity-kdf'
+import { openAccountPrivateKeyHandle, sealAccountPrivateKey } from './account-private-key'
 import { decryptPresentationAsset, encryptPresentationAsset } from './presentation-asset'
 import assetVectors from '../vectors/local/presentation-asset-v1/vectors.json'
 import { compositeSign, compositeVerify } from './signature-suite/suites/ed25519-mldsa65-v1'
@@ -12,6 +12,9 @@ import recoveryVectors from '../vectors/local/recovery-key-v1/vectors.json'
 import { deriveRecoveryKeyHandle } from './argon2'
 import { deriveRecipientPublicKey, generateRecipientKeyPairHandle } from './key-wrapper/key-wrapper'
 import { exportMasterKeyForDeviceEnvelope, importMasterKeyFromDeviceEnvelope, KeyHandleError, SecretKeyHandle } from './key-handle'
+import { deriveIdentityV2, deriveIdentityV1 } from './testing/legacy/identity'
+import { openAccountPrivateKey } from './testing/legacy/bytes'
+import { importKey } from './testing/legacy/bytes'
 
 const accountId = '0190a3c4-1111-7aaa-8bbb-000000000001'
 const salt = new Uint8Array(16).fill(3)
@@ -50,9 +53,9 @@ describe('secret key handles', () => {
   it('reject a key of another kind and a freed handle', () => {
     const vector = assetVectors.positive[0]
     const scope = { ...vector.scope, target: 1 as const }
-    const vaultKey = SecretKeyHandle.importBytes('vault-key', fromBase64Url(assetVectors.baseKey))
+    const vaultKey = importKey('vault-key', fromBase64Url(assetVectors.baseKey))
     expect(decryptPresentationAsset(fromBase64Url(vector.container), scope, vaultKey).bytes).toEqual(fromBase64Url(vector.plaintext))
-    const masterKey = SecretKeyHandle.importBytes('master-key', fromBase64Url(assetVectors.baseKey))
+    const masterKey = importKey('master-key', fromBase64Url(assetVectors.baseKey))
     expect(() => encryptPresentationAsset(fromBase64Url(vector.plaintext), 'image/png', scope, masterKey))
       .toThrow(expect.objectContaining({ code: 'key-kind' }))
     vaultKey.free()
@@ -67,7 +70,7 @@ describe('secret key handles', () => {
     const message = new TextEncoder().encode('synthetic')
     const context = new TextEncoder().encode('PLDN-TEST')
     expect(await compositeVerify(pair.publicKey, message, context, await compositeSign(pair.privateKey, message, context))).toBe(true)
-    const vaultKey = SecretKeyHandle.importBytes('vault-key', new Uint8Array(64))
+    const vaultKey = importKey('vault-key', new Uint8Array(64))
     await expect(compositeSign(vaultKey, message, context)).rejects.toThrow(expect.objectContaining({ code: 'key-kind' }))
     vaultKey.free()
     pair.privateKey.free()
@@ -78,8 +81,8 @@ describe('secret key handles', () => {
     const recoveryKey = await deriveRecoveryKeyHandle(vector.phrase, fromBase64Url(vector.salt))
     expect(recoveryKey.kind).toBe('recovery-key')
     expect(openAccountPrivateKey(fromBase64Url(vector.sealedPrivateKey), recoveryKey, 'recovery-key')).toEqual(fromBase64Url(vector.privateKey))
-    const same = SecretKeyHandle.importBytes('recovery-key', fromBase64Url(vector.recoveryKey))
-    const otherKind = SecretKeyHandle.importBytes('master-key', fromBase64Url(vector.recoveryKey))
+    const same = importKey('recovery-key', fromBase64Url(vector.recoveryKey))
+    const otherKind = importKey('master-key', fromBase64Url(vector.recoveryKey))
     expect(recoveryKey.matches(same)).toBe(true)
     expect(recoveryKey.matches(otherKind)).toBe(false)
     for (const handle of [recoveryKey, same, otherKind]) handle.free()
@@ -89,7 +92,7 @@ describe('secret key handles', () => {
     const member = await generateRecipientKeyPairHandle()
     expect(member.privateKey.kind).toBe('member-private-key')
     expect(await deriveRecipientPublicKey(member.keySuiteId, member.privateKey)).toEqual(member.publicKey)
-    const recovery = SecretKeyHandle.importBytes('recovery-key', new Uint8Array(32).fill(4))
+    const recovery = importKey('recovery-key', new Uint8Array(32).fill(4))
     const reopened = openAccountPrivateKeyHandle(sealAccountPrivateKey(member.privateKey, recovery, 'recovery-key'), recovery, 'recovery-key')
     expect(reopened.kind).toBe('member-private-key')
     expect(reopened.matches(member.privateKey)).toBe(true)

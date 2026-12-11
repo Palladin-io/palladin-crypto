@@ -1,4 +1,6 @@
-use palladin_crypto::account_kdf::{self, IdentityOutputs, SecretKeyError};
+#[cfg(feature = "test-vectors")]
+use palladin_crypto::account_kdf::IdentityOutputs;
+use palladin_crypto::account_kdf::{self, SecretKeyError};
 use wasm_bindgen::prelude::*;
 
 use crate::error;
@@ -6,6 +8,7 @@ use crate::handle::SecretKeyHandle;
 use palladin_crypto::key_handle::{KeyHandleError, KeyKind};
 
 /// `[authCredential(32) || masterKey(32)]`.
+#[cfg(feature = "test-vectors")]
 fn outputs(value: IdentityOutputs) -> Vec<u8> {
     [
         value.auth_credential.as_slice(),
@@ -18,6 +21,7 @@ fn secret_key_error(error_value: SecretKeyError) -> JsError {
     error("SecretKeyError", error_value.code())
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = identityV1OutputsFromRoot)]
 pub fn identity_v1_outputs_from_root(
     root: &[u8],
@@ -29,6 +33,7 @@ pub fn identity_v1_outputs_from_root(
         .map_err(|_| error("TypeError", "Identity account ID must be an RFC 4122 UUID"))
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = identityV2Prehash)]
 pub fn identity_v2_prehash(password: &[u8], account_secret: &[u8]) -> Result<Vec<u8>, JsError> {
     account_kdf::account_secret_password_prehash(password, account_secret)
@@ -36,6 +41,7 @@ pub fn identity_v2_prehash(password: &[u8], account_secret: &[u8]) -> Result<Vec
         .map_err(|error_value| error("Error", error_value))
 }
 
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = identityV2OutputsFromRoot)]
 pub fn identity_v2_outputs_from_root(
     root: &[u8],

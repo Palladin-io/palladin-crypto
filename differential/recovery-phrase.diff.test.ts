@@ -9,6 +9,7 @@ import { wordlist } from '@scure/bip39/wordlists/english.js'
 import { sha1 } from '@noble/hashes/legacy.js'
 import * as current from '../src/index'
 import { RUNS, settings } from './harness'
+import * as legacy from '../src/testing/legacy/compat'
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex').toUpperCase()
 

@@ -12,6 +12,8 @@ import * as referenceWrap from './reference/src/vault-key-wrapping'
 import * as referenceRotation from './reference/src/vault-v2-rotation'
 import * as referenceSigning from './reference/src/vault-signing-key'
 import { exact, outcomeAsync, settings } from './harness'
+import * as legacy from '../src/testing/legacy/compat'
+import { importKey } from '../src/testing/legacy/bytes'
 
 const ACTIVE = 'palladin-xwing-v1'
 const LEGACY = 'palladin-x25519-sealed-box-v1'
@@ -48,17 +50,17 @@ describe('recipient wrapping', () => {
       const kind = wrapBinding.purpose === 1 ? 5 : 1
       const target = { keySuiteId: suite, keyKind: keyKind === 9 ? 9 : kind, keyVersion: 1, publicKey: pair.publicKey }
       const theirs = await outcomeAsync(() => referenceWrap.wrapKeyForRecipient(key, target, wrapBinding as never))
-      const ours = await outcomeAsync(() => current.wrapKeyForRecipient(key, target, wrapBinding as never))
+      const ours = await outcomeAsync(() => current.wrapKeyForRecipient(importKey('vault-key', key), target, wrapBinding as never))
       expect(name(ours)).toBe(name(theirs))
       if (!theirs.ok) return
       const theirWrapped = await referenceWrap.wrapKeyForRecipient(key, target, wrapBinding as never)
-      const ourWrapped = await current.wrapKeyForRecipient(key, target, wrapBinding as never)
+      const ourWrapped = await current.wrapKeyForRecipient(importKey('vault-key', key), target, wrapBinding as never)
       expect(ourWrapped.descriptor).toEqual(theirWrapped.descriptor)
       const own = { keySuiteId: suite, privateKey: pair.privateKey }
       expect(hex(await referenceWrap.unwrapKeyForRecipient(ourWrapped as never, own, target.keyKind))).toBe(hex(key))
-      expect(hex(await current.unwrapKeyForRecipient(theirWrapped, own, target.keyKind))).toBe(hex(key))
+      expect(hex(await legacy.unwrapKeyForRecipient(theirWrapped, own, target.keyKind))).toBe(hex(key))
       const wrong = { ...theirWrapped, descriptor: { ...theirWrapped.descriptor, wrappedKeyVersion: theirWrapped.descriptor.wrappedKeyVersion + 1 } }
-      expect(name(await outcomeAsync(() => current.unwrapKeyForRecipient(wrong, own, target.keyKind))))
+      expect(name(await outcomeAsync(() => legacy.unwrapKeyForRecipient(wrong, own, target.keyKind))))
         .toBe(name(await outcomeAsync(() => referenceWrap.unwrapKeyForRecipient(wrong as never, own, target.keyKind))))
     }), settings(300))
   })
@@ -73,10 +75,10 @@ describe('AgentWrappedVaultKey', () => {
       const signing = await vaultSigning()
       const input = { vaultKey, ...scope, grantId, agentId, agentAccessEpoch: 4, vaultKeyVersion: 2, recipientAgentKeyVersion: 1,
         agentPublicKey: b64(agent.publicKey), agentKeySuiteId: suite }
-      const ourSigning = await current.openedVaultSigningKey(signing.publication, signing.privateKey)
+      const ourSigning = await legacy.openedVaultSigningKey(signing.publication, signing.privateKey)
       for (const wrapper of [
         await referenceWrap.buildAgentWrappedVaultKey({ ...input, vaultSigning: signing }),
-        await current.buildAgentWrappedVaultKey({ ...input, vaultSigning: ourSigning }),
+        await current.buildAgentWrappedVaultKey({ ...input, vaultKey: importKey('vault-key', vaultKey), vaultSigning: ourSigning }),
       ]) {
         let candidate: Record<string, unknown> = { ...wrapper }
         if (change === 'descriptor') candidate = { ...wrapper, wrappedVaultKey: { ...wrapper.wrappedVaultKey, descriptor: { ...wrapper.wrappedVaultKey.descriptor, resourceRevision: '5' } } }
@@ -90,7 +92,7 @@ describe('AgentWrappedVaultKey', () => {
         expect(name(ours)).toBe(name(theirs))
         if (change === 'none') expect(ours.ok).toBe(true)
       }
-      const opened = await current.unwrapKeyForRecipient((await current.buildAgentWrappedVaultKey({ ...input, vaultSigning: ourSigning })).wrappedVaultKey,
+      const opened = await legacy.unwrapKeyForRecipient((await current.buildAgentWrappedVaultKey({ ...input, vaultKey: importKey('vault-key', vaultKey), vaultSigning: ourSigning })).wrappedVaultKey,
         { keySuiteId: suite, privateKey: agent.privateKey }, 1)
       expect(hex(opened)).toBe(hex(vaultKey))
       current.wipeVaultSigningKey(ourSigning)
@@ -109,13 +111,13 @@ describe('Agent Discovery material', () => {
           agentSigningKey: { signatureSuiteId: 'palladin-ed25519-mldsa65-v1', keyKind: 2, keyVersion: 1, publicKey: b64url(agentSigning.publicKey) } }
         const message = await recipient(messageSuite)
         const signing = await vaultSigning()
-        const ourSigning = await current.openedVaultSigningKey(signing.publication, signing.privateKey)
+        const ourSigning = await legacy.openedVaultSigningKey(signing.publication, signing.privateKey)
         const versions = { vdkVersion: 3, agentMessageKeyVersion: 2 }
         const now = new Date(Date.UTC(2026, 11, 9, 6, 0, 0, 120))
         const theirKeys = { agentMessagePrivateKey: message.privateKey, agentMessageKeySuiteId: messageSuite, manifestSigning: signing }
-        const ourKeys = { agentMessagePrivateKey: message.privateKey, agentMessageKeySuiteId: messageSuite, manifestSigning: ourSigning }
+        const ourKeys = { agentMessagePrivateKey: importKey('vault-agent-message-private-key', message.privateKey), agentMessageKeySuiteId: messageSuite, manifestSigning: ourSigning }
         const theirs = await referenceRotation.createAgentDiscoveryMaterial(agent, scope, versions, { ...theirKeys, vdk }, now)
-        const ours = await current.createAgentDiscoveryMaterial(agent, scope, versions, { ...ourKeys, vdk }, now)
+        const ours = await current.createAgentDiscoveryMaterial(agent, scope, versions, { ...ourKeys, vdk: importKey('vault-discovery-key', vdk) }, now)
         const stable = (material: typeof theirs) => {
           const { wrappedVdk, manifestSignature, ...envelope } = material.envelope
           const { signature, agentWrappedVdkDigest, ...manifest } = material.manifest as Record<string, unknown>

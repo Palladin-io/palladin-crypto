@@ -1,6 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { keyHandleError, withKey, type KeyInput } from './key-handle'
+import { keyHandleError, withKey, type SecretKeyHandle } from './key-handle'
 import type { VaultAadContext, VaultAadProfile } from './vault-v2-protocol'
 
 /** A per-envelope Vault protocol 2 ciphertext: the AAD context, `header.nonce` and the ciphertext. */
@@ -20,10 +20,10 @@ export interface VaultEnvelopeExpectations {
 export async function decryptVaultEnvelope(
   profile: VaultAadProfile,
   envelope: VaultCiphertextEnvelope,
-  key: KeyInput,
+  key: SecretKeyHandle,
   expected: VaultEnvelopeExpectations,
 ): Promise<Uint8Array> {
-  return withKey('vault-key', key, (handle) => call((core) => core.decryptVaultEnvelope(
+  return withKey(key, (handle) => call((core) => core.decryptVaultEnvelope(
     profile, toCoreJson(envelope), handle, toCoreJson(expected.aadContext), toCoreJson(expected.minimumMemberKeyGeneration),
   ), keyHandleError))
 }
@@ -33,9 +33,9 @@ export async function encryptVaultEnvelope(
   profile: VaultAadProfile,
   context: VaultAadContext,
   plaintext: Uint8Array,
-  key: KeyInput,
+  key: SecretKeyHandle,
 ): Promise<{ nonce: string; ciphertext: string }> {
-  const [nonce, ciphertext] = withKey('vault-key', key, (handle) =>
+  const [nonce, ciphertext] = withKey(key, (handle) =>
     call((core) => core.encryptVaultEnvelope(profile, toCoreJson(context), plaintext, handle), keyHandleError))
   return { nonce, ciphertext }
 }

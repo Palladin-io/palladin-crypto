@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-import { getCryptoProvider } from './provider/active-provider'
 import { fromBase64Url, toBase64 } from './encoding'
 import { buildCanonicalGrantEnvelope, buildCanonicalGrantEnvelopeV2 } from './grant-protocol'
 import { encodeDeliveryBoundGrantAad } from './canonical-aad'
-import { requireCryptoSuite } from './crypto-suite'
-import { deriveVaultSubkey } from './hkdf'
 import { wipe } from './sodium'
 import { toEnvelopeDescriptor } from './vault-envelope'
-import { generateRecipientKeyPair, openKey } from './key-wrapper/key-wrapper'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
 import type { MemberSecretV1 } from './current-vault-plaintext'
+import { getCryptoProvider } from './testing/legacy/provider/active-provider'
+import { requireCryptoSuite } from './testing/legacy/crypto-suite'
+import { deriveVaultSubkey } from './testing/legacy/hkdf'
+import { generateRecipientKeyPair, openKey } from './testing/legacy/bytes'
 
 const secret: MemberSecretV1 = {
   schema: 'palladin.member-secret.v1', memberLabel: 'Database', agentLabel: 'Database',

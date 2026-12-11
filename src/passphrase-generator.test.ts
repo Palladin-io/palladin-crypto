@@ -1,12 +1,6 @@
 import { wordlist as englishWordlist } from '@scure/bip39/wordlists/english.js'
 import { describe, expect, it } from 'vitest'
-import {
-  PASSPHRASE_DEFAULT_WORDS,
-  PASSPHRASE_MAX_WORDS,
-  PASSPHRASE_MIN_WORDS,
-  generatePassphrase,
-  type PassphraseOptions,
-} from './passphrase-generator'
+import { PASSPHRASE_DEFAULT_WORDS, PASSPHRASE_MAX_WORDS, PASSPHRASE_MIN_WORDS, generatePassphrase, type PassphraseOptions } from './passphrase-generator'
 
 function generate(overrides: Partial<PassphraseOptions> = {}): string {
   return generatePassphrase({

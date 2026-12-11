@@ -1,6 +1,6 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { withKey, type KeyInput, type SecretKeyHandle } from './key-handle'
+import { withKey, type SecretKeyHandle } from './key-handle'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { vaultKeyWrappingError, type WrappedKeyContract } from './vault-key-wrapping'
 import type { VaultSigningKey } from './vault-signing-key'
@@ -17,7 +17,7 @@ export interface DiscoveryAgent {
 
 type DiscoveryScope = { organizationId: string; vaultId: string }
 type DiscoveryVersions = { vdkVersion: number; agentMessageKeyVersion: number }
-type DiscoveryKeys = { agentMessagePrivateKey: KeyInput; agentMessageKeySuiteId: string; manifestSigning: VaultSigningKey }
+type DiscoveryKeys = { agentMessagePrivateKey: SecretKeyHandle; agentMessageKeySuiteId: string; manifestSigning: VaultSigningKey }
 
 export interface AgentDiscoveryEnvelope {
   protocolVersion: number
@@ -41,8 +41,8 @@ export function agentWrappedVdkDigest(wrappedVdk: WrappedKeyContract): string {
 }
 
 function withDiscoveryKeys<T>(keys: DiscoveryKeys, operation: (message: SecretKeyHandle, signing: SecretKeyHandle) => T): T {
-  return withKey('vault-agent-message-private-key', keys.agentMessagePrivateKey, (message) =>
-    withKey('signing-private-key', keys.manifestSigning.privateKey, (signing) => operation(message, signing)))
+  return withKey(keys.agentMessagePrivateKey, (message) =>
+    withKey(keys.manifestSigning.privateKey, (signing) => operation(message, signing)))
 }
 
 /**
@@ -50,9 +50,9 @@ function withDiscoveryKeys<T>(keys: DiscoveryKeys, operation: (message: SecretKe
  * suite of the Agent's published encryption key, signed with the Vault's hybrid signing key.
  */
 export async function createAgentDiscoveryMaterial(
-  agent: DiscoveryAgent, scope: DiscoveryScope, versions: DiscoveryVersions, keys: DiscoveryKeys & { vdk: KeyInput }, now = new Date(),
+  agent: DiscoveryAgent, scope: DiscoveryScope, versions: DiscoveryVersions, keys: DiscoveryKeys & { vdk: SecretKeyHandle }, now = new Date(),
 ): Promise<AgentDiscoveryMaterial> {
-  return JSON.parse(withKey('vault-discovery-key', keys.vdk, (vdk) => withDiscoveryKeys(keys, (message, signing) =>
+  return JSON.parse(withKey(keys.vdk, (vdk) => withDiscoveryKeys(keys, (message, signing) =>
     call((core) => core.createAgentDiscoveryMaterial(
       toCoreJson(agent), toCoreJson(scope), toCoreJson(versions), vdk, message, keys.agentMessageKeySuiteId,
       toCoreJson(keys.manifestSigning.publication), signing, now.getTime(),

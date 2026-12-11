@@ -1,12 +1,11 @@
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
-import { keyHandleError, withKey, type KeyInput } from './key-handle'
+import { keyHandleError, withKey, type SecretKeyHandle } from './key-handle'
 import { toBase64Url } from './encoding'
 import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
 
 export const BROWSER_SESSION_ENVELOPE_PROTOCOL_VERSION = 1
 export const BROWSER_SESSION_ENVELOPE_PURPOSE = 'palladin/browser-extension/durable-session-v1'
-
 
 export interface BrowserSessionEnvelopeContext {
   readonly apiUrl: string
@@ -70,11 +69,11 @@ export function parseBrowserSessionEnvelope(
 
 export async function sealBrowserSessionEnvelope(
   plaintext: Uint8Array,
-  masterKey: KeyInput,
+  masterKey: SecretKeyHandle,
   context: BrowserSessionEnvelopeContext,
   policy: BrowserSessionEnvelopeTransportPolicy = {},
 ): Promise<BrowserSessionEnvelope> {
-  const payload = withKey('master-key', masterKey, (key) =>
+  const payload = withKey(masterKey, (key) =>
     call((core) => core.browserSessionSeal(plaintext, key, toCoreJson(context), allowed(policy)), keyHandleError))
   try {
     return envelope(context, toBase64Url(payload))
@@ -85,11 +84,11 @@ export async function sealBrowserSessionEnvelope(
 
 export async function openBrowserSessionEnvelope(
   value: unknown,
-  masterKey: KeyInput,
+  masterKey: SecretKeyHandle,
   options: BrowserSessionEnvelopeOpenOptions = {},
 ): Promise<Uint8Array> {
   parseBrowserSessionEnvelope(value, options.transportPolicy)
   const now = (options.now ?? Date.now)()
-  return withKey('master-key', masterKey, (key) =>
+  return withKey(masterKey, (key) =>
     call((core) => core.browserSessionOpen(toCoreJson(value), key, allowed(options.transportPolicy), toCoreJson(now)), keyHandleError))
 }

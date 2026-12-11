@@ -2,23 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { fromBase64Url, toBase64Url } from './encoding'
 import derivation from '../vectors/protocol/identity-kdf/v2/derivation-vectors.json'
 import v3 from '../vectors/protocol/identity-kdf/v3/vectors.json'
-import {
-  accountSecretPasswordPrehash,
-  assertIdentityAccountSecretProfile,
-  deriveAccountSecretOutputsFromRoot,
-  deriveIdentityV2,
-  encodeEmergencyKitQr,
-  formatSecretKey,
-  generateAccountSecret,
-  IDENTITY_ACCOUNT_SECRET_PROFILE,
-  identityKdfProfileVersion,
-  parseEmergencyKitQr,
-  parseSecretKey,
-  SecretKeyError,
-} from './identity-account-secret'
-import { deriveIdentityV1, IDENTITY_KDF_PROFILE } from './identity-kdf'
-import { getCryptoProvider } from './provider/active-provider'
+import { assertIdentityAccountSecretProfile, encodeEmergencyKitQr, formatSecretKey, generateAccountSecret, IDENTITY_ACCOUNT_SECRET_PROFILE, identityKdfProfileVersion, parseEmergencyKitQr, parseSecretKey, SecretKeyError } from './identity-account-secret'
+import { IDENTITY_KDF_PROFILE } from './identity-kdf'
 import { decodeHex, encodeUtf8 } from './vault-v2-bytes'
+import { accountSecretPasswordPrehash, deriveAccountSecretOutputsFromRoot, deriveIdentityV2, deriveIdentityV1 } from './testing/legacy/identity'
+import { getCryptoProvider } from './testing/legacy/provider/active-provider'
 
 const input = derivation.input
 const secret = fromBase64Url(input.accountSecretBase64url)

@@ -2,7 +2,9 @@
 
 use palladin_crypto::canonical_aad::JsError as CoreError;
 use palladin_crypto::script_execution_producer::{self as producer, ReferenceInput, SealInput};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(feature = "test-vectors")]
+use serde_json::json;
 use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
 
@@ -227,6 +229,7 @@ pub fn script_refresh_package(
 /// `{binding, manifest, entries: [{entryId, entryRevision, length}]}` and the grant payloads
 /// concatenated in `payloads` order are returned as `[json, payloads]` halves of one buffer:
 /// a u32 big-endian JSON length, the JSON, then the payload bytes.
+#[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = scriptOpenPackage)]
 pub fn script_open_package(
     package_json: &str,

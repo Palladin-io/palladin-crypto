@@ -9,6 +9,7 @@ import * as current from '../src/index'
 import * as reference from './reference/src/vault-signing-key'
 import * as referenceSuite from './reference/src/index'
 import { HEAVY_RUNS, outcomeAsync, settings } from './harness'
+import * as legacy from '../src/testing/legacy/compat'
 
 const ED25519 = 'palladin-ed25519-v1'
 const HYBRID = 'palladin-ed25519-mldsa65-v1'
@@ -39,12 +40,12 @@ describe('Vault signing key', () => {
       if (change === 'flipPlaintext') openedPlaintext = plaintext.map((byte, index) => (index === plaintext.length - 1 ? byte ^ 1 : byte))
       if (change === 'shortPlaintext') openedPlaintext = plaintext.subarray(0, 31)
       const theirs = await outcomeAsync(() => reference.openedVaultSigningKey(openedPublication as never, openedPlaintext))
-      const ours = await outcomeAsync(() => current.openedVaultSigningKey(openedPublication as never, openedPlaintext))
+      const ours = await outcomeAsync(() => legacy.openedVaultSigningKey(openedPublication as never, openedPlaintext))
       expect(name(ours)).toBe(name(theirs))
       if (!theirs.ok) return
 
       const theirKey = await reference.openedVaultSigningKey(openedPublication as never, openedPlaintext)
-      const ourKey = await current.openedVaultSigningKey(openedPublication as never, openedPlaintext)
+      const ourKey = await legacy.openedVaultSigningKey(openedPublication as never, openedPlaintext)
       const fingerprint = reference.signingPublicationFingerprint(openedPublication as never)
       const withSuite = suite === HYBRID
       const unsigned = { ...(withSuite ? { signatureSuiteId: suite } : {}), vaultSigningKeyVersion: 1, vaultSigningKeyFingerprint: fingerprint, value: 'synthetic' }

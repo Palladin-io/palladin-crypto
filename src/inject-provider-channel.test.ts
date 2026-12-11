@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import vectors from '../vectors/protocol/inject-provider/v2/vectors.json'
 import { fromBase64Url } from './encoding'
-import {
-  InjectChannelError,
-  createInjectClientSession,
-  parseInjectSessionOffer,
-  type InjectSecureFrame,
-  type InjectSessionReady,
-} from './inject-provider-channel'
+import { InjectChannelError, createInjectClientSession, parseInjectSessionOffer, type InjectSecureFrame, type InjectSessionReady } from './inject-provider-channel'
 import { createInjectClientSessionWithMaterial } from './testing/protocol-vectors'
 
 const hex = (value: string) => Uint8Array.from(value.match(/../g) ?? [], (pair) => parseInt(pair, 16))

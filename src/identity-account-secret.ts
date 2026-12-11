@@ -1,9 +1,8 @@
 import { assertWellFormedText, call } from './core/wasm'
 import { fromBase64Url } from './encoding'
-import { IDENTITY_KDF_PROFILE, type IdentityKdfMetadata, type IdentityKdfOutputs, IDENTITY_KDF_SALT_BYTES, IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES, splitOutputs, takeIdentityKeys, type IdentityKeys } from './identity-kdf'
-import { getCryptoProvider } from './provider/active-provider'
-import { wipe } from './sodium'
+import { IDENTITY_KDF_PROFILE, type IdentityKdfMetadata, type IdentityKdfOutputs, IDENTITY_KDF_SALT_BYTES, IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES, takeIdentityKeys, type IdentityKeys } from './identity-kdf'
 import { decodeUuid } from './vault-v2-bytes'
+import { randomBytes } from './sodium'
 
 /** palladin-protocol `identity-kdf/v2` (derivation) and `identity-kdf/v3` (encodings). */
 export const IDENTITY_ACCOUNT_SECRET_PROFILE = Object.freeze({
@@ -67,60 +66,7 @@ export function identityKdfProfileVersion(metadata: IdentityKdfMetadata): 2 {
 }
 
 export async function generateAccountSecret(): Promise<Uint8Array> {
-  const provider = getCryptoProvider()
-  await provider.ready()
-  return provider.randomBytes(ACCOUNT_SECRET_BYTES)
-}
-
-export function accountSecretPasswordPrehash(password: Uint8Array, accountSecret: Uint8Array): Uint8Array {
-  return call((core) => core.identityV2Prehash(password, accountSecret))
-}
-
-export function deriveAccountSecretOutputsFromRoot(
-  accountRoot: Uint8Array,
-  accountId: string,
-  kdfSalt: Uint8Array,
-): IdentityKdfOutputs {
-  if (accountRoot.length !== IDENTITY_ACCOUNT_SECRET_PROFILE.outputBytes || kdfSalt.length !== IDENTITY_KDF_SALT_BYTES) {
-    throw new TypeError('Invalid Identity KDF input length')
-  }
-  return splitOutputs(call((core) => core.identityV2OutputsFromRoot(accountRoot, accountId, kdfSalt)))
-}
-
-export async function deriveIdentityV2(
-  password: string,
-  accountSecret: Uint8Array,
-  accountId: string,
-  kdfSalt: Uint8Array,
-): Promise<IdentityKdfOutputs> {
-  if (accountSecret.length !== ACCOUNT_SECRET_BYTES) throw new Error('account-secret-required')
-  if (kdfSalt.length !== IDENTITY_KDF_SALT_BYTES) throw new TypeError('Invalid Identity KDF input length')
-  decodeUuid(accountId)
-  assertWellFormedText(password)
-  // Every UTF-16 code unit encodes to at least one UTF-8 byte; this bound
-  // stops TextEncoder from allocating an attacker-sized buffer.
-  if (password.length > IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES) throw new RangeError('password-too-long')
-  const provider = getCryptoProvider()
-  await provider.ready()
-  // The contract hashes the exact user input: no normalization or NUL rejection.
-  const passwordBytes = new TextEncoder().encode(password)
-  let prehash: Uint8Array | undefined
-  let accountRoot: Uint8Array | undefined
-  try {
-    if (passwordBytes.length > IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES) throw new RangeError('password-too-long')
-    prehash = accountSecretPasswordPrehash(passwordBytes, accountSecret)
-    accountRoot = await provider.deriveKey(prehash, kdfSalt, {
-      memorySize: IDENTITY_ACCOUNT_SECRET_PROFILE.memoryKiB,
-      iterations: IDENTITY_ACCOUNT_SECRET_PROFILE.iterations,
-      parallelism: IDENTITY_ACCOUNT_SECRET_PROFILE.parallelism,
-      hashLength: IDENTITY_ACCOUNT_SECRET_PROFILE.outputBytes,
-    })
-    return deriveAccountSecretOutputsFromRoot(accountRoot, accountId, kdfSalt)
-  } finally {
-    wipe(passwordBytes)
-    if (prehash) wipe(prehash)
-    if (accountRoot) wipe(accountRoot)
-  }
+  return randomBytes(ACCOUNT_SECRET_BYTES)
 }
 
 export function formatSecretKey(accountId: string, accountSecret: Uint8Array): string {

@@ -1,7 +1,6 @@
-import { toCoreJson } from './core/json'
-import { call } from './core/wasm'
-import type { KdfContextDescriptor } from './envelope'
-
+import { toCoreJson } from '../../core/json'
+import type { KdfContextDescriptor } from '../../envelope'
+import { testVectorsCall as call } from '../test-core'
 
 /**
  * Derive a purpose-scoped subkey with HKDF-SHA-256.

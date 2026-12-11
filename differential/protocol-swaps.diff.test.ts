@@ -9,8 +9,9 @@ import * as current from '../src/index'
 import * as currentSignatures from '../src/vault-v2-signatures'
 import * as reference from './reference/src/index'
 import * as referenceSignatures from './reference/src/vault-v2-signatures'
-import { RUNS, exact, outcomeAsync, settings } from './harness'
+import { RUNS, exact, outcomeAsync, settings, keyFor, openSharedUnlock } from './harness'
 import fixture from '../vectors/protocol/shared-unlock/v2/fixtures.json'
+import * as legacy from '../src/testing/legacy/compat'
 
 const scope = fc.record({
   shareId: fc.uuid({ version: 4 }), organizationId: fc.uuid({ version: 4 }), vaultId: fc.uuid({ version: 4 }), entryId: fc.uuid({ version: 4 }),
@@ -48,7 +49,7 @@ describe('Vault object signatures (deterministic)', () => {
       const pair = await reference.deriveSigningPublicKey('palladin-ed25519-v1', seed)
       const privateKey = new Uint8Array([...seed, ...pair])
       const signed = await outcomeAsync(() => referenceSignatures.signVaultObject(prefix, object, privateKey))
-      expect(await outcomeAsync(() => currentSignatures.signVaultObject(prefix, object, privateKey))).toEqual(signed)
+      expect(await outcomeAsync(() => legacy.signVaultObject(prefix, object, privateKey))).toEqual(signed)
       if (signed.ok) {
         const signature = signed.value as string
         expect(await outcomeAsync(() => currentSignatures.verifyVaultSignature(prefix, object, signature, pair)))
@@ -68,8 +69,8 @@ describe('shared unlock (randomized cross matrix)', () => {
         const source = await sealer.createSharedUnlockSourceOffer({ ...options, recipientPublicKey: recipient.publicKey })
         const transcriptHash = await opener.hashSharedUnlockTranscript(context as never, recipient.publicKey, source.kemCiphertext)
         const masterKey = reference.sha256Digest(new Uint8Array([round]))
-        const envelope = await source.bind(context as never, transcriptHash).seal(masterKey)
-        expect(await recipient.bind(context as never, transcriptHash).open(envelope)).toEqual(masterKey)
+        const envelope = await source.bind(context as never, transcriptHash).seal(keyFor(sealer === current, 'master-key', masterKey))
+        expect(await openSharedUnlock(opener === current, recipient.bind(context as never, transcriptHash), envelope)).toEqual(masterKey)
       }
     }
   })

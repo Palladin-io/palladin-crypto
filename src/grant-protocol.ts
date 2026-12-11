@@ -2,7 +2,7 @@ import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
 import { listCanonicalGrantableFieldIds } from './canonical-grant-payload'
 import { plaintextError, type MemberSecretV1 } from './current-vault-plaintext'
-import { keyWrapperError } from './key-wrapper/suites/xwing-v1'
+import { keyWrapperError } from './key-wrapper/registry'
 import type { EnvelopeDescriptorContract } from './vault-envelope'
 import type { KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
 
