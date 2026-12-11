@@ -180,3 +180,70 @@ pub fn generate_transfer_key_pair() -> CryptoResult<super::primitives::KeyPairBy
         private_key: seed.to_vec(),
     })
 }
+
+/// A scanned QR sign-in code: each field is canonical base64url of its exact length.
+pub struct ScannedQrSignIn {
+    pub sign_in_id: String,
+    pub challenge: String,
+    pub recipient_public_key_digest: String,
+}
+
+/// Parses a QR sign-in code; device-pairing codes and malformed payloads fail closed.
+#[frb(sync)]
+pub fn qr_sign_in_parse_qr(payload: String) -> CryptoResult<ScannedQrSignIn> {
+    qr_sign_in::parse_qr(&payload)
+        .map(|scanned| ScannedQrSignIn {
+            sign_in_id: scanned.sign_in_id,
+            challenge: scanned.challenge,
+            recipient_public_key_digest: scanned.recipient_public_key_digest,
+        })
+        .map_err(core_error)
+}
+
+/// Canonical base64url SHA-256 of a one-time QR sign-in recipient public key.
+#[frb(sync)]
+pub fn qr_sign_in_recipient_key_digest(recipient_public_key: Vec<u8>) -> CryptoResult<String> {
+    qr_sign_in::recipient_key_digest(&recipient_public_key).map_err(core_error)
+}
+
+/// A scanned device-pairing code: `recipient-shows-qr` carries the recipient key digest,
+/// `sender-shows-qr` the challenge; the transfer id is base64url of its 16 bytes.
+pub struct ScannedPairingQr {
+    pub flow: String,
+    pub transfer_id: String,
+    pub value: String,
+}
+
+#[frb(sync)]
+pub fn pairing_parse_qr(payload: String) -> CryptoResult<ScannedPairingQr> {
+    device_pairing::parse_qr(&payload)
+        .map(|(flow, transfer_id, value)| ScannedPairingQr {
+            flow: flow.name().to_owned(),
+            transfer_id,
+            value,
+        })
+        .map_err(core_error)
+}
+
+#[frb(sync)]
+pub fn pairing_encode_qr(flow: String, transfer_id: String, value: String) -> CryptoResult<String> {
+    let flow = device_pairing::QrFlow::from_name(&flow)
+        .ok_or_else(|| PalladinCryptoException::new("PairingError", "malformed-qr"))?;
+    device_pairing::encode_qr(flow, &transfer_id, &value).map_err(core_error)
+}
+
+/// Canonical base64url SHA-256 of a pairing recipient public key, as carried in its QR code.
+#[frb(sync)]
+pub fn pairing_recipient_key_digest(recipient_public_key: Vec<u8>) -> CryptoResult<String> {
+    device_pairing::recipient_key_digest(&recipient_public_key).map_err(core_error)
+}
+
+/// The digest scanned from the recipient's QR must name the key the backend relays.
+#[frb(sync)]
+pub fn pairing_assert_scanned_recipient(
+    scanned_digest: String,
+    recipient_public_key: Vec<u8>,
+) -> CryptoResult<()> {
+    device_pairing::assert_scanned_recipient(&scanned_digest, &recipient_public_key)
+        .map_err(core_error)
+}

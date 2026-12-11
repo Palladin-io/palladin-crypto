@@ -238,6 +238,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PreparedEntryShareBytes dco_decode_prepared_entry_share_bytes(dynamic raw);
 
   @protected
+  ScannedPairingQr dco_decode_scanned_pairing_qr(dynamic raw);
+
+  @protected
+  ScannedQrSignIn dco_decode_scanned_qr_sign_in(dynamic raw);
+
+  @protected
   ScriptPackageContext dco_decode_script_package_context(dynamic raw);
 
   @protected
@@ -461,6 +467,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PreparedEntryShareBytes sse_decode_prepared_entry_share_bytes(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ScannedPairingQr sse_decode_scanned_pairing_qr(SseDeserializer deserializer);
+
+  @protected
+  ScannedQrSignIn sse_decode_scanned_qr_sign_in(SseDeserializer deserializer);
 
   @protected
   ScriptPackageContext sse_decode_script_package_context(
@@ -728,6 +740,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_prepared_entry_share_bytes(
     PreparedEntryShareBytes self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scanned_pairing_qr(
+    ScannedPairingQr self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_scanned_qr_sign_in(
+    ScannedQrSignIn self,
     SseSerializer serializer,
   );
 

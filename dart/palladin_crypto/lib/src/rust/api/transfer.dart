@@ -116,6 +116,98 @@ Uint8List openAccountRecoveryChallenge({
 KeyPairBytes generateTransferKeyPair() =>
     RustLib.instance.api.crateApiTransferGenerateTransferKeyPair();
 
+/// Parses a QR sign-in code; device-pairing codes and malformed payloads fail closed.
+ScannedQrSignIn qrSignInParseQr({required String payload}) =>
+    RustLib.instance.api.crateApiTransferQrSignInParseQr(payload: payload);
+
+/// Canonical base64url SHA-256 of a one-time QR sign-in recipient public key.
+String qrSignInRecipientKeyDigest({required List<int> recipientPublicKey}) =>
+    RustLib.instance.api.crateApiTransferQrSignInRecipientKeyDigest(
+      recipientPublicKey: recipientPublicKey,
+    );
+
+ScannedPairingQr pairingParseQr({required String payload}) =>
+    RustLib.instance.api.crateApiTransferPairingParseQr(payload: payload);
+
+String pairingEncodeQr({
+  required String flow,
+  required String transferId,
+  required String value,
+}) => RustLib.instance.api.crateApiTransferPairingEncodeQr(
+  flow: flow,
+  transferId: transferId,
+  value: value,
+);
+
+/// Canonical base64url SHA-256 of a pairing recipient public key, as carried in its QR code.
+String pairingRecipientKeyDigest({required List<int> recipientPublicKey}) =>
+    RustLib.instance.api.crateApiTransferPairingRecipientKeyDigest(
+      recipientPublicKey: recipientPublicKey,
+    );
+
+/// The digest scanned from the recipient's QR must name the key the backend relays.
+void pairingAssertScannedRecipient({
+  required String scannedDigest,
+  required List<int> recipientPublicKey,
+}) => RustLib.instance.api.crateApiTransferPairingAssertScannedRecipient(
+  scannedDigest: scannedDigest,
+  recipientPublicKey: recipientPublicKey,
+);
+
+/// A scanned device-pairing code: `recipient-shows-qr` carries the recipient key digest,
+/// `sender-shows-qr` the challenge; the transfer id is base64url of its 16 bytes.
+class ScannedPairingQr {
+  final String flow;
+  final String transferId;
+  final String value;
+
+  const ScannedPairingQr({
+    required this.flow,
+    required this.transferId,
+    required this.value,
+  });
+
+  @override
+  int get hashCode => flow.hashCode ^ transferId.hashCode ^ value.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScannedPairingQr &&
+          runtimeType == other.runtimeType &&
+          flow == other.flow &&
+          transferId == other.transferId &&
+          value == other.value;
+}
+
+/// A scanned QR sign-in code: each field is canonical base64url of its exact length.
+class ScannedQrSignIn {
+  final String signInId;
+  final String challenge;
+  final String recipientPublicKeyDigest;
+
+  const ScannedQrSignIn({
+    required this.signInId,
+    required this.challenge,
+    required this.recipientPublicKeyDigest,
+  });
+
+  @override
+  int get hashCode =>
+      signInId.hashCode ^
+      challenge.hashCode ^
+      recipientPublicKeyDigest.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScannedQrSignIn &&
+          runtimeType == other.runtimeType &&
+          signInId == other.signInId &&
+          challenge == other.challenge &&
+          recipientPublicKeyDigest == other.recipientPublicKeyDigest;
+}
+
 /// `(kemCiphertext, ciphertext)` as base64url.
 class TransferEnvelope {
   final String kemCiphertext;
