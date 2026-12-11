@@ -154,6 +154,14 @@ const grantPayloadSchema = z.object({
 }).strict()
 
 const grantPayloadV2Schema = grantPayloadSchema.extend({ schema: z.literal('palladin.grant-payload.v2') })
+// v3 = v2 plus the Member's label on every granted custom field. A label only
+// selects among granted fields; it is never an identifier or authorization.
+const grantFieldV3 = grantField.extend({ label: z.string().min(1).max(128).optional() }).strict()
+const grantPayloadV3Schema = z.object({
+  schema: z.literal('palladin.grant-payload.v3'),
+  entryType: z.enum(['key', 'credential', 'script', 'creditCard']),
+  fields: z.array(grantFieldV3),
+}).strict()
 
 // This source crosses the encrypted Member → native-runtime boundary only.
 // Runtime outputs derive a fresh code; they must never serialize this object.
@@ -218,7 +226,21 @@ function validateGrantPayloadV2(value: unknown): GrantPayloadV2 {
   return result.data
 }
 
-function validateGrantFields(payload: GrantPayloadV1 | GrantPayloadV2, validateTotp: (value: unknown) => unknown): void {
+function validateGrantPayloadV3(value: unknown): GrantPayloadV3 {
+  const result = grantPayloadV3Schema.safeParse(value)
+  if (!result.success) throw new Error('Invalid GrantPayload v3')
+  try {
+    validateGrantFields(result.data, validateRuntimeTotpSource)
+    for (const field of result.data.fields) {
+      const custom = customGrantFieldId.test(field.id)
+      if (custom !== (field.label !== undefined)) throw new Error('label')
+      if (field.label !== undefined && field.label !== field.label.normalize('NFC')) throw new Error('label')
+    }
+  } catch { throw new Error('Invalid GrantPayload v3') }
+  return result.data
+}
+
+function validateGrantFields(payload: GrantPayloadV1 | GrantPayloadV2 | GrantPayloadV3, validateTotp: (value: unknown) => unknown): void {
   if (payload.entryType === 'creditCard' || payload.fields.length === 0) {
     throw new Error('Entry type is not registered in GrantPayload v1')
   }
@@ -261,6 +283,7 @@ export type MemberIndexV1 = z.infer<typeof memberIndexSchema>
 export type AgentDiscoveryV1 = z.infer<typeof agentDiscoverySchema>
 export type GrantPayloadV1 = z.infer<typeof grantPayloadSchema>
 export type GrantPayloadV2 = z.infer<typeof grantPayloadV2Schema>
+export type GrantPayloadV3 = z.infer<typeof grantPayloadV3Schema>
 export type PublicAssetVaultIconV1 = z.infer<typeof publicAssetIcon>
 
 export function publicAssetIconReference(asset: Omit<PublicAssetVaultIconV1, 'kind'>): string {
@@ -425,6 +448,7 @@ export function encodeMemberSecret(value: MemberSecretV1): Uint8Array { const pa
 export const encodeAgentDiscovery = (value: AgentDiscoveryV1): Uint8Array => encodeCanonicalVaultJson(agentDiscoverySchema.parse(value))
 export const encodeGrantPayload = (value: GrantPayloadV1): Uint8Array => encodeCanonicalVaultJson(validateCurrentGrantPayload(value))
 export const encodeGrantPayloadV2 = (value: GrantPayloadV2): Uint8Array => encodeCanonicalVaultJson(validateGrantPayloadV2(value))
+export const encodeGrantPayloadV3 = (value: GrantPayloadV3): Uint8Array => encodeCanonicalVaultJson(validateGrantPayloadV3(value))
 // Script packages carry exact reference IDs (including Discovery fields), not public grant field IDs.
 export const encodeScriptReferencePayload = (value: GrantPayloadV1): Uint8Array => encodeCanonicalVaultJson(grantPayloadSchema.parse(value))
 
@@ -442,6 +466,16 @@ export function parseGrantPayloadV2(bytes: Uint8Array): GrantPayloadV2 {
     if (json !== canonical(value)) throw new Error('Noncanonical GrantPayload v2')
     return validateGrantPayloadV2(value)
   } catch { throw new Error('Invalid GrantPayload v2') }
+}
+
+export function parseGrantPayloadV3(bytes: Uint8Array): GrantPayloadV3 {
+  try {
+    const json = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    rejectDuplicateKeys(json)
+    const value = JSON.parse(json)
+    if (json !== canonical(value)) throw new Error('Noncanonical GrantPayload v3')
+    return validateGrantPayloadV3(value)
+  } catch { throw new Error('Invalid GrantPayload v3') }
 }
 
 function fieldValue(secret: MemberSecretV1, id: string): unknown {
@@ -529,6 +563,11 @@ export function projectGrantPayloadV2(secret: MemberSecretV1, fieldIds: readonly
   return projectPayload(secret, fieldIds, false, 0, 2)
 }
 
+/** v3 producer: v2 plus custom field labels. Requires a v3-capable Agent runtime. */
+export function projectGrantPayloadV3(secret: MemberSecretV1, fieldIds: readonly string[]): Promise<GrantPayloadV3> {
+  return projectPayload(secret, fieldIds, false, 0, 3)
+}
+
 /** Exact Script refs may project discovery fields, but only as runtime-only values. */
 export function projectScriptReferencePayload(
   secret: MemberSecretV1,
@@ -540,13 +579,14 @@ export function projectScriptReferencePayload(
 
 function projectPayload(secret: MemberSecretV1, fieldIds: readonly string[], allowDiscoveryRuntime: boolean, now: number): Promise<GrantPayloadV1>
 function projectPayload(secret: MemberSecretV1, fieldIds: readonly string[], allowDiscoveryRuntime: false, now: number, version: 2): Promise<GrantPayloadV2>
+function projectPayload(secret: MemberSecretV1, fieldIds: readonly string[], allowDiscoveryRuntime: false, now: number, version: 3): Promise<GrantPayloadV3>
 async function projectPayload(
   secret: MemberSecretV1,
   fieldIds: readonly string[],
   allowDiscoveryRuntime: boolean,
   now: number,
-  version: 1 | 2 = 1,
-): Promise<GrantPayloadV1 | GrantPayloadV2> {
+  version: 1 | 2 | 3 = 1,
+): Promise<GrantPayloadV1 | GrantPayloadV2 | GrantPayloadV3> {
   assertPolicy(secret)
   if (!allowDiscoveryRuntime && secret.entryType === 'creditCard') {
     throw new Error('Entry type creditCard is not registered in GrantPayload v1')
@@ -592,7 +632,7 @@ async function projectPayload(
       ? `${secret.entryType}.notes`
       : id
     const projectedValue = kind === 'totp' && value !== null
-      ? version === 2 ? projectRuntimeTotpSource(value) : await generateTotp({
+      ? version >= 2 ? projectRuntimeTotpSource(value) : await generateTotp({
           ...(value as z.infer<typeof totpValue>),
           issuer: (value as z.infer<typeof totpValue>).issuer ?? undefined,
           account: (value as z.infer<typeof totpValue>).account ?? undefined,
@@ -602,10 +642,12 @@ async function projectPayload(
       id: payloadId,
       kind: kind as GrantPayloadV1['fields'][number]['kind'],
       mode,
+      ...(version === 3 && custom ? { label: custom.label } : {}),
       value: projectedValue,
     }
   }))
   fields.sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+  if (version === 3) return validateGrantPayloadV3({ schema: 'palladin.grant-payload.v3', entryType: secret.entryType, fields })
   if (version === 2) return validateGrantPayloadV2({ schema: 'palladin.grant-payload.v2', entryType: secret.entryType, fields })
   const payload = { schema: 'palladin.grant-payload.v1', entryType: secret.entryType, fields }
   return allowDiscoveryRuntime ? grantPayloadSchema.parse(payload) : validateCurrentGrantPayload(payload)

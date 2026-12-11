@@ -9,7 +9,9 @@ import { listCanonicalGrantableFieldIds, projectCanonicalGrantPayload } from './
 import {
   encodeGrantPayload,
   encodeGrantPayloadV2,
+  encodeGrantPayloadV3,
   projectGrantPayloadV2,
+  projectGrantPayloadV3,
   type MemberSecretV1,
 } from './current-vault-plaintext'
 import { toEnvelopeDescriptor, type EnvelopeDescriptorContract } from './vault-envelope'
@@ -71,7 +73,12 @@ export function buildCanonicalGrantEnvelopeV2(input: BuildGrantEnvelopeInput) {
   return buildGrantEnvelope(input, 2)
 }
 
-async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2) {
+/** GrantPayload v3 (v2 plus custom field labels). Requires a v3-capable Agent runtime. */
+export function buildCanonicalGrantEnvelopeV3(input: BuildGrantEnvelopeInput) {
+  return buildGrantEnvelope(input, 3)
+}
+
+async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2 | 3) {
   if (!Number.isInteger(input.approvedMethods) || input.approvedMethods < 1 || input.approvedMethods > 7) {
     throw new RangeError('Grant methods must use the registered Get/Exec/Inject mask')
   }
@@ -87,9 +94,11 @@ async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2
       throw new Error(`Field ${id} is not grantable by its agent-access policy`)
     }
   }
-  const payload = version === 2
-    ? await projectGrantPayloadV2(input.secret, approvedPolicyFieldIds)
-    : await projectCanonicalGrantPayload(input.secret, approvedPolicyFieldIds)
+  const payload = version === 3
+    ? await projectGrantPayloadV3(input.secret, approvedPolicyFieldIds)
+    : version === 2
+      ? await projectGrantPayloadV2(input.secret, approvedPolicyFieldIds)
+      : await projectCanonicalGrantPayload(input.secret, approvedPolicyFieldIds)
   const fieldIds = payload.fields.map(({ id }) => id)
   const wrapperSuiteId = sealingSuiteForRecipientKey(input.agentKeySuiteId)
   const publicKey = fromBase64(input.agentPublicKey)
@@ -117,8 +126,10 @@ async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2
     remainingUses: input.remainingUses,
   }
   const dek = await randomBytes(32)
-  const plaintext = payload.schema === 'palladin.grant-payload.v2'
-    ? encodeGrantPayloadV2(payload) : encodeGrantPayload(payload)
+  const plaintext = payload.schema === 'palladin.grant-payload.v3'
+    ? encodeGrantPayloadV3(payload)
+    : payload.schema === 'palladin.grant-payload.v2'
+      ? encodeGrantPayloadV2(payload) : encodeGrantPayload(payload)
   let payloadKey: Uint8Array | undefined
   try {
     const { resourceRevision, ...kdfContext } = toEnvelopeDescriptor(descriptor)

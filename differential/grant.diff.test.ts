@@ -1,5 +1,5 @@
 /**
- * Removal gate, step 5: grant envelope producer (GrantPayload v1/v2). Every deterministic part
+ * Removal gate, step 5: grant envelope producer (GrantPayload v1/v2/v3). Every deterministic part
  * (descriptors, bindings, field IDs, commitments) agrees; the randomized ciphertext and the
  * wrapped DEK open with the other implementation's primitives.
  */
@@ -62,7 +62,7 @@ describe('grant envelopes', () => {
     const pair = await reference.generateRecipientKeyPair()
     const recipient = { keySuiteId: pair.keySuiteId, keyKind: 1, keyVersion: 3, publicKey: pair.publicKey, privateKey: pair.privateKey }
     await fc.assert(fc.asyncProperty(
-      fc.string({ maxLength: 16 }), fc.boolean(), fc.constantFrom(1, 2), fc.integer({ min: 0, max: 8 }),
+      fc.string({ maxLength: 16 }), fc.boolean(), fc.constantFrom(1, 2, 3), fc.integer({ min: 0, max: 8 }),
       fc.subarray(['credential.username', 'credential.password', 'credential.totp', 'notes', 'credential.url'], { minLength: 0 }),
       fc.option(fc.constantFrom('2030-01-01T00:00:00Z', '2030-01-01T00:00:00.123456789+02:00', 'not a date'), { nil: undefined }),
       fc.option(fc.integer({ min: 0, max: 5 }), { nil: undefined }), fc.constantFrom(0, 1, 2),
@@ -75,7 +75,8 @@ describe('grant envelopes', () => {
           grantEnvelopeRevision: '4', grantKeyVersion: 1, approvedFieldIds: fieldIds, approvedMethods: methods,
           deliveryPolicy: deliveryPolicy as 0 | 1 | 2, expiresAt, remainingUses, secret: secret(password, totp) as never,
         }
-        const build = (impl: typeof current | typeof reference) => () => (version === 2 ? impl.buildCanonicalGrantEnvelopeV2(input) : impl.buildCanonicalGrantEnvelope(input))
+        const build = (impl: typeof current | typeof reference) => () => (version === 3 ? impl.buildCanonicalGrantEnvelopeV3(input)
+          : version === 2 ? impl.buildCanonicalGrantEnvelopeV2(input) : impl.buildCanonicalGrantEnvelope(input))
         const fresh = await outcomeAsync(build(current))
         const old = await outcomeAsync(build(reference))
         expect(fresh.ok).toBe(old.ok)
