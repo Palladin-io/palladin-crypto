@@ -70,7 +70,7 @@ describe('recipient wrapping', () => {
         resourceRevision: wrapBinding.resourceRevision } as never
       expect(await outcomeAsync(() => legacy.unwrapKeyForRecipient(theirWrapped, own, target.keyKind, replayed)))
         .toEqual({ ok: false, error: 'KeyWrapperError:recipient-mismatch' })
-    }), settings(300))
+    }), settings(300)) // randomized cross-implementation matrix (fresh randomness on both sides)
   })
 })
 
@@ -105,7 +105,7 @@ describe('AgentWrappedVaultKey', () => {
         { purpose: 5, scope: { ...scope, grantOrRequestId: grantId, agentId }, recipientKeyVersion: 1, resourceRevision: '4', wrappedKeyVersion: 2 })
       expect(hex(opened)).toBe(hex(vaultKey))
       current.wipeVaultSigningKey(ourSigning)
-    }), settings(100))
+    }), settings(100)) // randomized cross-implementation matrix (fresh randomness on both sides)
   })
 })
 
@@ -153,6 +153,6 @@ describe('Agent Discovery material', () => {
           if (change === 'none') expect(ourResign.ok).toBe(true)
         }
         current.wipeVaultSigningKey(ourSigning)
-      }), settings(60))
+      }), settings(60)) // randomized cross-implementation matrix (fresh randomness on both sides)
   })
 })

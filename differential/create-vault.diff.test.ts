@@ -43,7 +43,7 @@ describe('create-vault payload', () => {
       expect(payload.currentKeyEpoch).toEqual({ vaultKeyVersion: 1, vdkVersion: 1, agentMessageKeyVersion: 1, manifestSigningKeyVersion: 1 })
       const sealed = await current.sealVaultDerivedEnvelope(importKey('vault-key', opened.vaultKey), payload.discoveryKey.descriptor, new Uint8Array(32).fill(7))
       expect(await referenceVault.openVaultDerivedEnvelope(sealed as never, opened.vaultKey)).toEqual(new Uint8Array(32).fill(7))
-    }), settings(100))
+    }), settings(100)) // randomized cross-implementation matrix (fresh randomness on both sides)
   })
 
   it('refuses invalid Member key versions and metadata before generating anything', async () => {

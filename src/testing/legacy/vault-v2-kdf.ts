@@ -1,24 +1,21 @@
-import { keyHandleError, withKey, type SecretKeyHandle } from '../../key-handle'
-import { toCoreJson } from '../../core/json'
-import { testVectorsCall as call } from '../test-core'
+import type { SecretKeyKind } from '../../key-handle'
+import { exportAndFree, withKeyLikeAsync, type KeyLike } from './bytes'
+import { deriveVaultProjectionKeyHandle, type VaultProjectionKeyContext } from '../../vault-v2-envelope'
 
-export type VaultKdfPurpose = 'member-vault-metadata' | 'member-index' | 'member-secret' | 'agent-discovery' | 'encrypted-asset'
+export type { VaultKdfPurpose } from '../../vault-v2-envelope'
 
-export interface DeriveVaultProjectionKeyParams {
-  /** The Vault key (resource kind 1) or Entry DEK (resource kind 2). */
-  baseKey: SecretKeyHandle
-  purpose: VaultKdfPurpose
-  resourceKind: 1 | 2
-  organizationId: string
-  vaultId: string
-  entryId?: string
-  keyVersion: number
-  memberKeyGeneration: number
+export interface DeriveVaultProjectionKeyParams extends VaultProjectionKeyContext {
+  /** The Vault key, Vault Discovery key or Entry DEK the purpose derives from. */
+  baseKey: KeyLike
 }
 
-/** HKDF-SHA256 projection key of a Vault (resource kind 1) or Entry (kind 2) resource. */
+const baseKind = ({ purpose, resourceKind }: VaultProjectionKeyContext): SecretKeyKind =>
+  purpose === 'member-vault-metadata' ? 'vault-key'
+    : purpose === 'agent-discovery' ? 'vault-discovery-key'
+      : purpose === 'encrypted-asset' && resourceKind === 1 ? 'vault-key' : 'entry-key'
+
+/** HKDF-SHA256 projection key of a Vault (resource kind 1) or Entry (kind 2) resource, as bytes. */
 export async function deriveVaultProjectionKey(params: DeriveVaultProjectionKeyParams): Promise<Uint8Array> {
   const { baseKey, ...context } = params
-  return withKey(baseKey, (key) =>
-    call((core) => core.deriveVaultProjectionKey(key as never, toCoreJson(context)), keyHandleError))
+  return withKeyLikeAsync(baseKind(context), baseKey, async (key) => exportAndFree(deriveVaultProjectionKeyHandle(key, context)))
 }

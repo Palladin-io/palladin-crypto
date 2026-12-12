@@ -10,6 +10,8 @@
 import fc from 'fast-check'
 import { exportKey, importKey } from '../src/testing/legacy/bytes'
 
+// Every deterministic property runs RUNS (or HEAVY_RUNS) cases; a smaller explicit count is only
+// for a randomized cross-implementation matrix, marked as such at the property.
 export const RUNS = Number(process.env.DIFFERENTIAL_RUNS ?? 10_000)
 export const HEAVY_RUNS = Number(process.env.DIFFERENTIAL_HEAVY_RUNS ?? RUNS)
 

@@ -362,24 +362,45 @@ pub fn assert_vault_envelope_bindings(profile: &str, context_json: &str) -> Resu
         .map_err(vault_protocol_error)
 }
 
-#[cfg(feature = "test-vectors")]
-#[wasm_bindgen(js_name = deriveVaultProjectionKey)]
-pub fn derive_vault_projection_key(
-    base_key: &SecretKeyHandle,
-    params_json: &str,
-) -> Result<Vec<u8>, JsError> {
-    let base_key = base_key.bytes(&[KeyKind::VaultKey, KeyKind::EntryKey])?;
-    palladin_crypto::vault_v2_protocol::derive_vault_projection_key(base_key, &json(params_json))
-        .map(|key| key.expose_for_crypto_operation().to_vec())
-        .map_err(vault_protocol_error)
+/// Keys a per-envelope Vault protocol 2 ciphertext is sealed under: an encrypted reason under its
+/// ReasonDEK, every other data profile under a projection key (`deriveVaultProjectionKeyHandle`).
+fn envelope_key<'a>(key: &'a SecretKeyHandle, profile: &str) -> Result<&'a [u8], JsError> {
+    if profile == "encrypted-reason" {
+        key.bytes(&[KeyKind::ReasonKey])
+    } else {
+        key.bytes(&[
+            KeyKind::VaultKey,
+            KeyKind::VaultDiscoveryKey,
+            KeyKind::EntryKey,
+        ])
+    }
 }
 
-/// Keys a per-envelope Vault protocol 2 ciphertext is sealed under.
-const ENVELOPE_KEY_KINDS: [KeyKind; 3] = [
-    KeyKind::VaultKey,
-    KeyKind::VaultDiscoveryKey,
-    KeyKind::EntryKey,
-];
+/// The Vault protocol 2 projection key of `base_key` for `params` (`purpose`, `resourceKind`,
+/// coordinates, `keyVersion`, `memberKeyGeneration`), as a handle of the base key's kind. The
+/// base must be the key the purpose derives from.
+#[wasm_bindgen(js_name = deriveVaultProjectionKeyHandle)]
+pub fn derive_vault_projection_key_handle(
+    base_key: &SecretKeyHandle,
+    params_json: &str,
+) -> Result<SecretKeyHandle, JsError> {
+    let params = json(params_json);
+    let kinds: &[KeyKind] = match params["purpose"].as_str() {
+        Some("member-vault-metadata") => &[KeyKind::VaultKey],
+        Some("member-index" | "member-secret") => &[KeyKind::EntryKey],
+        Some("agent-discovery") => &[KeyKind::VaultDiscoveryKey],
+        _ => &[KeyKind::VaultKey, KeyKind::EntryKey],
+    };
+    let base = base_key.bytes(kinds)?;
+    let key = palladin_crypto::vault_v2_protocol::derive_vault_projection_key(base, &params)
+        .map_err(vault_protocol_error)?;
+    let kind = KeyKind::from_name(&base_key.kind())
+        .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;
+    SecretKeyHandle::wrap(
+        kind,
+        Zeroizing::new(key.expose_for_crypto_operation().to_vec()),
+    )
+}
 
 #[wasm_bindgen(js_name = decryptVaultEnvelope)]
 pub fn decrypt_vault_envelope(
@@ -392,7 +413,7 @@ pub fn decrypt_vault_envelope(
     palladin_crypto::vault_v2_protocol::decrypt_vault_envelope(
         profile,
         &json(envelope_json),
-        key.bytes(&ENVELOPE_KEY_KINDS)?,
+        envelope_key(key, profile)?,
         &json(expected_context_json),
         &json(minimum_generation_json),
     )
@@ -412,7 +433,7 @@ pub fn encrypt_vault_envelope(
         profile,
         &json(context_json),
         plaintext,
-        key.bytes(&ENVELOPE_KEY_KINDS)?,
+        envelope_key(key, profile)?,
     )
     .map(|(nonce, ciphertext)| vec![nonce, ciphertext])
     .map_err(vault_protocol_error)
@@ -816,7 +837,7 @@ pub fn decrypt_vault_envelope_key(
     vault_keys::decrypt_vault_envelope_key(
         profile,
         &json(envelope_json),
-        key.bytes(&ENVELOPE_KEY_KINDS)?,
+        envelope_key(key, profile)?,
         &json(expected_context_json),
         &json(minimum_generation_json),
         kind_named(kind)?,
@@ -836,7 +857,7 @@ pub fn encrypt_vault_envelope_key(
         profile,
         &json(context_json),
         key.key(),
-        wrapping_key.bytes(&ENVELOPE_KEY_KINDS)?,
+        envelope_key(wrapping_key, profile)?,
     )
     .map(|(nonce, ciphertext)| vec![nonce, ciphertext])
     .map_err(vault_protocol_error)

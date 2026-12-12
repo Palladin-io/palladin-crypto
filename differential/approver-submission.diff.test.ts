@@ -12,7 +12,7 @@ import fixtureV2 from '../vectors/protocol/agent-submission/v2/fixture.json'
 import * as current from '../src/index'
 import * as reference from './reference/src/web-agent-submission'
 import { signVaultObject } from './reference/src/vault-v2-signatures'
-import { outcomeAsync, settings, uuid } from './harness'
+import { HEAVY_RUNS, outcomeAsync, settings, uuid } from './harness'
 import * as legacy from '../src/testing/legacy/compat'
 import { importKey } from '../src/testing/legacy/bytes'
 
@@ -91,7 +91,7 @@ describe.each([['v1', fixtureV1], ['v2', fixtureV2 as unknown as Fixture]] as co
       const theirs = await outcomeAsync(() => reference.verifyApproverManifestChain(mutated as never, fixture.context.organizationId))
       const ours = await outcomeAsync(() => current.verifyApproverManifestChain(mutated as never, fixture.context.organizationId))
       expect(ours).toEqual(theirs)
-    }), settings(400))
+    }), settings(HEAVY_RUNS))
     const authority = { organizationId: fixture.context.organizationId, memberId: fixture.context.memberId, memberKeyVersion: fixture.context.memberKeyVersion }
     const manifest = manifests[0]
     await fc.assert(fc.asyncProperty(fc.nat(1), mutation, fc.constantFrom('none', 'memberId', 'memberKeyVersion'), async (index, change, authorityChange) => {
@@ -110,7 +110,7 @@ describe.each([['v1', fixtureV1], ['v2', fixtureV2 as unknown as Fixture]] as co
       })
       expect(name(ours)).toBe(name(theirs))
       if (theirs.ok) expect(ours).toEqual(theirs)
-    }), settings(300))
+    }), settings(HEAVY_RUNS))
   })
 
   it('opens submissions like the web, unchanged and mutated', async () => {
@@ -126,7 +126,7 @@ describe.each([['v1', fixtureV1], ['v2', fixtureV2 as unknown as Fixture]] as co
         }
         if (change.resign) candidate = await resign(candidate)
         await compareOpen(fixture, candidate, Number(original.approverKeyVersion))
-      }), settings(400))
+      }), settings(HEAVY_RUNS))
   })
 })
 
@@ -157,7 +157,7 @@ describe('v3 key sets built by the web implementation', () => {
       })
       expect(name(ours)).toBe(name(theirs))
       if (theirs.ok) expect(ours).toEqual(theirs)
-    }), settings(200))
+    }), settings(HEAVY_RUNS))
     const chain = [change.manifest]
     expect(await current.verifyApproverManifestChain(chain as never, organizationId)).toEqual(await reference.verifyApproverManifestChain(chain, organizationId))
   })
@@ -169,7 +169,7 @@ describe('v3 key sets built by the web implementation', () => {
     })
     await fc.assert(fc.asyncProperty(fc.array(approver, { maxLength: 4 }), async (approvers) => {
       expect(await outcomeAsync(() => current.computeApproverSetDigest(approvers))).toEqual(await outcomeAsync(() => reference.computeApproverSetDigest(approvers)))
-    }), settings(1000))
+    }), settings(HEAVY_RUNS))
   })
 })
 

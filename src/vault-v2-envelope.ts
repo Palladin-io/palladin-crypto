@@ -43,3 +43,26 @@ export async function encryptVaultEnvelope(
     call((core) => core.encryptVaultEnvelope(profile, toCoreJson(context), plaintext, handle), keyHandleError))
   return { nonce, ciphertext }
 }
+
+export type VaultKdfPurpose = 'member-vault-metadata' | 'member-index' | 'member-secret' | 'agent-discovery' | 'encrypted-asset'
+
+/** Coordinates of a Vault protocol 2 projection key, from authenticated state. */
+export interface VaultProjectionKeyContext {
+  purpose: VaultKdfPurpose
+  /** 1: a Vault resource (Vault key or Vault Discovery key), 2: an Entry resource (Entry DEK). */
+  resourceKind: 1 | 2
+  organizationId: string
+  vaultId: string
+  entryId?: string
+  keyVersion: number
+  memberKeyGeneration: number
+}
+
+/**
+ * The projection key a per-envelope ciphertext is sealed under, as a handle of the base key's
+ * kind: `member-vault-metadata` from the Vault key, `member-index`/`member-secret` from the Entry
+ * DEK, `agent-discovery` from the Vault Discovery key.
+ */
+export function deriveVaultProjectionKeyHandle(baseKey: SecretKeyHandle, context: VaultProjectionKeyContext): SecretKeyHandle {
+  return withKey(baseKey, (handle) => call((core) => core.deriveVaultProjectionKeyHandle(handle, toCoreJson(context)), keyHandleError)) as SecretKeyHandle
+}

@@ -71,7 +71,7 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   | `openQrSignInEnvelope`, `assertQrSignInMemberKey` | `openQrSignInMaterialHandle` (and `createQrSignInBrowserSession(...).open(..., account)`) |
   | shared unlock `participant.open` | `openHandle` |
   | `openScriptExecutionPackage` | the agent opens packages; tests use `@palladin/crypto-testing` |
-  | `deriveVaultSubkey`, `deriveVaultProjectionKey`, `sealVaultEnvelope`/`openVaultEnvelope` with a key, `requireCryptoSuite` | the Vault and Entry operations over handles |
+  | `deriveVaultSubkey`, `deriveVaultProjectionKey`, `sealVaultEnvelope`/`openVaultEnvelope` with a key, `requireCryptoSuite` | the Vault and Entry operations over handles; `deriveVaultProjectionKeyHandle` |
   | `encryptWithKey`, `decryptWithKey`, `CryptoProvider`, `LibsodiumProvider`, `WebCryptoProvider`, `getCryptoProvider`, `setCryptoProvider` | none; `randomBytes` and `wipe` remain |
   | `unsealVaultKey`, `encryptEntry`, `decryptEntry` (Vault protocol 1) | none; no protocol 1 data remains |
 
@@ -91,6 +91,11 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   before opening and fails with `KeyWrapperError` `recipient-mismatch`, so a wrapper addressed to
   the same key cannot be replayed from another context. 0.18 took the recipient key version from
   the wrapper itself.
+- **Per-envelope ciphertexts take the key of their role.** `decryptVaultEnvelope`,
+  `encryptVaultEnvelope` and the key-envelope variants take a projection key handle from the new
+  `deriveVaultProjectionKeyHandle(baseKey, context)` (the Vault key for `member-vault-metadata`,
+  the Entry DEK for `member-index`/`member-secret`, the Vault Discovery key for `agent-discovery`),
+  and an encrypted reason takes its `reason-key` handle.
 - **Key envelopes open only as handles.** `decryptVaultEnvelope` (wasm and Flutter) refuses the
   key profiles `entry-key-wrapper`, `vault-private-key` and `vault-discovery-key` with
   `Vault key envelopes open only as key handles`; open them with `decryptVaultEnvelopeKey`.

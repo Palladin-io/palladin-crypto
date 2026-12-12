@@ -106,7 +106,7 @@ describe('X-Wing and single-use AEAD', () => {
     fc.assert(fc.property(bytes(1200, 1230), exact(64), (publicKey, randomness) => {
       same(outcome(() => currentVectors.xwingEncapsulateWithRandomness(publicKey, randomness)).ok,
         outcome(() => referenceKem.xwingEncapsulateWithRandomness(publicKey, randomness)).ok)
-    }), settings(2_000))
+    }), settings(RUNS))
   })
 
   it('Vault XChaCha envelopes cross between implementations (randomized)', async () => {
