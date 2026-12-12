@@ -50,7 +50,8 @@
       "envelope": "{ accountId, iv[12], ciphertext } where ciphertext = AES-256-GCM(key, iv, AccountSecret[32], aad = ASCII(PLDNID3BW) || u16be(2) || accountId[16])",
       "store": "IndexedDB database palladin-device, object store account-secrets, keyed by accountId",
       "residualRisk": "Script running in the same origin, or malware controlling the browser profile, can use the key to decrypt. The wrapper keeps the raw Account Secret out of storage dumps and off the backend; it does not protect a compromised browser.",
-      "deleteOn": ["sign-out", "explicit forget-this-device", "account recovery", "account deletion"]
+      "keepOn": ["sign-out", "session expiry"],
+      "deleteOn": ["explicit remove-account-from-this-browser", "account recovery", "account deletion"]
     },
     "webauthnPrf": "unchanged from v2; optional"
   },

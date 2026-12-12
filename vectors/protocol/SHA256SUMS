@@ -19,7 +19,7 @@ a56cfbe9fc90d80ddd07df79667b39896ac7755950789dfc5e9951ee40e5e56f  ./grant-payloa
 ff99b5a88a43ddcc683bf13ca84fb357b813e50e0dd6a1eccb201bd225e79df1  ./grant-payload/v3/vectors.json
 5607da6ce0722f82b75d3a8d05dc01b4849eb10814cb4d1718cb97a0358df6eb  ./identity-kdf/v2/derivation-vectors.json
 69a38d8b0c1f38c1272f1b0d9bb5edf2e0464cad63ec6db68d8a6738ee1a35c7  ./identity-kdf/v2/registry.json
-ea767cb0e365b63ef13c19dbd9ca1e44c4fc90d07c3d33c92e56970646f19588  ./identity-kdf/v3/registry.json
+002e8bed7e1ed4b5635c877b7d0aa4e625f8d5c630578c0de53017c20eec3c70  ./identity-kdf/v3/registry.json
 d240eba323aadce13470242c023ab3c8f3ef0af695bd6faba567ba67b2f90d8e  ./identity-kdf/v3/vectors.json
 1c3098a04145270af3915ff1e9bb7cb90c7467e88cb03b7bb3559ff1a8c17cee  ./inject-provider/v2/browser-host-ipc.json
 f77f33bbb0232c24e8085807c81831f9520aff1ef78849f09b8fdb9a3aa70fb6  ./inject-provider/v2/contract.json

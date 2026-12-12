@@ -95,7 +95,7 @@ export async function loadAccountSecretFromDevice(accountId: string): Promise<Ui
   }
 }
 
-/** Removes the wrapped Account Secret and its key (sign-out, forget device, recovery, deletion). */
+/** Removes the wrapped Account Secret and its key (remove account from this browser, recovery, deletion); sign-out keeps it. */
 export async function deleteAccountSecretFromDevice(accountId: string): Promise<void> {
   decodeUuid(accountId)
   await withStore('readwrite', (store) => store.delete(accountId))

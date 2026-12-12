@@ -413,8 +413,10 @@ envelopes. Errors throw `QrSignInError`.
 **Browser device wrapper.** `storeAccountSecretOnDevice`,
 `loadAccountSecretFromDevice` and `deleteAccountSecretFromDevice` keep the
 Account Secret in IndexedDB `palladin-device`/`account-secrets` as AES-256-GCM
-ciphertext under a non-extractable key. Call `deleteAccountSecretFromDevice` on
-sign-out, forget-this-device, account recovery and account deletion. Same-origin script or malware in the
+ciphertext under a non-extractable key. Sign-out and session expiry keep it, so
+signing in again in that browser needs only the password. Call
+`deleteAccountSecretFromDevice` only for an explicit "Remove account from this
+browser", account recovery and account deletion. Same-origin script or malware in the
 browser profile can still use the key; the wrapper keeps the raw secret out of
 storage dumps and off the backend.
 
