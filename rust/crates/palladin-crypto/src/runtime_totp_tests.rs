@@ -122,12 +122,12 @@ fn v2_source_has_strict_bounds_and_canonical_base32_residual_bits() {
         assert!(crate::validate_runtime_totp_source(&value).is_err());
     }
     let mut value = source();
-    value["secret"] = serde_json::json!("A".repeat(24));
+    value["secret"] = serde_json::json!("A".repeat(15));
     assert!(
         crate::validate_runtime_totp_source(&value).is_err(),
-        "15-byte source must be rejected"
+        "72-bit source must be rejected"
     );
-    value["secret"] = serde_json::json!("A".repeat(26));
+    value["secret"] = serde_json::json!("A".repeat(16));
     crate::validate_runtime_totp_source(&value).unwrap();
     value["secret"] = serde_json::json!("A".repeat(1024));
     crate::validate_runtime_totp_source(&value).unwrap();

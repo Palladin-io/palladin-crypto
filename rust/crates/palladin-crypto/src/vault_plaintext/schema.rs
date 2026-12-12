@@ -986,7 +986,8 @@ pub(super) fn validate_runtime_totp_source(value: &Value) -> Checked {
     )?;
     literal(&object["source"], "totp")?;
     let secret = string(&object["secret"])?;
-    ensure((26..=1024).contains(&secret.len()))?;
+    // Owner decision (CVT-690): 80-bit seeds are below RFC 4226 R6 but the Agent only receives codes.
+    ensure((16..=1024).contains(&secret.len()))?;
     let mut last = 0_u8;
     for byte in secret.bytes() {
         last = match byte {
@@ -1028,6 +1029,8 @@ mod tests {
         assert!(validate_runtime_totp_source(&source("JBSWY3DPEHPK3PXPJBSWY3DPEE")).is_ok());
         assert!(validate_runtime_totp_source(&source("JBSWY3DPEHPK3PXPJBSWY3DPEF")).is_err());
         assert!(validate_runtime_totp_source(&source("JBSWY3DP")).is_err());
+        assert!(validate_runtime_totp_source(&source("JBSWY3DPEHPK3PXP")).is_ok());
+        assert!(validate_runtime_totp_source(&source("JBSWY3DPEHPK3PX")).is_err());
         let mut digits = source("JBSWY3DPEHPK3PXPJBSWY3DPEE");
         digits["digits"] = json!(6.0);
         assert!(validate_runtime_totp_source(&digits).is_ok());

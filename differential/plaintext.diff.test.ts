@@ -78,6 +78,30 @@ function contractScriptReference(secret: any, payload: any): any {
   }
 }
 
+/**
+ * Intended divergence (owner decision, CVT-690): a GrantPayload v2 TOTP source accepts 80-bit
+ * (16-character) secrets, the frozen reference only 128-bit (26-character) ones. The reference
+ * projects with every shorter secret prefixed by sixteen 'A's, which keeps the length class and the
+ * residual bits, and the prefix is removed from its output again.
+ */
+const LIFT = 'A'.repeat(16)
+function liftShortTotpSecrets(secret: any): { lifted: any, restore: (payload: any) => any } {
+  const liftedSecrets = new Set<string>()
+  const lift = (totp: any) => {
+    if (typeof totp?.secret !== 'string' || totp.secret.length >= 26) return totp
+    liftedSecrets.add(LIFT + totp.secret)
+    return { ...totp, secret: LIFT + totp.secret }
+  }
+  const content = secret.content
+  const lifted = { ...secret, content: { ...content,
+    ...('totp' in content ? { totp: lift(content.totp) } : {}),
+    customFields: content.customFields.map((field: any) => field.type === 'totp' ? { ...field, value: lift(field.value) } : field) } }
+  const restore = (payload: any) => ({ ...payload, fields: payload.fields.map((field: any) => field.kind === 'totp' && liftedSecrets.has(field.value?.secret)
+    ? { ...field, value: { ...field.value, secret: field.value.secret.slice(LIFT.length) } }
+    : field) })
+  return { lifted, restore }
+}
+
 const MODES = ['never', 'discovery', 'onGrantValue', 'onGrantDerived', 'onGrantRuntime']
 
 const customField = fc.oneof(
@@ -192,7 +216,8 @@ describe('MemberSecret (deterministic)', () => {
       const grantable = [...reference.listGrantableFieldIds(valid), ...ids.filter((id) => !ids.includes(`${id}x`))].slice(0, 5)
       const unique = [...new Set(grantable)]
       same(await outcomeAsync(() => current.projectGrantPayload(valid, unique, now)), await outcomeAsync(() => reference.projectGrantPayload(valid, unique, now)))
-      same(await outcomeAsync(() => current.projectGrantPayloadV2(valid, unique)), await outcomeAsync(() => reference.projectGrantPayloadV2(valid, unique)))
+      const { lifted, restore } = liftShortTotpSecrets(valid)
+      same(await outcomeAsync(() => current.projectGrantPayloadV2(valid, unique)), await outcomeAsync(async () => restore(await reference.projectGrantPayloadV2(lifted, unique))))
       same(await outcomeAsync(() => current.projectScriptReferencePayload(valid, unique, now)), await outcomeAsync(async () => contractScriptReference(valid, await reference.projectScriptReferencePayload(valid, unique, now))))
       const payload = await outcomeAsync(() => reference.projectGrantPayloadV2(valid, unique))
       if (payload.ok) {

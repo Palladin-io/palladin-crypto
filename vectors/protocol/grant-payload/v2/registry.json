@@ -266,7 +266,7 @@
     ],
     "source": "totp",
     "secretEncoding": "uppercase-unpadded-canonical-RFC4648-base32",
-    "secretMinCharacters": 26,
+    "secretMinCharacters": 16,
     "secretMaxCharacters": 1024,
     "algorithms": [
       "SHA1",
@@ -279,7 +279,7 @@
     ],
     "periodMinSeconds": 15,
     "periodMaxSeconds": 120,
-    "secretMinDecodedBytes": 16
+    "secretMinDecodedBytes": 10
   },
   "delivery": {
     "getField": "code-and-expiresIn",

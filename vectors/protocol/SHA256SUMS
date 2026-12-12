@@ -13,9 +13,9 @@ c5857820b09620c63b71d9605ad8c160f337fe38ff9a030ebffdb30b64a4651c  ./federated-si
 e79fd744e222ec3149bf1e78cc59de6f7837038bebb425b6d2b91dec10a5a12a  ./federated-signin/v2/fixtures.json
 85aa48513ca9c8ee2ee7f05318bc42216be8ac5c8c52e86e12d81e51e8f408e7  ./grant-payload/v1/registry.json
 6f6b8f0e40f66df0f5c08a1d9b87cc624d6aee04f0da47444c8074609726cbe5  ./grant-payload/v1/vectors.json
-45fb5f68ed7170f2d1ea840ead308950375bdc60c6c8ed9036c3cdea8faa07db  ./grant-payload/v2/registry.json
-4c321c375be8b35ea22a34deae375f96e0a69e8f50515a87e7fd0a79ec00ad73  ./grant-payload/v2/vectors.json
-5c413315e2fba5cae457243eb3ca2bec1923b269b24bec16d457f47e2c2e70a5  ./grant-payload/v3/registry.json
+c08c1de7a52fb1b3b26bb16e5e3e6fa3da6e21f0f7dbaa2b2faef45783b9c10e  ./grant-payload/v2/registry.json
+441aee7330c547de2ec94cdffba3eb50efa7fe39104aa9d357d79d7f8beb186b  ./grant-payload/v2/vectors.json
+a56cfbe9fc90d80ddd07df79667b39896ac7755950789dfc5e9951ee40e5e56f  ./grant-payload/v3/registry.json
 ff99b5a88a43ddcc683bf13ca84fb357b813e50e0dd6a1eccb201bd225e79df1  ./grant-payload/v3/vectors.json
 5607da6ce0722f82b75d3a8d05dc01b4849eb10814cb4d1718cb97a0358df6eb  ./identity-kdf/v2/derivation-vectors.json
 69a38d8b0c1f38c1272f1b0d9bb5edf2e0464cad63ec6db68d8a6738ee1a35c7  ./identity-kdf/v2/registry.json

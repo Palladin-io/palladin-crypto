@@ -20,7 +20,8 @@ pub fn validate_runtime_totp_source(value: &Value) -> Result<(), CryptoError> {
             .get("period")
             .and_then(Value::as_u64)
             .is_some_and(|period| (15..=120).contains(&period))
-        || !(26..=1024).contains(&secret.len())
+        // Owner decision (CVT-690): 80-bit seeds are below RFC 4226 R6 but the Agent only receives codes.
+        || !(16..=1024).contains(&secret.len())
     {
         return Err(CryptoError::InvalidDescriptor);
     }

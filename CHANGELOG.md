@@ -141,6 +141,14 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   rejected icons from 2 MiB − 3 bytes). The core checks the signature and the structural end
   (PNG `IEND`, JPEG `EOI`, WebP RIFF length); pixel dimensions stay with the clients.
 
+### Changed
+
+- GrantPayload v2 and v3 TOTP sources accept secrets from 80 bits (16 Base32 characters,
+  10 bytes) instead of 128 bits, so the common 16-character seeds can be granted to an Agent,
+  which receives only derived codes. Producer and parser follow palladin-protocol
+  `grant-payload` v2/v3 (vectors `SHA1-minimum80bits` and `below80bits`); the 1024-character
+  maximum and the canonical Base32 rules are unchanged.
+
 ### Added
 
 - `init`, `CoreSource`.
