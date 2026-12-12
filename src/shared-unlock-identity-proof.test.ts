@@ -1,22 +1,32 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import rawFixture from './fixtures/shared-unlock-v2/identity-proof-fixtures.json'
+import rawFixture from '../vectors/protocol/shared-unlock/v2/identity-proof-fixtures.json'
 import { fromBase64Url, toBase64Url } from './encoding'
-import { compositeSign } from './signature-suite/suites/ed25519-mldsa65-v1'
+import { compositeSignWithRandomness } from './test-vectors'
 import { verifyWithSuite, signingKeyFingerprint } from './signature-suite/signature-suite'
-import {
-  createSharedUnlockIdentityProofSigner, createSharedUnlockIdentityProofSignerWithKey, encodeSharedUnlockIdentityProof,
-} from './shared-unlock-identity-proof'
+import { createSharedUnlockIdentityProofSigner, createSharedUnlockIdentityProofSignerWithKey, encodeSharedUnlockIdentityProof } from './shared-unlock-identity-proof'
 import type { SharedUnlockProofPurpose, SharedUnlockIdentityProofContext, SharedUnlockIdentityProofSignerOptions } from './shared-unlock-identity-proof'
+import { importKey } from './testing/legacy/bytes'
+import type { SecretKeyHandle } from './key-handle'
 
 const fixture = rawFixture as typeof rawFixture & { positive: { purpose: SharedUnlockProofPurpose }[] }
 const CONTEXT = 'PLDNV2SIG:SHARED-UNLOCK-PROOF:'
 afterEach(() => vi.restoreAllMocks())
 function signer(extra: Partial<SharedUnlockIdentityProofSignerOptions> = {}) {
   const privateKey = Uint8Array.from(fixture.syntheticPrivateKeyHex.match(/../g) ?? [], pair => parseInt(pair, 16))
+  const handle = importKey('signing-private-key', privateKey)
   const participant = createSharedUnlockIdentityProofSignerWithKey(
     { assertCurrent: () => {}, now: () => fixture.positive[0].context.issuedAtMs, ...extra },
-    privateKey, fixture.positive[0].recipientProofPublicKey)
-  return { participant, privateKey }
+    handle, fixture.positive[0].recipientProofPublicKey)
+  return { participant, privateKey, handle }
+}
+/** A freed handle no longer reaches its key. */
+function freed(handle: SecretKeyHandle): boolean {
+  try {
+    void handle.kind
+    return false
+  } catch {
+    return true
+  }
 }
 async function verify(publicKey: string, message: Uint8Array, signature: string) {
   const publication = { signatureSuiteId: 'palladin-ed25519-mldsa65-v1', keyKind: 9, keyVersion: 1, publicKey }
@@ -27,20 +37,20 @@ async function verify(publicKey: string, message: Uint8Array, signature: string)
 }
 for (const vector of fixture.positive) {
   it(`encodes and signs the protocol hybrid proof: ${vector.name}`, async () => {
-    const { participant, privateKey } = signer()
+    const { participant, privateKey, handle } = signer()
     expect(participant.publicKey).toBe(vector.recipientProofPublicKey)
     const message = encodeSharedUnlockIdentityProof(vector.context, participant.publicKey, vector.purpose)
     expect(toBase64Url(message)).toBe(vector.message)
-    const deterministic = await compositeSign(privateKey, message, new TextEncoder().encode(CONTEXT), new Uint8Array(32))
+    const deterministic = await compositeSignWithRandomness(privateKey, message, new TextEncoder().encode(CONTEXT), new Uint8Array(32))
     expect(toBase64Url(deterministic)).toBe(vector.signature)
     await verify(vector.recipientProofPublicKey, message, vector.signature)
     if (vector.purpose === 'commit') await participant.sign(vector.context, 'consume')
     const hedged = await participant.sign(vector.context, vector.purpose)
     expect(fromBase64Url(hedged).length).toBe(3373)
     await verify(vector.recipientProofPublicKey, message, hedged)
-    if (vector.purpose === 'commit') expect(privateKey.every(value => value === 0)).toBe(true)
+    if (vector.purpose === 'commit') expect(freed(handle)).toBe(true)
     participant.dispose()
-    expect(privateKey.every(value => value === 0)).toBe(true)
+    expect(freed(handle)).toBe(true)
   })
 }
 it('generates a fresh 1984-byte hybrid proof key per signer', async () => {
@@ -57,10 +67,10 @@ it('rejects the withdrawn Ed25519 proof format', async () => {
 const context = fixture.positive[0].context
 const rejection = 'Shared unlock Identity proof rejected'
 it('rejects commit-before-consume and destroys the attempted signer', async () => {
-  const { participant, privateKey } = signer()
+  const { participant, privateKey, handle } = signer()
   await expect(participant.sign(context, 'commit')).rejects.toThrow(rejection)
   await expect(participant.sign(context, 'consume')).rejects.toThrow(rejection)
-  expect(privateKey.every(value => value === 0)).toBe(true)
+  expect(freed(handle)).toBe(true)
 })
 it('rejects replay of consume or commit', async () => {
   for (const purpose of ['consume', 'commit'] as const) {
@@ -103,18 +113,18 @@ for (const time of [context.issuedAtMs - 1, context.expiresAtMs, Number.NaN]) {
 }
 it('rejects revocation between consume and commit and wipes private key', async () => {
   let revoked = false
-  const { participant, privateKey } = signer({ assertCurrent: () => { if (revoked) throw new Error('synthetic revocation') } })
+  const { participant, privateKey, handle } = signer({ assertCurrent: () => { if (revoked) throw new Error('synthetic revocation') } })
   await participant.sign(context, 'consume')
   revoked = true
   await expect(participant.sign(context, 'commit')).rejects.toThrow(rejection)
-  expect(privateKey.every(value => value === 0)).toBe(true)
+  expect(freed(handle)).toBe(true)
 })
 it('withholds a proof when authority is revoked while signing', async () => {
   let checks = 0
-  const { participant, privateKey } = signer({ assertCurrent: () => { checks += 1; if (checks === 2) throw new Error('synthetic revocation') } })
+  const { participant, privateKey, handle } = signer({ assertCurrent: () => { checks += 1; if (checks === 2) throw new Error('synthetic revocation') } })
   await expect(participant.sign(context, 'consume')).rejects.toThrow(rejection)
   expect(checks).toBe(2)
-  expect(privateKey.every(value => value === 0)).toBe(true)
+  expect(freed(handle)).toBe(true)
 })
 it('freezes a separate authority snapshot', async () => {
   let received: Readonly<SharedUnlockIdentityProofContext> | undefined
@@ -131,7 +141,7 @@ for (const replacement of [false, true]) {
     let nested = false
     let invoke = () => {}
     const signatures: string[] = []
-    const { participant, privateKey } = signer({ assertCurrent: () => {
+    const { participant, privateKey, handle } = signer({ assertCurrent: () => {
       if (nested) return
       nested = true
       try { invoke() } catch { /* An adapter may catch cancellation; the outer attempt must still fail. */ }
@@ -141,6 +151,6 @@ for (const replacement of [false, true]) {
     await expect(participant.sign(context, 'consume')).rejects.toThrow(rejection)
     expect(signatures).toEqual([])
     await expect(participant.sign(context, 'commit')).rejects.toThrow(rejection)
-    expect(privateKey.every(value => value === 0)).toBe(true)
+    expect(freed(handle)).toBe(true)
   })
 }

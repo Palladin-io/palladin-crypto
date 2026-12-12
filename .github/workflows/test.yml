@@ -29,6 +29,48 @@ jobs:
           node-version: 20
           cache: npm
 
+      - name: Install the pinned Rust toolchain and wasm32 target
+        working-directory: rust
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Install the checksum-verified wasm-bindgen CLI
+        env:
+          WASM_BINDGEN_VERSION: 0.2.130
+          WASM_BINDGEN_SHA256: 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+        run: |
+          set -euo pipefail
+          name="wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl"
+          curl --fail --location --proto '=https' --tlsv1.2 --output "$RUNNER_TEMP/wasm-bindgen.tar.gz" \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/${name}.tar.gz"
+          echo "${WASM_BINDGEN_SHA256}  $RUNNER_TEMP/wasm-bindgen.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/wasm-bindgen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/${name}" >> "$GITHUB_PATH"
+
+      - name: Install the checksum-verified binaryen wasm-opt
+        env:
+          BINARYEN_VERSION: "133"
+          BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+        run: |
+          set -euo pipefail
+          name="binaryen-version_${BINARYEN_VERSION}"
+          curl --fail --location --proto '=https' --tlsv1.2 --output "$RUNNER_TEMP/binaryen.tar.gz" \
+            "https://github.com/WebAssembly/binaryen/releases/download/version_${BINARYEN_VERSION}/${name}-x86_64-linux.tar.gz"
+          echo "${BINARYEN_SHA256}  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/${name}/bin" >> "$GITHUB_PATH"
+
+      - name: Use LLVM clang (wasm32 backend) for the vendored C
+        run: |
+          set -euo pipefail
+          version="$(clang -dumpversion | cut -d. -f1)"
+          archiver="$(command -v llvm-ar || command -v "llvm-ar-$version")"
+          clang -print-targets | grep -q wasm32
+          echo "CC_wasm32_unknown_unknown=clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=$archiver" >> "$GITHUB_ENV"
+
+      - name: Build the embedded Rust core
+        run: node scripts/build-wasm.mjs
+
       - name: Install dependencies
         id: install_dependencies
         run: npm ci
@@ -53,6 +95,10 @@ jobs:
         id: verify_package_contents
         run: npm run package:check
 
+      - name: Removal gate (differential, 10 000 cases per property)
+        id: differential_gate
+        run: npm run test:differential
+
       - name: Publish CI check summary
         if: always()
         shell: bash
@@ -65,6 +111,7 @@ jobs:
           TEST: ${{ steps.test.outcome }}
           VERIFY_OSS_METADATA: ${{ steps.verify_oss_metadata.outcome }}
           VERIFY_PACKAGE_CONTENTS: ${{ steps.verify_package_contents.outcome }}
+          DIFFERENTIAL_GATE: ${{ steps.differential_gate.outcome }}
         run: |
           {
             printf '## CI checks\n\nPlatform: Linux (ubuntu-latest)\n\n'
@@ -77,6 +124,7 @@ jobs:
             printf '| %s | %s |\n' 'Test' "${TEST:-not run}"
             printf '| %s | %s |\n' 'Verify OSS metadata' "${VERIFY_OSS_METADATA:-not run}"
             printf '| %s | %s |\n' 'Verify package contents' "${VERIFY_PACKAGE_CONTENTS:-not run}"
+            printf '| %s | %s |\n' 'Differential removal gate' "${DIFFERENTIAL_GATE:-not run}"
             printf '\n[Open workflow logs](%s/%s/actions/runs/%s/attempts/%s)\n' \
               "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
             printf '\nFailure details stay in the failing check log; this report contains only check outcomes.\n'

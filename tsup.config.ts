@@ -1,10 +1,10 @@
+import { copyFileSync } from 'node:fs'
 import { defineConfig } from 'tsup'
 
 /**
- * Library build. `libsodium-wrappers` and `hash-wasm` are kept external
- * (declared as runtime dependencies) so the consuming app bundles them —
- * both ship their WASM embedded as base64 in-JS, so nothing is fetched as
- * remote code (a hard requirement for the MV3 browser extension).
+ * Library build. The Rust core ships as dist/palladin_crypto_wasm_bg.wasm, loaded by `init()`
+ * from `new URL(…, import.meta.url)`: a packaged asset, never remote code (MV3 extension CSP).
+ * Runtime dependencies stay external for the consumer to bundle.
  */
 export default defineConfig({
   entry: ['src/index.ts'],
@@ -13,4 +13,7 @@ export default defineConfig({
   clean: true,
   sourcemap: true,
   target: 'es2022',
+  onSuccess: async () => {
+    copyFileSync('src/core/generated/palladin_crypto_wasm_bg.wasm', 'dist/palladin_crypto_wasm_bg.wasm')
+  },
 })

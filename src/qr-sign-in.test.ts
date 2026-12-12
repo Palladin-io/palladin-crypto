@@ -1,27 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parsePairingQr } from './device-pairing'
 import { fromBase64Url, toBase64Url } from './encoding'
-import vectors from './fixtures/qr-sign-in-v1/vectors.json'
-import {
-  assertQrSignInMemberKey,
-  computeQrSignInSas,
-  createQrSignInBrowserSession,
-  encodeQrSignInOffer,
-  encodeQrSignInQr,
-  generateQrSignInKeyPair,
-  openQrSignInEnvelope,
-  parseQrSignInApprovedClaim,
-  parseQrSignInQr,
-  QR_SIGN_IN_SESSION_LIFETIME_SECONDS,
-  QrSignInError,
-  qrSignInRecipientKeyDigest,
-  sealQrSignInEnvelope,
-  type QrSignInAccountMemberKey,
-  type QrSignInMaterial,
-  type QrSignInRequest,
-  type SealQrSignInInput,
-} from './qr-sign-in'
+import vectors from '../vectors/protocol/qr-sign-in/v1/vectors.json'
+import { computeQrSignInSas, createQrSignInBrowserSession, encodeQrSignInOffer, encodeQrSignInQr, generateQrSignInKeyPair, openQrSignInMaterialHandle, parseQrSignInApprovedClaim, parseQrSignInQr, QR_SIGN_IN_SESSION_LIFETIME_SECONDS, QrSignInError, qrSignInRecipientKeyDigest, sealQrSignInEnvelope, type QrSignInAccountMemberKey, type QrSignInMaterial, type QrSignInRequest, type SealQrSignInInput } from './qr-sign-in'
 import { xwingPublicKey } from './key-wrapper/suites/xwing-kem'
+import { exportKey, importKey } from './testing/legacy/bytes'
 import { decodeHex, encodeHex } from './vault-v2-bytes'
 
 const vector = vectors.qrSignIn
@@ -44,11 +27,14 @@ const account = (value = vector.account): QrSignInAccountMemberKey => ({
   memberKeySuiteId: value.memberKeySuiteId,
 })
 const material = (): QrSignInMaterial => ({
-  memberPrivateKey: decodeHex(vector.material.memberPrivateKeyHex),
+  memberPrivateKey: importKey('member-private-key', decodeHex(vector.material.memberPrivateKeyHex)),
   memberKeyVersion: vector.material.memberKeyVersion,
   memberKeySuiteId: vector.material.memberKeySuiteId,
   accountSecret: fromBase64Url(vector.material.accountSecretBase64url),
 })
+
+/** The material with the Member key as bytes, to compare two openings. */
+const materialBytes = (value: QrSignInMaterial) => ({ ...value, memberPrivateKey: exportKey(value.memberPrivateKey) })
 
 async function errorCode(action: () => unknown): Promise<string | undefined> {
   try {
@@ -95,9 +81,8 @@ describe('QR sign-in v1 vectors', () => {
   })
 
   it('opens the vector envelope with the browser bindings', async () => {
-    const opened = await openQrSignInEnvelope(request, vector.accountId, approved)
-    expect(opened).toEqual(material())
-    expect(() => assertQrSignInMemberKey(opened, account())).not.toThrow()
+    const opened = await openQrSignInMaterialHandle(request, vector.accountId, approved, account())
+    expect(materialBytes(opened)).toEqual(materialBytes(material()))
   })
 
   it.each(vectors.openNegative)('fails closed on $name', async (negative) => {
@@ -112,7 +97,7 @@ describe('QR sign-in v1 vectors', () => {
       state: 'approved', accountId: negative.claimAccountId ?? vector.accountId, ...(negative.envelope ?? vector.envelope), ...negative.claimFields,
     }
     for (const field of negative.omitClaimFields ?? []) delete claim[field]
-    expect(await errorCode(() => openQrSignInEnvelope(negativeRequest, negative.boundAccountId ?? vector.accountId, claim as never))).toBe(negative.error)
+    expect(await errorCode(() => openQrSignInMaterialHandle(negativeRequest, negative.boundAccountId ?? vector.accountId, claim as never, account()))).toBe(negative.error)
   })
 
   it('separates the approved claim from the session fields of the sign-in response', () => {
@@ -137,7 +122,7 @@ describe('QR sign-in v1 vectors', () => {
     const createdAt = Date.now()
     const browser = createQrSignInBrowserSession({ ...request, keyPair }, createdAt)
     const errors = []
-    for (const seconds of claimsAtSeconds) errors.push(await errorCode(() => browser.open(vector.accountId, approved, createdAt + seconds * 1000)))
+    for (const seconds of claimsAtSeconds) errors.push(await errorCode(() => browser.open(vector.accountId, approved, account(), createdAt + seconds * 1000)))
     expect(errors.at(-1)).toBe(error)
     expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
   })
@@ -146,7 +131,7 @@ describe('QR sign-in v1 vectors', () => {
     const keyPair = { ...request.keyPair, privateKey: request.keyPair.privateKey.slice() }
     const createdAt = Date.now()
     const browser = createQrSignInBrowserSession({ ...request, keyPair }, createdAt)
-    expect(await browser.open(vector.accountId, approved, createdAt + QR_SIGN_IN_SESSION_LIFETIME_SECONDS * 1000)).toEqual(material())
+    expect(materialBytes(await browser.open(vector.accountId, approved, account(), createdAt + QR_SIGN_IN_SESSION_LIFETIME_SECONDS * 1000))).toEqual(materialBytes(material()))
   })
 
   it('wipes the one-time key when the lifetime ends without an approved claim', async () => {
@@ -155,7 +140,7 @@ describe('QR sign-in v1 vectors', () => {
     const browser = createQrSignInBrowserSession({ ...request, keyPair })
     vi.advanceTimersByTime(QR_SIGN_IN_SESSION_LIFETIME_SECONDS * 1000)
     expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
-    expect(await errorCode(() => browser.open(vector.accountId, approved))).toBe('sign-in-expired')
+    expect(await errorCode(() => browser.open(vector.accountId, approved, account()))).toBe('sign-in-expired')
     vi.useRealTimers()
   })
 
@@ -164,14 +149,11 @@ describe('QR sign-in v1 vectors', () => {
     const browser = createQrSignInBrowserSession({ ...request, keyPair })
     browser.dispose()
     expect(keyPair.privateKey.every((byte) => byte === 0)).toBe(true)
-    expect(await errorCode(() => browser.open(vector.accountId, approved))).toBe('sign-in-consumed')
+    expect(await errorCode(() => browser.open(vector.accountId, approved, account()))).toBe('sign-in-consumed')
   })
 
-  it.each(vectors.memberKeyNegative)('rejects and wipes on $name', ({ account: other, error }) => {
-    const opened = material()
-    expect(() => assertQrSignInMemberKey(opened, account(other))).toThrowError(expect.objectContaining({ code: error }))
-    expect(opened.memberPrivateKey.every((byte) => byte === 0)).toBe(true)
-    expect(opened.accountSecret.every((byte) => byte === 0)).toBe(true)
+  it.each(vectors.memberKeyNegative)('rejects the opened material on $name', async ({ account: other, error }) => {
+    expect(await errorCode(() => openQrSignInMaterialHandle(request, vector.accountId, approved, account(other)))).toBe(error)
   })
 })
 
@@ -205,9 +187,21 @@ describe('QR sign-in round trip', () => {
     const envelope = await sealQrSignInEnvelope(input, material())
     expect(fromBase64Url(envelope.kemCiphertext)).toHaveLength(1120)
     expect(fromBase64Url(envelope.ciphertext)).toHaveLength(102)
-    const opened = await openQrSignInEnvelope(browser, vector.accountId, { state: 'approved', accountId: vector.accountId, ...envelope })
-    expect(opened).toEqual(material())
-    assertQrSignInMemberKey(opened, account())
+    const opened = await openQrSignInMaterialHandle(browser, vector.accountId, { state: 'approved', accountId: vector.accountId, ...envelope }, account())
+    expect(materialBytes(opened)).toEqual(materialBytes(material()))
+  })
+
+  it('opens the material with the Member key as a handle only for the account key', async () => {
+    const browser = await liveRequest()
+    const envelope = await sealQrSignInEnvelope(phoneInput(browser), material())
+    const approved = { state: 'approved' as const, accountId: vector.accountId, ...envelope }
+    const opened = await openQrSignInMaterialHandle(browser, vector.accountId, approved, account())
+    expect(opened.memberPrivateKey.kind).toBe('member-private-key')
+    expect(opened.memberPrivateKey.matches(material().memberPrivateKey)).toBe(true)
+    expect({ ...opened, memberPrivateKey: undefined }).toEqual({ ...material(), memberPrivateKey: undefined })
+    opened.memberPrivateKey.free()
+    expect(await errorCode(() => openQrSignInMaterialHandle(browser, vector.accountId, approved, { ...account(), memberKeyVersion: account().memberKeyVersion + 1 })))
+      .toBe('member-key-mismatch')
   })
 
   it('seals nothing for a substituted key or challenge, or without SAS confirmation', async () => {
@@ -236,6 +230,6 @@ describe('QR sign-in round trip', () => {
     const browser = await liveRequest()
     const envelope = await sealQrSignInEnvelope(phoneInput(browser), material())
     const otherAccount = '00112233-4455-6677-8899-aabbccddeef0'
-    expect(await errorCode(() => openQrSignInEnvelope(browser, otherAccount, { state: 'approved', accountId: otherAccount, ...envelope }))).toBe('aead-failure')
+    expect(await errorCode(() => openQrSignInMaterialHandle(browser, otherAccount, { state: 'approved', accountId: otherAccount, ...envelope }, account()))).toBe('aead-failure')
   })
 })

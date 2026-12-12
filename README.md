@@ -1,7 +1,13 @@
 # @palladin/crypto
 
-Candidate shared zero-knowledge crypto package for Palladin clients, implemented
-with libsodium WASM.
+Candidate shared zero-knowledge crypto package for Palladin clients: a thin
+TypeScript facade over the Palladin Rust crypto core, shipped as WebAssembly.
+
+```ts
+import { init } from '@palladin/crypto'
+
+await init() // bundlers resolve dist/palladin_crypto_wasm_bg.wasm; Node passes its bytes
+```
 
 The package is published to npm with signed provenance. The browser extension
 uses the reviewed registry release; remaining consumer cutovers must continue to
@@ -14,29 +20,25 @@ protocol contracts remain authoritative for production behavior.
 
 ## What's inside
 
-- **Key derivation** — legacy Argon2id plus the frozen Identity password KDF v1
-  (`deriveIdentityV1`, `assertIdentityKdfProfile`). Identity derives one
-  Argon2id account root and domain-separates AuthCredential from the client-only
-  master key with HKDF-SHA-256.
-- **Entry encryption** — `encryptEntry` / `decryptEntry` (XSalsa20-Poly1305).
-- **Protocol 1 Vault key** — `unsealVaultKey` opens existing sealed-box VKs only.
-- **TOTP** — RFC 6238 (`generateTotp`, `parseOtpauthUri`, `totpParamsFromSecret`).
-- **Password generator** — CSPRNG with rejection sampling (`generatePassword`).
-- **Provider abstraction** — `CryptoProvider` with a live `LibsodiumProvider` and
-  a reserved `WebCryptoProvider` slot for future passkeys (ECDSA P-256).
-- **Canonical Vault protocol 2** — versioned XChaCha20-Poly1305 envelopes,
-  HKDF-SHA-256 subkeys, X25519 sealed-key wrappers, canonical AAD/JSON, and the
-  MemberVaultMetadata, MemberIndex, MemberSecret, and AgentDiscovery projections.
-- **Script execution package** — canonical Script metadata, typed parameters,
-  direct/FULL authorization bindings and fail-closed whole-package verification
-  layered over the existing authenticated Vault and grant envelopes.
+Every operation runs in the Rust core, compiled to WebAssembly. Keys stay inside it as
+`SecretKeyHandle` objects; `free()` zeroes a handle. Keys cross the API as bytes only where the
+user holds them or they come from outside: the Account Secret and Emergency Kit, the Master Key
+device envelope, the one-time X-Wing keys of QR sign-in and device pairing, and the Entry share
+link key.
+
+- **Identity** — the frozen Identity KDF v1 and v2 (`deriveIdentityV1Keys`,
+  `deriveIdentityV2Keys`), the Secret Key display, Emergency Kit QR, device pairing, QR sign-in,
+  shared unlock and the browser device wrapper.
+- **Canonical Vault protocol 2** — XChaCha20-Poly1305 envelopes, HKDF-SHA-256 subkeys, canonical
+  AAD/JSON, Vault and Entry keys as handles, and the MemberVaultMetadata, MemberIndex,
+  MemberSecret and AgentDiscovery projections.
+- **Key wrapper** — algorithm-neutral `sealKey` / `openKeyHandle` over the key-wrapper v1 suite
+  registry (`palladin-xwing-v1` active, `palladin-x25519-sealed-box-v1` read-only).
+- **Grants, reasons, approver submissions and Script execution packages.**
 - **Account recovery challenge** — `openAccountRecoveryChallenge` (v1) and
   `openAccountRecoveryChallengeV2` (X-Wing) return the `recoveryProof` secret.
-- **Key wrapper** — algorithm-neutral `sealKey` / `openKey` over the
-  key-wrapper v1 suite registry (`palladin-xwing-v1` active,
-  `palladin-x25519-sealed-box-v1` read-only).
-- **Secret Key** — Identity KDF v2 with the Account Secret, PSK2 display,
-  Emergency Kit QR, device pairing and the browser device wrapper.
+- **TOTP and generators** — RFC 6238 (`generateTotp`, `parseOtpauthUri`), `generatePassword`,
+  `generatePassphrase`.
 
 Protocol 2 is additive in `0.2.x`. The legacy `0.1.x` operations keep their
 original byte format and remain available only for callers that have not yet
@@ -103,11 +105,16 @@ npm install --save-exact @palladin/crypto@0.6.0
 ## Usage
 
 ```ts
-import { deriveKey, encryptEntry, decryptEntry, ENTRY_TYPE_KEY } from '@palladin/crypto'
+import { init, deriveIdentityV2Keys, openVaultProjectionHandle } from '@palladin/crypto'
 
-const mk = await deriveKey(password, saltBytes)
-const content = await encryptEntry({ type: ENTRY_TYPE_KEY, value: 'secret' }, vaultKey)
-const plaintext = await decryptEntry(content, vaultKey)
+await init()
+const { authCredential, masterKey } = await deriveIdentityV2Keys(password, accountSecret, accountId, kdfSalt)
+const { metadata, vaultKey } = await openVaultProjectionHandle(vault, {
+  keySuiteId: account.memberKeySuiteId, keyVersion: account.memberKeyVersion, privateKey: memberPrivateKey,
+}, memberId)
+// … use the handles, then free them
+vaultKey.free()
+masterKey.free()
 ```
 
 ## Develop
@@ -125,6 +132,18 @@ npm pack --dry-run
 Never change the behaviour of an existing operation (KDF params, wire formats) —
 it breaks already-stored data and other clients. See [`AGENTS.md`](./AGENTS.md)
 for the full rules and [`SECURITY.md`](./SECURITY.md) for responsible disclosure.
+
+All cryptography runs in the Rust core (wasm), with one exception: the browser device wrapper
+(`storeAccountSecretOnDevice`, `loadAccountSecretFromDevice`,
+`deleteAccountSecretFromDevice`) encrypts the Account Secret under a non-extractable WebCrypto
+AES-GCM key kept in IndexedDB. Such a key never leaves the browser by design, so the core cannot
+hold it; the wrapper stays a WebCrypto adapter.
+
+Rust dependency exceptions in [`rust/deny.toml`](./rust/deny.toml) are dated and
+enforced by `scripts/check_advisory_expiry.py`. RUSTSEC-2026-0173 (unmaintained
+`proc-macro-error2`) is ignored until 2027-03-31: it is a compile-time
+proc-macro of `hax-lib`, pulled in by `libcrux-ml-kem`, and emits no runtime
+code. The exception is removed as soon as libcrux drops the dependency.
 
 Licensed under [Apache-2.0](./LICENSE). See [NOTICE](./NOTICE),
 [third-party notices](./THIRD_PARTY_NOTICES.md), and the
@@ -159,8 +178,8 @@ markers, copied tokens and possession of an MK cannot authorize a new session.
 
 The candidate contract and generated synthetic vectors are owned by
 [palladin-protocol](https://github.com/Palladin-io/palladin-protocol/tree/5b97f3a120c05ec45ffe1413af59844fdb7d72a3/contracts/shared-unlock).
-The fixture copy in `src/fixtures/shared-unlock-v2/` is test-only and excluded
-from the package. The contract remains candidate pending the complete Identity
+The pinned copy in `vectors/protocol/shared-unlock/v2/` is test-only and
+excluded from the package. The contract remains candidate pending the complete Identity
 bootstrap/lifecycle contract, browser integration and release verification;
 The contract source is pinned to the immutable commit above; package release
 provenance and fixture digests must be verified before consumer cutover. Existing
@@ -277,7 +296,7 @@ Every failure throws `AccountRecoveryChallengeError` without partial data, and
 the opened plaintext is wiped. Existing operations are unchanged.
 
 Synthetic vectors for other implementations live in
-`src/fixtures/account-recovery-challenge-v1/vectors.json` (test-only, excluded
+`vectors/local/account-recovery-challenge-v1/vectors.json` (test-only, excluded
 from the package). `node scripts/generate-account-recovery-challenge-vectors.mjs`
 regenerates them with libsodium directly; sealed boxes use a fresh ephemeral key,
 so regeneration changes the sealed bytes while keys, userId and secret stay fixed.
@@ -316,11 +335,10 @@ openable. Breaking signatures:
   `unsupported-purpose` or `malformed-descriptor`.
 
 Byte contracts: palladin-protocol `contracts/key-wrapper/v1`,
-`contracts/identity-kdf/v2` + `v3` and `contracts/qr-sign-in/v1`. Copies of the
-registry and vectors live in `src/fixtures/` (test-only, excluded from the
-package). The `key-wrapper-v1`, `identity-kdf-v3`, `qr-sign-in-v1` and
-`shared-unlock-v2` copies are byte-identical to palladin-protocol commit
-`5b97f3a120c05ec45ffe1413af59844fdb7d72a3`.
+`contracts/identity-kdf/v2` + `v3` and `contracts/qr-sign-in/v1`. All protocol
+contracts and vectors are pinned once, byte for byte, in `vectors/protocol/`
+(test-only, excluded from the package); `vectors/protocol/SOURCE` records the
+palladin-protocol commit and `SHA256SUMS` the digests.
 
 **Key wrapper.** `sealKey(descriptor, key, recipient)` returns the base64url
 package; `openKey(descriptor, package, recipient)` returns the 32-byte key.

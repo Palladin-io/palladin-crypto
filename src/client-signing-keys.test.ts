@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import contract from './fixtures/client-signing-keys-v1/contract.json'
-import fixture from './fixtures/client-signing-keys-v1/fixture.json'
-import {
-  deriveApproverHybridSigningKey,
-  pinSigningKey,
-  signVaultObjectWithSuite,
-  vaultSigningKeyContinuityTranscript,
-  verifyVaultObjectWithSuite,
-} from './client-signing-keys'
+import contract from '../vectors/protocol/client-signing-keys/v1/contract.json'
+import fixture from '../vectors/protocol/client-signing-keys/v1/fixture.json'
+import { pinSigningKey, vaultSigningKeyContinuityTranscript, verifyVaultObjectWithSuite } from './client-signing-keys'
 import { deriveSigningPublicKey, verifyWithSuite, type SigningKeyPublication } from './signature-suite/signature-suite'
 import { SignatureSuiteError } from './signature-suite/registry'
 import { encodeBase64Url, encodeUtf8 } from './vault-v2-bytes'
 import { canonicalizeVaultJson, vaultSignatureInput, type CanonicalJson } from './vault-v2-signatures'
+import { deriveApproverHybridSigningKey, signVaultObjectWithSuite } from './testing/legacy/bytes'
+import { importKey } from './testing/legacy/bytes'
 
 // palladin-protocol contracts/client-signing-keys/v1, vendored byte-for-byte.
 const hex = (value: string) => Uint8Array.from(value.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16))
@@ -163,16 +159,16 @@ describe('approver manifest v3 (client-signing-keys v1)', () => {
   })
 
   it.each(fixture.approverDerivations)('derives the hybrid key of key version $keyVersion from its root', async (derivation) => {
-    const privateKey = deriveApproverHybridSigningKey(hex(derivation.rootHex), derivation.organizationId, derivation.keyVersion)
+    const privateKey = deriveApproverHybridSigningKey(importKey('signing-private-key', hex(derivation.rootHex)), derivation.organizationId, derivation.keyVersion)
     expect(toHex(privateKey.subarray(0, 32))).toBe(derivation.mldsaSeedHex)
     expect(toHex(privateKey.subarray(32))).toBe(derivation.ed25519SeedHex)
-    expect(encodeBase64Url(await deriveSigningPublicKey('palladin-ed25519-mldsa65-v1', privateKey))).toBe(derivation.publicKey)
+    expect(encodeBase64Url(await deriveSigningPublicKey('palladin-ed25519-mldsa65-v1', importKey('signing-private-key', privateKey)))).toBe(derivation.publicKey)
   })
 
   it('rejects a root that is not 32 bytes and leaves the caller root intact', () => {
-    expect(() => deriveApproverHybridSigningKey(new Uint8Array(64), fixture.scope.organizationId, 2)).toThrow(RangeError)
+    expect(() => deriveApproverHybridSigningKey(importKey('signing-private-key', new Uint8Array(64)), fixture.scope.organizationId, 2)).toThrow(RangeError)
     const root = hex(fixture.approverDerivations[0].rootHex)
-    deriveApproverHybridSigningKey(root, fixture.scope.organizationId, 2)
+    deriveApproverHybridSigningKey(importKey('signing-private-key', root), fixture.scope.organizationId, 2)
     expect(toHex(root)).toBe(fixture.approverDerivations[0].rootHex)
   })
 })

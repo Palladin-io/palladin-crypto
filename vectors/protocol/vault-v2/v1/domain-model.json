@@ -1,0 +1,271 @@
+{
+  "contract": "palladin-vault-v2-domain-model",
+  "schemaVersion": 1,
+  "wireProtocolVersion": 2,
+  "wireRegistry": "registry.json",
+  "status": "frozen-implementation-guidance",
+  "sourceOfTruth": {
+    "intent": "../README.md",
+    "logicalModel": "domain-model.json",
+    "wire": "registry.json",
+    "rule": "domain-and-persistence-mappings-must-not-change-wire-by-implication"
+  },
+  "layers": [
+    {
+      "name": "domain",
+      "owns": ["aggregates", "typed-identities", "typed-counters", "closed-state-unions", "invariants"],
+      "forbids": ["transport-serialization", "base64url-strings", "ef-core-types", "loose-crypto-tuples"]
+    },
+    {
+      "name": "wire",
+      "owns": ["immutable-dtos", "canonical-aad", "canonical-json", "algorithm-identifiers", "hard-limits"],
+      "source": "registry.json",
+      "forbids": ["domain-transitions", "persistence-navigation-properties", "implicit-defaults"]
+    },
+    {
+      "name": "persistence",
+      "owns": ["concrete-tables", "tenant-first-keys", "foreign-keys", "indexes", "atomic-commit-shape"],
+      "forbids": ["generic-crypto-table", "nullable-envelope-variant-row", "direct-feature-savechanges"]
+    }
+  ],
+  "identities": [
+    {
+      "name": "VaultScope",
+      "fields": ["organizationId", "vaultId"],
+      "languages": { "dotnet": "VaultScope", "typescript": "VaultScope", "dart": "VaultScope", "rust": "VaultScope" }
+    },
+    {
+      "name": "EntryScope",
+      "fields": ["organizationId", "vaultId", "entryId"],
+      "languages": { "dotnet": "EntryScope", "typescript": "EntryScope", "dart": "EntryScope", "rust": "EntryScope" }
+    },
+    {
+      "name": "GrantEntryScopeId",
+      "fields": ["organizationId", "vaultId", "grantId", "entryId"],
+      "languages": { "dotnet": "GrantEntryScopeId", "typescript": "GrantEntryScopeId", "dart": "GrantEntryScopeId", "rust": "GrantEntryScopeId" }
+    },
+    {
+      "name": "AgentVaultScope",
+      "fields": ["organizationId", "vaultId", "agentId"],
+      "languages": { "dotnet": "AgentVaultScope", "typescript": "AgentVaultScope", "dart": "AgentVaultScope", "rust": "AgentVaultScope" }
+    }
+  ],
+  "typedCounters": [
+    { "name": "MetadataRevision", "wireType": "u64-decimal", "namespace": "vault-metadata", "languages": { "dotnet": "MetadataRevision", "typescript": "MetadataRevision", "dart": "MetadataRevision", "rust": "MetadataRevision" } },
+    { "name": "EntryRevision", "wireType": "u64-decimal", "namespace": "entry-canonical", "languages": { "dotnet": "EntryRevision", "typescript": "EntryRevision", "dart": "EntryRevision", "rust": "EntryRevision" } },
+    { "name": "MemberIndexRevision", "wireType": "u64-decimal", "namespace": "member-index-projection", "languages": { "dotnet": "MemberIndexRevision", "typescript": "MemberIndexRevision", "dart": "MemberIndexRevision", "rust": "MemberIndexRevision" } },
+    { "name": "AgentDiscoveryRevision", "wireType": "u64-decimal", "namespace": "agent-discovery-projection", "languages": { "dotnet": "AgentDiscoveryRevision", "typescript": "AgentDiscoveryRevision", "dart": "AgentDiscoveryRevision", "rust": "AgentDiscoveryRevision" } },
+    { "name": "MemberSequence", "wireType": "u64-decimal", "namespace": "member-sync", "languages": { "dotnet": "MemberSequence", "typescript": "MemberSequence", "dart": "MemberSequence", "rust": "MemberSequence" } },
+    { "name": "DiscoverySequence", "wireType": "u64-decimal", "namespace": "agent-sync", "languages": { "dotnet": "DiscoverySequence", "typescript": "DiscoverySequence", "dart": "DiscoverySequence", "rust": "DiscoverySequence" } },
+    { "name": "EntryKeyVersion", "wireType": "u32", "namespace": "entry-dek", "languages": { "dotnet": "EntryKeyVersion", "typescript": "EntryKeyVersion", "dart": "EntryKeyVersion", "rust": "EntryKeyVersion" } },
+    { "name": "EntryKeyWrapperRevision", "wireType": "u64-decimal", "namespace": "entry-key-wrapper", "languages": { "dotnet": "EntryKeyWrapperRevision", "typescript": "EntryKeyWrapperRevision", "dart": "EntryKeyWrapperRevision", "rust": "EntryKeyWrapperRevision" } },
+    { "name": "VaultKeyVersion", "wireType": "u32", "namespace": "vault-key", "languages": { "dotnet": "VaultKeyVersion", "typescript": "VaultKeyVersion", "dart": "VaultKeyVersion", "rust": "VaultKeyVersion" } },
+    { "name": "VaultPrivateKeyRevision", "wireType": "u64-decimal", "namespace": "vault-private-key-envelope", "languages": { "dotnet": "VaultPrivateKeyRevision", "typescript": "VaultPrivateKeyRevision", "dart": "VaultPrivateKeyRevision", "rust": "VaultPrivateKeyRevision" } },
+    { "name": "VaultPrivateKeyVersion", "wireType": "u32", "namespace": "vault-private-key", "languages": { "dotnet": "VaultPrivateKeyVersion", "typescript": "VaultPrivateKeyVersion", "dart": "VaultPrivateKeyVersion", "rust": "VaultPrivateKeyVersion" } },
+    { "name": "VaultDiscoveryKeyRevision", "wireType": "u64-decimal", "namespace": "vault-discovery-key-envelope", "languages": { "dotnet": "VaultDiscoveryKeyRevision", "typescript": "VaultDiscoveryKeyRevision", "dart": "VaultDiscoveryKeyRevision", "rust": "VaultDiscoveryKeyRevision" } },
+    { "name": "AgentMessageKeyVersion", "wireType": "u32", "namespace": "vault-agent-message-key", "languages": { "dotnet": "AgentMessageKeyVersion", "typescript": "AgentMessageKeyVersion", "dart": "AgentMessageKeyVersion", "rust": "AgentMessageKeyVersion" } },
+    { "name": "ManifestSigningKeyVersion", "wireType": "u32", "namespace": "vault-manifest-signing-key", "languages": { "dotnet": "ManifestSigningKeyVersion", "typescript": "ManifestSigningKeyVersion", "dart": "ManifestSigningKeyVersion", "rust": "ManifestSigningKeyVersion" } },
+    { "name": "VdkVersion", "wireType": "u32", "namespace": "vault-discovery-key", "languages": { "dotnet": "VdkVersion", "typescript": "VdkVersion", "dart": "VdkVersion", "rust": "VdkVersion" } },
+    { "name": "MemberKeyGeneration", "wireType": "u32", "namespace": "vault-membership-fence", "languages": { "dotnet": "MemberKeyGeneration", "typescript": "MemberKeyGeneration", "dart": "MemberKeyGeneration", "rust": "MemberKeyGeneration" } },
+    { "name": "GrantEnvelopeRevision", "wireType": "u64-decimal", "namespace": "grant-envelope", "languages": { "dotnet": "GrantEnvelopeRevision", "typescript": "GrantEnvelopeRevision", "dart": "GrantEnvelopeRevision", "rust": "GrantEnvelopeRevision" } },
+    { "name": "GrantKeyVersion", "wireType": "u32", "namespace": "grant-dek", "languages": { "dotnet": "GrantKeyVersion", "typescript": "GrantKeyVersion", "dart": "GrantKeyVersion", "rust": "GrantKeyVersion" } },
+    { "name": "GrantRequestRevision", "wireType": "u64-decimal", "namespace": "grant-request", "languages": { "dotnet": "GrantRequestRevision", "typescript": "GrantRequestRevision", "dart": "GrantRequestRevision", "rust": "GrantRequestRevision" } },
+    { "name": "ReasonKeyVersion", "wireType": "u32", "namespace": "reason-dek", "languages": { "dotnet": "ReasonKeyVersion", "typescript": "ReasonKeyVersion", "dart": "ReasonKeyVersion", "rust": "ReasonKeyVersion" } },
+    { "name": "MemberRecipientKeyVersion", "wireType": "u32", "namespace": "member-x25519-recipient-key", "languages": { "dotnet": "MemberRecipientKeyVersion", "typescript": "MemberRecipientKeyVersion", "dart": "MemberRecipientKeyVersion", "rust": "MemberRecipientKeyVersion" } },
+    { "name": "AgentRecipientKeyVersion", "wireType": "u32", "namespace": "agent-x25519-recipient-key", "languages": { "dotnet": "AgentRecipientKeyVersion", "typescript": "AgentRecipientKeyVersion", "dart": "AgentRecipientKeyVersion", "rust": "AgentRecipientKeyVersion" } },
+    { "name": "RotationRevision", "wireType": "u64-decimal", "namespace": "vault-rotation", "languages": { "dotnet": "RotationRevision", "typescript": "RotationRevision", "dart": "RotationRevision", "rust": "RotationRevision" } },
+    { "name": "ManifestRevision", "wireType": "u64-decimal", "namespace": "vault-manifest", "languages": { "dotnet": "ManifestRevision", "typescript": "ManifestRevision", "dart": "ManifestRevision", "rust": "ManifestRevision" } }
+  ],
+  "envelopeValueObjects": [
+    { "name": "MemberVaultMetadataCiphertext", "wireType": "MemberVaultMetadataEnvelope", "family": "aead-ciphertext", "aadProfile": "member-vault-metadata", "revisionType": "MetadataRevision", "keyVersionType": "VaultKeyVersion", "persistence": "Vault.memberVaultMetadata" },
+    { "name": "MemberIndexCiphertext", "wireType": "MemberIndexEnvelope", "family": "aead-ciphertext", "aadProfile": "member-index", "revisionType": "MemberIndexRevision", "keyVersionType": "EntryKeyVersion", "persistence": "VaultEntry.memberIndex" },
+    { "name": "MemberSecretCiphertext", "wireType": "MemberSecretEnvelope", "family": "aead-ciphertext", "aadProfile": "member-secret", "revisionType": "EntryRevision", "keyVersionType": "EntryKeyVersion", "persistence": "VaultEntryVersion.memberSecret" },
+    { "name": "AgentDiscoveryCiphertext", "wireType": "AgentDiscoveryEnvelope", "family": "aead-ciphertext", "aadProfile": "agent-discovery", "revisionType": "AgentDiscoveryRevision", "keyVersionType": "VdkVersion", "persistence": "VaultEntry.agentDiscovery" },
+    { "name": "WrappedEntryKey", "wireType": "VaultEntryKey", "family": "wrapped-key", "aadProfile": "entry-key-wrapper", "revisionType": "EntryKeyWrapperRevision", "keyVersionType": "EntryKeyVersion", "persistence": "VaultEntryKey.wrappedEntryDekByVk" },
+    { "name": "VaultPrivateKeyCiphertext", "wireType": "VaultPrivateKeyEnvelope", "family": "aead-ciphertext", "aadProfile": "vault-private-key", "revisionType": "VaultPrivateKeyRevision", "keyVersionType": "VaultPrivateKeyVersion", "persistence": "VaultPrivateKey.envelope" },
+    { "name": "VaultDiscoveryKeyCiphertext", "wireType": "VaultDiscoveryKeyEnvelope", "family": "aead-ciphertext", "aadProfile": "vault-discovery-key", "revisionType": "VaultDiscoveryKeyRevision", "keyVersionType": "VdkVersion", "persistence": "VaultDiscoveryKey.envelope" },
+    { "name": "EncryptedReasonCiphertext", "wireType": "EncryptedReasonEnvelope", "family": "signed-aead-with-wrapped-key", "aadProfile": "encrypted-reason", "revisionType": "GrantRequestRevision", "keyVersionType": "ReasonKeyVersion", "persistence": "GrantRequest.encryptedReason" },
+    { "name": "GrantPayloadCiphertext", "wireType": "GrantEntryEnvelope", "family": "aead-with-wrapped-key", "aadProfile": "grant-payload", "revisionType": "GrantEnvelopeRevision", "keyVersionType": "GrantKeyVersion", "persistence": "GrantEntryEnvelope.payload" }
+  ],
+  "sealedKeyValueObjects": [
+    { "name": "MemberWrappedVaultKey", "wireType": "MemberVaultKeyEnvelope", "plaintextType": "VaultKeyPackagePayload", "recipientKeyVersionType": "MemberRecipientKeyVersion", "wrappedKeyVersionType": "VaultKeyVersion", "persistence": "VaultMemberKeyEnvelope.sealedVaultKeyPackage" },
+    { "name": "AgentWrappedVdk", "wireType": "AgentVaultDiscoveryEnvelope", "plaintextType": "AgentVdkPackagePayload", "recipientKeyVersionType": "AgentRecipientKeyVersion", "wrappedKeyVersionType": "VdkVersion", "persistence": "AgentVaultDiscoveryEnvelope.agentWrappedVdk" }
+  ],
+  "projectionHeads": [
+    {
+      "name": "CanonicalEntryHead",
+      "identity": "EntryScope",
+      "fields": ["state", "currentRevision", "currentKeyVersion"],
+      "invariants": ["currentRevision-resolves-exactly-one-VaultEntryVersion", "currentKeyVersion-resolves-exactly-one-VaultEntryKey"]
+    },
+    {
+      "name": "MemberIndexHead",
+      "identity": "EntryScope",
+      "fields": ["memberIndexRevision", "memberIndex"],
+      "invariants": ["required-for-every-non-purged-entry", "revision-may-lag-currentRevision"]
+    },
+    {
+      "name": "AgentDiscoveryHead",
+      "identity": "EntryScope",
+      "discriminator": "state",
+      "variants": [
+        { "name": "disabled", "fields": [] },
+        { "name": "current", "fields": ["agentDiscoveryRevision", "vdkVersion", "agentDiscovery"] },
+        { "name": "pending-rotation", "fields": ["current", "rotationId", "targetVdkVersion", "pendingAgentDiscovery"] }
+      ],
+      "invariants": ["disabled-has-no-ciphertext", "pending-never-served-as-current", "revision-may-lag-currentRevision"]
+    }
+  ],
+  "servableKeyState": {
+    "name": "VaultServableKeyState",
+    "discriminator": "state",
+    "variants": [
+      { "name": "current-only", "fields": ["currentEpoch"] },
+      { "name": "current-with-pending", "fields": ["currentEpoch", "rotationId", "targetEpoch", "entryKeyTargets", "dirtySetSequence"] }
+    ],
+    "invariants": [
+      "currentEpoch-is-the-only-servable-epoch",
+      "targetEpoch-exists-only-with-an-active-VaultKeyRotation",
+      "targetEpoch-becomes-current-only-in-one-vault-transaction",
+      "entry-dek-only-rotation-keeps-vault-epoch-unchanged",
+      "one-active-rotation-per-vault"
+    ]
+  },
+  "rotationTargetPlan": {
+    "name": "RotationTargetPlan",
+    "scopeEnum": "RotationScope",
+    "scopeBindings": [
+      { "scope": "vault-key", "requiredTargets": ["targetMemberKeyGeneration", "targetVkVersion"] },
+      { "scope": "vdk", "requiredTargets": ["targetVdkVersion"] },
+      { "scope": "agent-message", "requiredTargets": ["targetAgentMessageKeyVersion"] },
+      { "scope": "manifest-signing", "requiredTargets": ["targetManifestSigningKeyVersion"] },
+      { "scope": "entry-dek", "requiredTargets": ["entryScopeIds"], "constraints": ["entryScopeIds-non-empty"] }
+    ],
+    "invariants": [
+      "scope-values-are-unique-and-strictly-sorted",
+      "target-field-is-present-if-and-only-if-its-scope-is-present",
+      "unaffected-target-epoch-versions-equal-current-epoch",
+      "entry-dek-scope-may-be-the-only-scope"
+    ]
+  },
+  "rotationLifecycle": {
+    "name": "VaultRotationLifecycle",
+    "statusEnum": "RotationStatus",
+    "discriminator": "status",
+    "variants": [
+      { "name": "pending-client", "wireStatus": "pending-client", "fields": ["rotationId", "rotationRevision", "plan"] },
+      { "name": "preparing", "wireStatus": "preparing", "fields": ["rotationId", "rotationRevision", "plan", "leaseId", "fencingToken", "stagedCoverage", "dirtySetSequence"] },
+      { "name": "ready-to-commit", "wireStatus": "ready-to-commit", "fields": ["rotationId", "rotationRevision", "plan", "leaseId", "fencingToken", "completenessDigests", "finalDirtySetSequence"] },
+      { "name": "committed", "wireStatus": "committed", "fields": ["rotationId", "rotationRevision", "committedEpoch", "committedAt"] },
+      { "name": "failed-retryable", "wireStatus": "failed-retryable", "fields": ["rotationId", "rotationRevision", "plan", "lastFailureCode", "resumeStatus"] }
+    ],
+    "invariants": [
+      "lifecycle-status-is-independent-from-the-current-servable-epoch",
+      "only-ready-to-commit-may-transition-to-committed",
+      "failed-retryable-preserves-the-plan-and-a-valid-nonterminal-resume-status",
+      "a-new-fence-preserves-a-complete-recovery-seed-or-clears-the-entire-incomplete-seed-before-new-staging",
+      "committed-is-terminal",
+      "current-epoch-changes-only-in-the-committed-vault-transaction"
+    ]
+  },
+  "persistence": {
+    "genericCryptoTable": false,
+    "nullableVariantRows": false,
+    "externalPrincipals": [
+      { "name": "Agents.Agent", "ownerModule": "Agents", "primaryKey": ["organizationId", "id"] }
+    ],
+    "agentDiscoveryAccessEpochPolicy": {
+      "sourcePrincipal": "Agents.Agent",
+      "replicaTable": "AgentReplica",
+      "envelopeTable": "AgentVaultDiscoveryEnvelope",
+      "grantTable": "Grant",
+      "lifecycleEventEpochField": "accessEpoch",
+      "deliveryPredicates": [
+        "ed25519-authenticated-agent-organizationId-and-agentId-equal-agentReplica-organizationId-and-id-and-envelope-organizationId-and-agentId",
+        "ed25519-authenticated-agent-accessEpoch-equals-agentReplica-accessEpoch-and-envelope-provisionedAccessEpoch",
+        "agentReplica-status-is-active",
+        "envelope-revokedAt-is-null",
+        "envelope-provisionedAccessEpoch-equals-agentReplica-accessEpoch",
+        "envelope-recipientAgentKeyVersion-equals-agentReplica-recipientKeyVersion",
+        "envelope-vdkVersion-equals-vault-currentVdkVersion",
+        "envelope-manifestSigningKeyVersion-equals-vault-currentManifestSigningKeyVersion",
+        "envelope-agentMessageKeyVersion-equals-vault-currentAgentMessageKeyVersion"
+      ],
+      "grantAuthorizationPredicates": [
+        "ed25519-authenticated-agent-organizationId-and-agentId-equal-grant-organizationId-and-agentId-and-agentReplica-organizationId-and-id",
+        "ed25519-authenticated-agent-accessEpoch-equals-grant-agentAccessEpoch-and-agentReplica-accessEpoch",
+        "agentReplica-status-is-active",
+        "grant-agentId-equals-agentReplica-id",
+        "grant-agentAccessEpoch-equals-agentReplica-accessEpoch"
+      ],
+      "deactivationTransaction": {
+        "writes": [
+          "agentReplica-lastProcessedDeactivationEpoch-and-lastProcessedDeactivationAt",
+          "eligible-envelope-revokedAt",
+          "eligible-grants-for-event-organizationId-and-agentId-with-agentAccessEpoch-at-or-before-event-epoch-transition-to-revoked-with-revokedAt"
+        ],
+        "commit": "single-vault-transaction",
+        "eventPublication": "after-commit"
+      },
+      "invariants": [
+        "accessEpoch-is-source-owned-monotonic-and-increments-only-on-activation-or-reactivation",
+        "delayed-deactivation-never-revokes-an-envelope-provisioned-in-a-later-accessEpoch",
+        "delayed-deactivation-never-revokes-a-grant-created-in-a-later-accessEpoch",
+        "equal-deactivation-epoch-replay-is-deduplicated-by-lastProcessedDeactivationAt"
+      ]
+    },
+    "rotationItemTables": [
+      { "wireKind": "member-vault-key", "table": "VaultRotationMemberKey" },
+      { "wireKind": "member-vault-metadata", "table": "VaultRotationMemberMetadata" },
+      { "wireKind": "vault-private-key", "table": "VaultRotationPrivateKey" },
+      { "wireKind": "vault-entry-key", "table": "VaultRotationEntryKey" },
+      { "wireKind": "agent-discovery", "table": "VaultRotationDiscovery" },
+      { "wireKind": "agent-vault-discovery", "table": "VaultRotationAgentEnvelope" },
+      { "wireKind": "grant-entry", "table": "VaultRotationGrantEnvelope" },
+      { "wireKind": "vault-manifest", "table": "VaultRotationManifest" },
+      { "wireKind": "vault-discovery-key", "table": "VaultRotationDiscoveryKey" }
+    ],
+    "tables": [
+      { "name": "Vault", "physicalName": "Vaults", "primaryKey": ["organizationId", "id"], "foreignKeys": [], "roles": ["aggregate-root", "current-key-epoch", "sync-counters", "member-metadata-head"] },
+      { "name": "VaultCreationChallenge", "physicalName": "VaultCreationChallenges", "primaryKey": ["organizationId", "vaultId"], "requiredColumns": ["requestedBy", "createdAt", "expiresAt", "consumedAt"], "foreignKeys": [], "roles": ["server-issued-vault-id", "bounded-creation-challenge"], "indexes": [{ "columns": ["organizationId", "requestedBy"], "unique": true }, { "columns": ["expiresAt"], "unique": false }], "constraints": ["expiresAt-after-createdAt", "consumedAt-null-or-at-or-after-createdAt"] },
+      { "name": "VaultMemberKeyEnvelope", "physicalName": "VaultMemberKeyEnvelopes", "primaryKey": ["organizationId", "vaultId", "memberId", "memberKeyGeneration"], "foreignKeys": [{ "columns": ["organizationId", "vaultId"], "references": "Vault", "principalColumns": ["organizationId", "id"] }], "roles": ["member-vk-wrapper"] },
+      { "name": "VaultPrivateKey", "physicalName": "VaultPrivateKey", "primaryKey": ["organizationId", "vaultId", "privateKeyKind", "privateKeyVersion"], "foreignKeys": [{ "columns": ["organizationId", "vaultId"], "references": "Vault", "principalColumns": ["organizationId", "id"] }], "roles": ["concrete-vault-private-key-envelope"] },
+      { "name": "VaultDiscoveryKey", "physicalName": "VaultDiscoveryKey", "primaryKey": ["organizationId", "vaultId", "vdkVersion"], "foreignKeys": [{ "columns": ["organizationId", "vaultId"], "references": "Vault", "principalColumns": ["organizationId", "id"] }], "roles": ["concrete-vault-discovery-key-envelope"] },
+      { "name": "VaultEntry", "physicalName": "VaultEntries", "primaryKey": ["organizationId", "vaultId", "id"], "foreignKeys": [{ "columns": ["organizationId", "vaultId"], "references": "Vault", "principalColumns": ["organizationId", "id"] }], "roles": ["entry-head", "member-index-head", "agent-discovery-head"] },
+      { "name": "VaultEntryKey", "physicalName": "VaultEntryKeys", "primaryKey": ["organizationId", "vaultId", "entryId", "keyVersion"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "entryId"], "references": "VaultEntry", "principalColumns": ["organizationId", "vaultId", "id"] }], "roles": ["entry-dek-wrapper"] },
+      { "name": "VaultEntryVersion", "physicalName": "VaultEntryVersions", "primaryKey": ["organizationId", "vaultId", "entryId", "revision"], "requiredColumns": ["memberIndexChanged"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "entryId"], "references": "VaultEntry", "principalColumns": ["organizationId", "vaultId", "id"] }, { "columns": ["organizationId", "vaultId", "entryId", "keyVersion"], "references": "VaultEntryKey", "principalColumns": ["organizationId", "vaultId", "entryId", "keyVersion"] }], "roles": ["immutable-canonical-member-secret", "member-change-journal", "exact-retry-shape"] , "indexes": [{ "columns": ["organizationId", "vaultId", "memberSequence"], "unique": true }, { "columns": ["organizationId", "vaultId", "discoverySequence"], "unique": true, "filter": "discoverySequence-is-not-null" }] },
+      { "name": "EntryCreationChallenge", "physicalName": "EntryCreationChallenges", "primaryKey": ["organizationId", "vaultId", "entryId"], "requiredColumns": ["requestedBy", "createdAt", "expiresAt", "consumedAt"], "foreignKeys": [{ "columns": ["organizationId", "vaultId"], "references": "Vault", "principalColumns": ["organizationId", "id"] }], "roles": ["server-issued-entry-id", "bounded-creation-challenge"], "indexes": [{ "columns": ["organizationId", "vaultId", "requestedBy"], "unique": false }, { "columns": ["expiresAt"], "unique": false }], "constraints": ["expiresAt-after-createdAt", "consumedAt-null-or-at-or-after-createdAt"] },
+      { "name": "AgentReplica", "physicalName": "Agents", "primaryKey": ["organizationId", "id"], "requiredColumns": ["status", "accessEpoch", "accessEpochStartedAt", "lastProcessedDeactivationEpoch", "lastProcessedDeactivationAt"], "foreignKeys": [], "sourcePrincipal": "Agents.Agent", "roles": ["event-fed-agent-lifecycle-projection", "transaction-lock-principal"], "constraints": ["active-requires-positive-accessEpoch-and-accessEpochStartedAt", "non-active-requires-null-accessEpochStartedAt", "lastProcessedDeactivationEpoch-between-zero-and-accessEpoch"] },
+      { "name": "AgentVaultDiscoveryEnvelope", "physicalName": "AgentVaultDiscoveryEnvelope", "primaryKey": ["organizationId", "vaultId", "agentId"], "requiredColumns": ["provisionedAccessEpoch", "revokedAt"], "foreignKeys": [{ "columns": ["organizationId", "vaultId"], "references": "Vault", "principalColumns": ["organizationId", "id"] }, { "columns": ["organizationId", "agentId"], "references": "AgentReplica", "principalColumns": ["organizationId", "id"] }], "roles": ["current-agent-vdk-wrapper"], "constraints": ["provisionedAccessEpoch-at-least-one", "servable-only-when-revokedAt-null-and-provisionedAccessEpoch-equals-agentReplica-accessEpoch", "deactivation-revokes-only-through-the-persisted-accessEpoch-watermark"] },
+      { "name": "Grant", "physicalName": "Grant", "primaryKey": ["organizationId", "vaultId", "id"], "requiredColumns": ["agentId", "agentAccessEpoch"], "foreignKeys": [{ "columns": ["organizationId", "vaultId"], "references": "Vault", "principalColumns": ["organizationId", "id"] }, { "columns": ["organizationId", "agentId"], "references": "AgentReplica", "principalColumns": ["organizationId", "id"] }], "roles": ["grant-aggregate"], "constraints": ["agentAccessEpoch-at-least-one"] },
+      { "name": "GrantRequest", "physicalName": "GrantRequest", "primaryKey": ["organizationId", "vaultId", "id"], "foreignKeys": [{ "columns": ["organizationId", "vaultId"], "references": "Vault", "principalColumns": ["organizationId", "id"] }, { "columns": ["organizationId", "vaultId", "entryId"], "references": "VaultEntry", "principalColumns": ["organizationId", "vaultId", "id"] }, { "columns": ["organizationId", "agentId"], "references": "AgentReplica", "principalColumns": ["organizationId", "id"] }], "roles": ["encrypted-reason-owner", "grant-request-lifecycle"] },
+      { "name": "GrantEntryScope", "physicalName": "GrantEntryScope", "primaryKey": ["organizationId", "vaultId", "grantId", "entryId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "grantId"], "references": "Grant", "principalColumns": ["organizationId", "vaultId", "id"] }, { "columns": ["organizationId", "vaultId", "entryId"], "references": "VaultEntry", "principalColumns": ["organizationId", "vaultId", "id"] }], "roles": ["durable-grant-authorization"] },
+      { "name": "GrantEntryEnvelope", "physicalName": "GrantEntryEnvelope", "primaryKey": ["organizationId", "vaultId", "grantId", "entryId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "grantId", "entryId"], "references": "GrantEntryScope", "principalColumns": ["organizationId", "vaultId", "grantId", "entryId"] }], "roles": ["ephemeral-grant-payload"] },
+      { "name": "VaultKeyRotation", "physicalName": "VaultKeyRotation", "primaryKey": ["organizationId", "vaultId", "rotationId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId"], "references": "Vault", "principalColumns": ["organizationId", "id"] }], "roles": ["rotation-aggregate", "closed-rotation-lifecycle"] },
+      { "name": "VaultRotationMemberKey", "physicalName": "VaultRotationMemberKey", "primaryKey": ["organizationId", "vaultId", "rotationId", "memberId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "rotationId"], "references": "VaultKeyRotation", "principalColumns": ["organizationId", "vaultId", "rotationId"] }], "roles": ["pending-member-vk-wrapper"] },
+      { "name": "VaultRotationMemberMetadata", "physicalName": "VaultRotationMemberMetadata", "primaryKey": ["organizationId", "vaultId", "rotationId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "rotationId"], "references": "VaultKeyRotation", "principalColumns": ["organizationId", "vaultId", "rotationId"] }], "roles": ["pending-member-vault-metadata"] },
+      { "name": "VaultRotationPrivateKey", "physicalName": "VaultRotationPrivateKey", "primaryKey": ["organizationId", "vaultId", "rotationId", "privateKeyKind"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "rotationId"], "references": "VaultKeyRotation", "principalColumns": ["organizationId", "vaultId", "rotationId"] }], "roles": ["pending-vault-private-key"] },
+      { "name": "VaultRotationDiscoveryKey", "physicalName": "VaultRotationDiscoveryKey", "primaryKey": ["organizationId", "vaultId", "rotationId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "rotationId"], "references": "VaultKeyRotation", "principalColumns": ["organizationId", "vaultId", "rotationId"] }], "roles": ["pending-vault-discovery-key"] },
+      { "name": "VaultRotationEntryKey", "physicalName": "VaultRotationEntryKey", "primaryKey": ["organizationId", "vaultId", "rotationId", "entryId", "keyVersion"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "rotationId"], "references": "VaultKeyRotation", "principalColumns": ["organizationId", "vaultId", "rotationId"] }, { "columns": ["organizationId", "vaultId", "entryId"], "references": "VaultEntry", "principalColumns": ["organizationId", "vaultId", "id"] }], "roles": ["pending-entry-key-wrapper"] },
+      { "name": "VaultRotationDiscovery", "physicalName": "VaultRotationDiscovery", "primaryKey": ["organizationId", "vaultId", "rotationId", "entryId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "rotationId"], "references": "VaultKeyRotation", "principalColumns": ["organizationId", "vaultId", "rotationId"] }, { "columns": ["organizationId", "vaultId", "entryId"], "references": "VaultEntry", "principalColumns": ["organizationId", "vaultId", "id"] }], "roles": ["pending-agent-discovery"] },
+      { "name": "VaultRotationAgentEnvelope", "physicalName": "VaultRotationAgentEnvelope", "primaryKey": ["organizationId", "vaultId", "rotationId", "agentId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "rotationId"], "references": "VaultKeyRotation", "principalColumns": ["organizationId", "vaultId", "rotationId"] }, { "columns": ["organizationId", "agentId"], "references": "AgentReplica", "principalColumns": ["organizationId", "id"] }], "roles": ["pending-agent-vdk-wrapper"] },
+      { "name": "VaultRotationGrantEnvelope", "physicalName": "VaultRotationGrantEnvelope", "primaryKey": ["organizationId", "vaultId", "rotationId", "grantId", "entryId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "rotationId"], "references": "VaultKeyRotation", "principalColumns": ["organizationId", "vaultId", "rotationId"] }, { "columns": ["organizationId", "vaultId", "grantId", "entryId"], "references": "GrantEntryScope", "principalColumns": ["organizationId", "vaultId", "grantId", "entryId"] }], "roles": ["pending-grant-payload"] },
+      { "name": "VaultRotationManifest", "physicalName": "VaultRotationManifest", "primaryKey": ["organizationId", "vaultId", "rotationId", "agentId"], "foreignKeys": [{ "columns": ["organizationId", "vaultId", "rotationId"], "references": "VaultKeyRotation", "principalColumns": ["organizationId", "vaultId", "rotationId"] }, { "columns": ["organizationId", "agentId"], "references": "AgentReplica", "principalColumns": ["organizationId", "id"] }], "roles": ["pending-signed-manifest"] }
+    ]
+  },
+  "languageArchitecture": {
+    "dotnet": { "identity": "readonly-record-struct", "counter": "readonly-record-struct-with-checked-next", "envelope": "sealed-record-per-envelope-kind", "union": "abstract-record-with-sealed-cases", "adapter": "wire-dto-mapper-at-module-boundary", "persistence": "explicit-ef-complex-properties-and-concrete-entity-configurations" },
+    "typescript": { "identity": "opaque-branded-readonly-type", "counter": "opaque-branded-bigint-or-checked-number-by-wire-width", "envelope": "readonly-discriminated-specialized-type", "union": "exhaustive-discriminated-union", "adapter": "schema-validated-wire-mapper", "persistence": "ciphertext-cache-records-only" },
+    "dart": { "identity": "immutable-value-class", "counter": "immutable-checked-value-class", "envelope": "sealed-specialized-class", "union": "sealed-class-hierarchy", "adapter": "service-boundary-wire-mapper", "persistence": "opaque-ciphertext-cache-records-only" },
+    "rust": { "identity": "newtype", "counter": "newtype-with-checked-next", "envelope": "generic-in-memory-type-with-private-fields-and-concrete-wire-adapters", "union": "enum-with-struct-variants", "adapter": "serde-wire-module-boundary", "persistence": "encrypted-runtime-cache-only" }
+  },
+  "implementationRules": [
+    "normal-application-code-accepts-specialized-envelope-value-objects-not-ciphertext-nonce-suite-version-arguments",
+    "wire-dtos-are-created-and-validated-only-at-module-or-crypto-service-boundaries",
+    "typed-counters-have-no-implicit-cross-namespace-conversion",
+    "domain-transitions-produce-complete-valid-projection-heads-or-fail-before-persistence",
+    "pending-rotation-material-is-stored-in-concrete-kind-specific-tables-and-is-never-served-as-current",
+    "feature-mutations-load-the-aggregate-through-WriteContext-and-commit-once-through-DomainContext",
+    "wire-fields-aad-and-canonicalization-change-only-through-a-new-protocol-version"
+  ]
+}

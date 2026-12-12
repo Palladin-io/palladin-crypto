@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { createCapturedCredentialSecret } from './credential-policy'
 import { projectCanonicalCredentialDiscovery } from './credential-discovery'
-import { projectAgentDiscovery, parseAgentDiscovery } from './vault-plaintext'
+import { projectAgentDiscovery, parseAgentDiscovery } from './current-vault-plaintext'
 import { sealCanonicalCredentialEntry, openMemberSecret } from './entry-protocol'
 import { randomBytes, wipe } from './sodium'
-import { deriveVaultSubkey } from './hkdf'
-import { openVaultEnvelope, toEnvelopeDescriptor } from './vault-envelope'
+import { toEnvelopeDescriptor } from './vault-envelope'
+import { deriveVaultSubkey } from './testing/legacy/hkdf'
+import { openVaultEnvelope } from './testing/legacy/bytes'
+import { importKey } from './testing/legacy/bytes'
 
 describe('current Credential discovery contract', () => {
   const secret = createCapturedCredentialSecret({ label: 'Example', username: 'alice', password: 'private-value',
     url: 'https://example.test', urlDomain: 'example.test' })
 
-  it('advertises Inject without changing the published generic projection', () => {
+  it('advertises Inject', () => {
     expect(projectCanonicalCredentialDiscovery(secret)?.capabilities).toEqual(['get', 'exec', 'inject'])
-    expect(projectAgentDiscovery(secret)?.capabilities).toEqual(['get', 'exec'])
+    expect(projectAgentDiscovery(secret)?.capabilities).toEqual(['get', 'exec', 'inject'])
     expect(JSON.stringify(projectCanonicalCredentialDiscovery(secret))).not.toContain(secret.content.password)
   })
 
@@ -39,8 +41,8 @@ describe('current Credential discovery contract', () => {
       const coordinates = { organizationId: '00112233-4455-6677-8899-aabbccddeeff',
         vaultId: '11112222-3333-4444-8555-666677778888', entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
         revision: '1', vaultKeyVersion: 1, vdkVersion: 1, memberKeyGeneration: 1 }
-      const material = await sealCanonicalCredentialEntry(coordinates, secret, vk, vdk, 1)
-      expect(await openMemberSecret(material.entryKey, material.memberSecret, vk, coordinates)).toEqual(secret)
+      const material = await sealCanonicalCredentialEntry(coordinates, secret, importKey('vault-key', vk), importKey('vault-discovery-key', vdk), 1)
+      expect(await openMemberSecret(material.entryKey, material.memberSecret, importKey('vault-key', vk), coordinates)).toEqual(secret)
       if (!material.agentDiscovery) throw new Error('Expected discovery')
       const { resourceRevision, ...kdf } = toEnvelopeDescriptor(material.agentDiscovery.descriptor)
       void resourceRevision

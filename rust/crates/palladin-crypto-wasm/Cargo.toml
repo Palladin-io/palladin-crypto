@@ -1,0 +1,36 @@
+[package]
+name = "palladin-crypto-wasm"
+description = "wasm-bindgen facade over palladin-crypto for the @palladin/crypto npm package."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Adds the `…WithRandomness` / `…WithNonce` exports that reproduce shared vectors. Only the
+# test build (`src/core/generated-test`) enables it; the published package never does.
+test-vectors = [
+    "palladin-crypto/test-vectors",
+    "palladin-crypto-primitives/test-vectors",
+    "palladin-mldsa/test-vectors",
+]
+
+[dependencies]
+palladin-crypto.workspace = true
+palladin-crypto-primitives = { workspace = true, features = ["std"] }
+palladin-mldsa.workspace = true
+secrecy.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+
+[lints]
+workspace = true

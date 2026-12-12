@@ -1,13 +1,14 @@
-import { fromBase64Url, toBase64Url } from './encoding'
+import { toCoreJson } from './core/json'
+import { call } from './core/wasm'
+import { toBase64Url } from './encoding'
 import { SIGNATURE_SUITE } from './signature-suite/registry'
-import { generateSigningKeyPair, signWithSuite } from './signature-suite/signature-suite'
-import { wipe } from './sodium'
+import { generateSigningKeyPairHandle, signWithSuite } from './signature-suite/signature-suite'
+import type { SecretKeyHandle } from './key-handle'
 
 /** palladin-protocol `contracts/shared-unlock/v2/identity-proof.json` (hybrid Ed25519 + ML-DSA-65, key kind 9). */
 export const SHARED_UNLOCK_IDENTITY_PROOF_PROTOCOL = 'palladin.shared-unlock.identity-proof.v2' as const
 const SIGNATURE_SUITE_ID = SIGNATURE_SUITE.ed25519MlDsa65
 const SIGNATURE_CONTEXT = 'PLDNV2SIG:SHARED-UNLOCK-PROOF:'
-const PUBLIC_KEY_BYTES = 1984
 export type SharedUnlockProofPurpose = 'consume' | 'commit'
 export interface SharedUnlockIdentityProofContext {
   operationId: string
@@ -18,20 +19,8 @@ export interface SharedUnlockIdentityProofContext {
 }
 const fields = ['operationId', 'challenge', 'transcriptHash', 'issuedAtMs', 'expiresAtMs'] as const
 function reject(): never { throw new Error('Shared unlock Identity proof rejected') }
-function binary(value: unknown, length = 32): string {
-  if (typeof value !== 'string') reject()
-  try { if (fromBase64Url(value, length).length !== length) reject() } catch { reject() }
-  return value
-}
 function snapshot(value: SharedUnlockIdentityProofContext): Readonly<SharedUnlockIdentityProofContext> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) ||
-    Object.keys(value).length !== fields.length || Object.keys(value).some(key => !fields.includes(key as typeof fields[number])) ||
-    typeof value.operationId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value.operationId) ||
-    value.operationId === '00000000-0000-0000-0000-000000000000' ||
-    !Number.isSafeInteger(value.issuedAtMs) || !Number.isSafeInteger(value.expiresAtMs) ||
-    value.issuedAtMs <= 0 || value.expiresAtMs <= value.issuedAtMs || value.expiresAtMs - value.issuedAtMs > 30_000) reject()
-  binary(value.challenge)
-  binary(value.transcriptHash)
+  if (!call((core) => core.sharedUnlockIdentityProofContext(toCoreJson(value)))) reject()
   return Object.freeze({ ...value })
 }
 export function encodeSharedUnlockIdentityProof(
@@ -39,24 +28,7 @@ export function encodeSharedUnlockIdentityProof(
   recipientProofPublicKey: string,
   purpose: SharedUnlockProofPurpose,
 ): Uint8Array {
-  const c = snapshot(expected)
-  binary(recipientProofPublicKey, PUBLIC_KEY_BYTES)
-  if (purpose !== 'consume' && purpose !== 'commit') reject()
-  const encoder = new TextEncoder()
-  const context = encoder.encode(SIGNATURE_CONTEXT)
-  const parts = [SHARED_UNLOCK_IDENTITY_PROOF_PROTOCOL, SIGNATURE_SUITE_ID, purpose, c.operationId,
-    c.challenge, c.transcriptHash, recipientProofPublicKey, c.issuedAtMs, c.expiresAtMs]
-    .map(value => encoder.encode(String(value)))
-  const output = new Uint8Array(context.length + parts.reduce((n, part) => n + part.length + 4, 0))
-  output.set(context)
-  const view = new DataView(output.buffer)
-  let offset = context.length
-  for (const part of parts) {
-    view.setUint32(offset, part.length, false)
-    output.set(part, offset + 4)
-    offset += part.length + 4
-  }
-  return output
+  return call((core) => core.sharedUnlockIdentityProof(toCoreJson(expected), toCoreJson(recipientProofPublicKey), toCoreJson(purpose))) ?? reject()
 }
 export interface SharedUnlockIdentityProofSigner {
   readonly publicKey: string
@@ -72,17 +44,17 @@ export interface SharedUnlockIdentityProofSignerOptions {
  * browser route. Sign consume, then commit, at most once each for one operation.
  * assertCurrent must use independent Identity/browser/lifecycle authority; this
  * helper cannot prove a browser identity or replace server-side single consume.
- * The 64-byte hybrid seed remains RAM-only and is wiped on commit or any error. */
+ * The hybrid private key stays in the core and is freed on commit or any error. */
 export async function createSharedUnlockIdentityProofSigner(options: SharedUnlockIdentityProofSignerOptions): Promise<SharedUnlockIdentityProofSigner> {
   if (typeof options?.assertCurrent !== 'function') reject()
-  const pair = await generateSigningKeyPair(SIGNATURE_SUITE_ID)
+  const pair = await generateSigningKeyPairHandle(SIGNATURE_SUITE_ID)
   return createSharedUnlockIdentityProofSignerWithKey(options, pair.privateKey, toBase64Url(pair.publicKey))
 }
 
 /** Fixed keys exist only to reproduce the shared protocol fixtures; production uses {@link createSharedUnlockIdentityProofSigner}. */
 export function createSharedUnlockIdentityProofSignerWithKey(
   options: SharedUnlockIdentityProofSignerOptions,
-  privateKey: Uint8Array,
+  privateKey: SecretKeyHandle,
   publicKey: string,
 ): SharedUnlockIdentityProofSigner {
   const { assertCurrent } = options
@@ -90,7 +62,7 @@ export function createSharedUnlockIdentityProofSignerWithKey(
   const now = options.now ?? Date.now
   let stage: 'initial' | 'consumed' | 'signing' | 'disposed' = 'initial'
   let bound: Readonly<SharedUnlockIdentityProofContext> | undefined
-  function dispose() { stage = 'disposed'; wipe(privateKey) }
+  function dispose() { if (stage !== 'disposed') privateKey.free(); stage = 'disposed' }
   function current(expected: SharedUnlockIdentityProofContext): Readonly<SharedUnlockIdentityProofContext> {
     const value = snapshot(expected)
     if (bound && fields.some(field => bound![field] !== value[field])) reject()

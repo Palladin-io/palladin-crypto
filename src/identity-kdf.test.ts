@@ -1,21 +1,15 @@
 import { describe, expect, it } from 'vitest'
-
 import { fromBase64Url, toBase64Url } from './encoding'
-import {
-  assertIdentityKdfProfile,
-  deriveIdentityV1,
-  IDENTITY_KDF_PROFILE,
-  IDENTITY_KDF_PROFILE_ID,
-  IDENTITY_SECURITY_VERSION,
-} from './identity-kdf'
+import { assertIdentityKdfProfile, IDENTITY_KDF_PROFILE, IDENTITY_KDF_PROFILE_ID, IDENTITY_SECURITY_VERSION } from './identity-kdf'
 import { wipe } from './sodium'
+import { deriveIdentityV1 } from './testing/legacy/identity'
 
 const vector = {
   password: 'Pąssw🔐rd-密碼-v1',
   accountId: '00112233-4455-4677-8899-aabbccddeeff',
   kdfSalt: 'AAECAwQFBgcICQoLDA0ODw',
-  authCredential: 'aRKTmLFcaSbzQy83MTRpf5PfLSjeBLGQP4HVpEudV7I',
-  masterKey: 'HtGyf-Z7BvE39e66VcP2bztQ0BBKmfzvBGCp_nLiXbk',
+  authCredential: 'aRKTmLFcaSbzQy83MTRpf5PfLSjeBLGQP4HVpEudV7I', // gitleaks:allow (synthetic vector output)
+  masterKey: 'HtGyf-Z7BvE39e66VcP2bztQ0BBKmfzvBGCp_nLiXbk', // gitleaks:allow (synthetic vector output)
 } as const
 
 describe('Identity password KDF v1', () => {

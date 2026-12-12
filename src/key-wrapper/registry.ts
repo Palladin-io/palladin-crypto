@@ -130,3 +130,6 @@ export class KeyWrapperError extends Error {
     this.code = code
   }
 }
+
+export const keyWrapperError = (kind: string, detail: string): Error | undefined =>
+  kind === 'KeyWrapperError' ? new KeyWrapperError(detail as KeyWrapperErrorCode) : undefined

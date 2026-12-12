@@ -1,0 +1,541 @@
+{
+  "contract": "palladin-member-secret-plaintext",
+  "schema": "palladin.member-secret.v1",
+  "note": "Deterministic synthetic data. Error codes: schema, unsafe-access, unpaired-surrogate, non-canonical-number.",
+  "cases": [
+    {
+      "id": "secret-values-keep-their-bytes",
+      "operation": "encode",
+      "rule": "NFC applies to structural text only; secret values, usernames and notes (including U+0000 and non-NFC text) are sealed byte for byte.",
+      "input": {
+        "schema": "palladin.member-secret.v1",
+        "memberLabel": "Café",
+        "agentLabel": "Synthetic",
+        "discoverable": true,
+        "description": null,
+        "icon": null,
+        "color": null,
+        "entryType": "credential",
+        "agentFieldAccess": {
+          "memberLabel": "never",
+          "agentLabel": "discovery",
+          "description": "never",
+          "icon": "never",
+          "color": "never",
+          "entryType": "discovery",
+          "credential.username": "discovery",
+          "credential.password": "onGrantValue",
+          "credential.url": "never",
+          "credential.urlDomain": "discovery",
+          "credential.totp": "never",
+          "notes": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11": "onGrantValue"
+        },
+        "content": {
+          "username": "josé",
+          "password": "pa\u0000ssé",
+          "url": null,
+          "urlDomain": "example.test",
+          "totp": null,
+          "notes": "note é",
+          "customFields": [
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+              "label": "PIŃ",
+              "type": "concealed",
+              "value": "pa\u0000ssé"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "canonical": "{\"agentFieldAccess\":{\"agentLabel\":\"discovery\",\"color\":\"never\",\"credential.password\":\"onGrantValue\",\"credential.totp\":\"never\",\"credential.url\":\"never\",\"credential.urlDomain\":\"discovery\",\"credential.username\":\"discovery\",\"custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11\":\"onGrantValue\",\"description\":\"never\",\"entryType\":\"discovery\",\"icon\":\"never\",\"memberLabel\":\"never\",\"notes\":\"never\"},\"agentLabel\":\"Synthetic\",\"color\":null,\"content\":{\"customFields\":[{\"id\":\"custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11\",\"label\":\"PIŃ\",\"type\":\"concealed\",\"value\":\"pa\\u0000ssé\"}],\"notes\":\"note é\",\"password\":\"pa\\u0000ssé\",\"totp\":null,\"url\":null,\"urlDomain\":\"example.test\",\"username\":\"josé\"},\"description\":null,\"discoverable\":true,\"entryType\":\"credential\",\"icon\":null,\"memberLabel\":\"Café\",\"schema\":\"palladin.member-secret.v1\"}"
+      }
+    },
+    {
+      "id": "non-nfc-secret-value-opens-unchanged",
+      "operation": "parse",
+      "rule": "A reader does not require NFC for values.",
+      "inputJson": "{\"schema\":\"palladin.member-secret.v1\",\"memberLabel\":\"Café\",\"agentLabel\":\"Synthetic\",\"discoverable\":true,\"description\":null,\"icon\":null,\"color\":null,\"entryType\":\"credential\",\"agentFieldAccess\":{\"memberLabel\":\"never\",\"agentLabel\":\"discovery\",\"description\":\"never\",\"icon\":\"never\",\"color\":\"never\",\"entryType\":\"discovery\",\"credential.username\":\"discovery\",\"credential.password\":\"onGrantValue\",\"credential.url\":\"never\",\"credential.urlDomain\":\"discovery\",\"credential.totp\":\"never\",\"notes\":\"never\",\"custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11\":\"onGrantValue\"},\"content\":{\"username\":\"josé\",\"password\":\"pa\\u0000ssé\",\"url\":null,\"urlDomain\":\"example.test\",\"totp\":null,\"notes\":\"note é\",\"customFields\":[{\"id\":\"custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11\",\"label\":\"PIŃ\",\"type\":\"concealed\",\"value\":\"pa\\u0000ssé\"}]}}",
+      "expected": {
+        "canonical": "{\"agentFieldAccess\":{\"agentLabel\":\"discovery\",\"color\":\"never\",\"credential.password\":\"onGrantValue\",\"credential.totp\":\"never\",\"credential.url\":\"never\",\"credential.urlDomain\":\"discovery\",\"credential.username\":\"discovery\",\"custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11\":\"onGrantValue\",\"description\":\"never\",\"entryType\":\"discovery\",\"icon\":\"never\",\"memberLabel\":\"never\",\"notes\":\"never\"},\"agentLabel\":\"Synthetic\",\"color\":null,\"content\":{\"customFields\":[{\"id\":\"custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11\",\"label\":\"PIŃ\",\"type\":\"concealed\",\"value\":\"pa\\u0000ssé\"}],\"notes\":\"note é\",\"password\":\"pa\\u0000ssé\",\"totp\":null,\"url\":null,\"urlDomain\":\"example.test\",\"username\":\"josé\"},\"description\":null,\"discoverable\":true,\"entryType\":\"credential\",\"icon\":null,\"memberLabel\":\"Café\",\"schema\":\"palladin.member-secret.v1\"}"
+      }
+    },
+    {
+      "id": "non-nfc-member-label-is-rejected-on-read",
+      "operation": "parse",
+      "rule": "A reader still requires NFC for structural text.",
+      "inputJson": "{\"schema\":\"palladin.member-secret.v1\",\"memberLabel\":\"Café\",\"agentLabel\":\"Synthetic\",\"discoverable\":true,\"description\":null,\"icon\":null,\"color\":null,\"entryType\":\"credential\",\"agentFieldAccess\":{\"memberLabel\":\"never\",\"agentLabel\":\"discovery\",\"description\":\"never\",\"icon\":\"never\",\"color\":\"never\",\"entryType\":\"discovery\",\"credential.username\":\"discovery\",\"credential.password\":\"onGrantValue\",\"credential.url\":\"never\",\"credential.urlDomain\":\"discovery\",\"credential.totp\":\"never\",\"notes\":\"never\"},\"content\":{\"username\":\"user\",\"password\":\"synthetic-password\",\"url\":null,\"urlDomain\":\"example.test\",\"totp\":null,\"notes\":null,\"customFields\":[]}}",
+      "expected": {
+        "error": "schema"
+      }
+    },
+    {
+      "id": "concealed-custom-in-discovery-credential",
+      "operation": "encode",
+      "rule": "A concealed custom value never reaches the organization-wide Agent Discovery (agent-visibility-policy v1).",
+      "input": {
+        "schema": "palladin.member-secret.v1",
+        "memberLabel": "Synthetic",
+        "agentLabel": "Synthetic",
+        "discoverable": true,
+        "description": null,
+        "icon": null,
+        "color": null,
+        "entryType": "credential",
+        "agentFieldAccess": {
+          "memberLabel": "never",
+          "agentLabel": "discovery",
+          "description": "never",
+          "icon": "never",
+          "color": "never",
+          "entryType": "discovery",
+          "credential.username": "discovery",
+          "credential.password": "onGrantValue",
+          "credential.url": "never",
+          "credential.urlDomain": "discovery",
+          "credential.totp": "never",
+          "notes": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11": "discovery"
+        },
+        "content": {
+          "username": "user",
+          "password": "synthetic-password",
+          "url": null,
+          "urlDomain": "example.test",
+          "totp": null,
+          "notes": null,
+          "customFields": [
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+              "label": "PIN",
+              "type": "concealed",
+              "value": "1234"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "unsafe-access"
+      }
+    },
+    {
+      "id": "concealed-custom-in-discovery-key",
+      "operation": "encode",
+      "rule": "A concealed custom value never reaches the organization-wide Agent Discovery (agent-visibility-policy v1).",
+      "input": {
+        "schema": "palladin.member-secret.v1",
+        "memberLabel": "Synthetic key",
+        "agentLabel": "Synthetic key",
+        "discoverable": true,
+        "description": null,
+        "icon": null,
+        "color": null,
+        "entryType": "key",
+        "agentFieldAccess": {
+          "memberLabel": "never",
+          "agentLabel": "discovery",
+          "description": "never",
+          "icon": "never",
+          "color": "never",
+          "entryType": "discovery",
+          "key.value": "onGrantValue",
+          "notes": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11": "discovery"
+        },
+        "content": {
+          "value": "synthetic-key",
+          "url": null,
+          "notes": null,
+          "customFields": [
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+              "label": "PIN",
+              "type": "concealed",
+              "value": "1234"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "error": "unsafe-access"
+      }
+    },
+    {
+      "id": "concealed-custom-in-discovery-on-read",
+      "operation": "parse",
+      "rule": "Readers reject the same policy.",
+      "inputJson": "{\"schema\":\"palladin.member-secret.v1\",\"memberLabel\":\"Synthetic key\",\"agentLabel\":\"Synthetic key\",\"discoverable\":true,\"description\":null,\"icon\":null,\"color\":null,\"entryType\":\"key\",\"agentFieldAccess\":{\"memberLabel\":\"never\",\"agentLabel\":\"discovery\",\"description\":\"never\",\"icon\":\"never\",\"color\":\"never\",\"entryType\":\"discovery\",\"key.value\":\"onGrantValue\",\"notes\":\"never\",\"custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11\":\"discovery\"},\"content\":{\"value\":\"synthetic-key\",\"url\":null,\"notes\":null,\"customFields\":[{\"id\":\"custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11\",\"label\":\"PIN\",\"type\":\"concealed\",\"value\":\"1234\"}]}}",
+      "expected": {
+        "error": "unsafe-access"
+      }
+    },
+    {
+      "id": "unpaired-surrogate-in-label",
+      "operation": "parse",
+      "rule": "A lone UTF-16 surrogate fails closed; it is never replaced with U+FFFD.",
+      "inputJson": "{\"schema\":\"palladin.member-secret.v1\",\"memberLabel\":\"\\ud800\",\"agentLabel\":\"Synthetic\",\"discoverable\":true,\"description\":null,\"icon\":null,\"color\":null,\"entryType\":\"credential\",\"agentFieldAccess\":{\"memberLabel\":\"never\",\"agentLabel\":\"discovery\",\"description\":\"never\",\"icon\":\"never\",\"color\":\"never\",\"entryType\":\"discovery\",\"credential.username\":\"discovery\",\"credential.password\":\"onGrantValue\",\"credential.url\":\"never\",\"credential.urlDomain\":\"discovery\",\"credential.totp\":\"never\",\"notes\":\"never\"},\"content\":{\"username\":\"user\",\"password\":\"synthetic-password\",\"url\":null,\"urlDomain\":\"example.test\",\"totp\":null,\"notes\":null,\"customFields\":[]}}",
+      "expected": {
+        "error": "unpaired-surrogate"
+      }
+    },
+    {
+      "id": "unpaired-surrogate-in-password",
+      "operation": "parse",
+      "rule": "A lone UTF-16 surrogate fails closed in secret values too.",
+      "inputJson": "{\"schema\":\"palladin.member-secret.v1\",\"memberLabel\":\"Synthetic\",\"agentLabel\":\"Synthetic\",\"discoverable\":true,\"description\":null,\"icon\":null,\"color\":null,\"entryType\":\"credential\",\"agentFieldAccess\":{\"memberLabel\":\"never\",\"agentLabel\":\"discovery\",\"description\":\"never\",\"icon\":\"never\",\"color\":\"never\",\"entryType\":\"discovery\",\"credential.username\":\"discovery\",\"credential.password\":\"onGrantValue\",\"credential.url\":\"never\",\"credential.urlDomain\":\"discovery\",\"credential.totp\":\"never\",\"notes\":\"never\"},\"content\":{\"username\":\"user\",\"password\":\"pass\\udc00\",\"url\":null,\"urlDomain\":\"example.test\",\"totp\":null,\"notes\":null,\"customFields\":[]}}",
+      "expected": {
+        "error": "unpaired-surrogate"
+      }
+    },
+    {
+      "id": "fractional-script-parameter-numbers",
+      "operation": "encode",
+      "rule": "Non-integral numbers are written in RFC 8785 form (ECMAScript Number.prototype.toString).",
+      "input": {
+        "schema": "palladin.member-secret.v1",
+        "memberLabel": "Synthetic script",
+        "agentLabel": "Synthetic script",
+        "discoverable": true,
+        "description": null,
+        "icon": null,
+        "color": null,
+        "entryType": "script",
+        "agentFieldAccess": {
+          "memberLabel": "never",
+          "agentLabel": "discovery",
+          "description": "never",
+          "icon": "never",
+          "color": "never",
+          "entryType": "discovery",
+          "script.source": "onGrantRuntime",
+          "script.interpreter": "discovery",
+          "script.refs": "onGrantRuntime",
+          "notes": "never"
+        },
+        "content": {
+          "source": "echo \"$RATIO\"",
+          "interpreter": "sh",
+          "refs": [],
+          "notes": null,
+          "customFields": [],
+          "execution": {
+            "contractVersion": 1,
+            "description": "Synthetic script",
+            "parameters": [
+              {
+                "name": "ratio",
+                "description": "Synthetic ratio",
+                "type": "number",
+                "required": true,
+                "minimum": 0.5,
+                "maximum": 2.25,
+                "enum": [
+                  0.1,
+                  1.5,
+                  1e-7
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "canonical": "{\"agentFieldAccess\":{\"agentLabel\":\"discovery\",\"color\":\"never\",\"description\":\"never\",\"entryType\":\"discovery\",\"icon\":\"never\",\"memberLabel\":\"never\",\"notes\":\"never\",\"script.interpreter\":\"discovery\",\"script.refs\":\"onGrantRuntime\",\"script.source\":\"onGrantRuntime\"},\"agentLabel\":\"Synthetic script\",\"color\":null,\"content\":{\"customFields\":[],\"execution\":{\"contractVersion\":1,\"description\":\"Synthetic script\",\"parameters\":[{\"description\":\"Synthetic ratio\",\"enum\":[0.1,1.5,1e-7],\"maximum\":2.25,\"minimum\":0.5,\"name\":\"ratio\",\"required\":true,\"type\":\"number\"}]},\"interpreter\":\"sh\",\"notes\":null,\"refs\":[],\"source\":\"echo \\\"$RATIO\\\"\"},\"description\":null,\"discoverable\":true,\"entryType\":\"script\",\"icon\":null,\"memberLabel\":\"Synthetic script\",\"schema\":\"palladin.member-secret.v1\"}"
+      }
+    },
+    {
+      "id": "member-index-keeps-the-first-twenty-custom-fields",
+      "operation": "projectMemberIndex",
+      "rule": "More eligible custom fields than the index holds never block saving; the first 20 in field order are indexed.",
+      "input": {
+        "schema": "palladin.member-secret.v1",
+        "memberLabel": "Synthetic",
+        "agentLabel": "Synthetic",
+        "discoverable": true,
+        "description": null,
+        "icon": null,
+        "color": null,
+        "entryType": "credential",
+        "agentFieldAccess": {
+          "memberLabel": "never",
+          "agentLabel": "discovery",
+          "description": "never",
+          "icon": "never",
+          "color": "never",
+          "entryType": "discovery",
+          "credential.username": "discovery",
+          "credential.password": "onGrantValue",
+          "credential.url": "never",
+          "credential.urlDomain": "discovery",
+          "credential.totp": "never",
+          "notes": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380000": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380001": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380002": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380003": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380004": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380005": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380006": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380007": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380008": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380009": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380010": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380011": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380012": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380013": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380014": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380015": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380016": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380017": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380018": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380019": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380020": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380021": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380022": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380023": "never",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380024": "never"
+        },
+        "content": {
+          "username": "user",
+          "password": "synthetic-password",
+          "url": null,
+          "urlDomain": "example.test",
+          "totp": null,
+          "notes": null,
+          "customFields": [
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380000",
+              "label": "Label 0",
+              "type": "text",
+              "value": "value 0"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380001",
+              "label": "Label 1",
+              "type": "text",
+              "value": "value 1"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380002",
+              "label": "Label 2",
+              "type": "text",
+              "value": "value 2"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380003",
+              "label": "Label 3",
+              "type": "text",
+              "value": "value 3"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380004",
+              "label": "Label 4",
+              "type": "text",
+              "value": "value 4"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380005",
+              "label": "Label 5",
+              "type": "text",
+              "value": "value 5"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380006",
+              "label": "Label 6",
+              "type": "text",
+              "value": "value 6"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380007",
+              "label": "Label 7",
+              "type": "text",
+              "value": "value 7"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380008",
+              "label": "Label 8",
+              "type": "text",
+              "value": "value 8"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380009",
+              "label": "Label 9",
+              "type": "text",
+              "value": "value 9"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380010",
+              "label": "Label 10",
+              "type": "text",
+              "value": "value 10"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380011",
+              "label": "Label 11",
+              "type": "text",
+              "value": "value 11"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380012",
+              "label": "Label 12",
+              "type": "text",
+              "value": "value 12"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380013",
+              "label": "Label 13",
+              "type": "text",
+              "value": "value 13"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380014",
+              "label": "Label 14",
+              "type": "text",
+              "value": "value 14"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380015",
+              "label": "Label 15",
+              "type": "text",
+              "value": "value 15"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380016",
+              "label": "Label 16",
+              "type": "text",
+              "value": "value 16"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380017",
+              "label": "Label 17",
+              "type": "text",
+              "value": "value 17"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380018",
+              "label": "Label 18",
+              "type": "text",
+              "value": "value 18"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380019",
+              "label": "Label 19",
+              "type": "text",
+              "value": "value 19"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380020",
+              "label": "Label 20",
+              "type": "text",
+              "value": "value 20"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380021",
+              "label": "Label 21",
+              "type": "text",
+              "value": "value 21"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380022",
+              "label": "Label 22",
+              "type": "text",
+              "value": "value 22"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380023",
+              "label": "Label 23",
+              "type": "text",
+              "value": "value 23"
+            },
+            {
+              "id": "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380024",
+              "label": "Label 24",
+              "type": "text",
+              "value": "value 24"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "customIndexIds": [
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380000",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380001",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380002",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380003",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380004",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380005",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380006",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380007",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380008",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380009",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380010",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380011",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380012",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380013",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380014",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380015",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380016",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380017",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380018",
+          "custom:a0eebc99-9c0b-4ef8-bb6d-6bb9bd380019"
+        ]
+      }
+    },
+    {
+      "id": "invalid-icon-opens-without-icon",
+      "operation": "parse",
+      "rule": "A reader shows an icon that fails validation as no icon instead of refusing the Entry.",
+      "inputJson": "{\"schema\":\"palladin.member-secret.v1\",\"memberLabel\":\"Synthetic\",\"agentLabel\":\"Synthetic\",\"discoverable\":true,\"description\":null,\"icon\":{\"kind\":\"publicAsset\",\"assetId\":\"not-a-uuid\",\"revision\":1,\"url\":\"https://assets.example/icon.png\"},\"color\":null,\"entryType\":\"credential\",\"agentFieldAccess\":{\"memberLabel\":\"never\",\"agentLabel\":\"discovery\",\"description\":\"never\",\"icon\":\"never\",\"color\":\"never\",\"entryType\":\"discovery\",\"credential.username\":\"discovery\",\"credential.password\":\"onGrantValue\",\"credential.url\":\"never\",\"credential.urlDomain\":\"discovery\",\"credential.totp\":\"never\",\"notes\":\"never\"},\"content\":{\"username\":\"user\",\"password\":\"synthetic-password\",\"url\":null,\"urlDomain\":\"example.test\",\"totp\":null,\"notes\":null,\"customFields\":[]}}",
+      "expected": {
+        "icon": null
+      }
+    },
+    {
+      "id": "invalid-icon-is-rejected-on-write",
+      "operation": "encode",
+      "rule": "A writer rejects an invalid icon.",
+      "input": {
+        "schema": "palladin.member-secret.v1",
+        "memberLabel": "Synthetic",
+        "agentLabel": "Synthetic",
+        "discoverable": true,
+        "description": null,
+        "icon": {
+          "kind": "publicAsset",
+          "assetId": "not-a-uuid",
+          "revision": 1,
+          "url": "https://assets.example/icon.png"
+        },
+        "color": null,
+        "entryType": "credential",
+        "agentFieldAccess": {
+          "memberLabel": "never",
+          "agentLabel": "discovery",
+          "description": "never",
+          "icon": "never",
+          "color": "never",
+          "entryType": "discovery",
+          "credential.username": "discovery",
+          "credential.password": "onGrantValue",
+          "credential.url": "never",
+          "credential.urlDomain": "discovery",
+          "credential.totp": "never",
+          "notes": "never"
+        },
+        "content": {
+          "username": "user",
+          "password": "synthetic-password",
+          "url": null,
+          "urlDomain": "example.test",
+          "totp": null,
+          "notes": null,
+          "customFields": []
+        }
+      },
+      "expected": {
+        "error": "schema"
+      }
+    }
+  ]
+}

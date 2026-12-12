@@ -1,0 +1,73 @@
+{
+  "contract": "palladin.account-private-key-wrapper.v1",
+  "warning": "Generated synthetic test material. Never use in production.",
+  "generator": "scripts/generate-account-private-key-vectors.mjs",
+  "format": "nonce(24) || crypto_secretbox_easy(privateKey(32), nonce, key(32)); 72 bytes, base64url",
+  "positive": [
+    {
+      "name": "xwing-member-seed-under-master-key",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "nonce": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3",
+      "privateKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "publicKeySuiteId": "palladin-xwing-v1",
+      "publicKey": "iue2pmpceQUq4qKOsxWqEbInrTgcgRFM_KTKEmcCG7sxNUNGABJd4IxUyvJiCGoYcJBpC6qJ7Qe99UkVl0eVe7JVTKFbcEAxUykXk7JBmMU0BEh0uxBiemwEIIBUA7uj0eFFE1ADqdLN-yJ6w4xp9kElI4igMwhL5uwXQhyZ6bmKBFpdAYl6mujCw-eZRitoPnWOBDoFcCdnl_YrNugxPGAnBpqIH2EJ9nXMVuwKP5ocVzx9unCCF5ehukIDR7ysOBYzd8BMiUoVIrKenuI5hqNg1TIecJmPEhuHkpuT-aJ-T2RShPWE8SJW0RWX2KizKPg5XTaecVeDyxUfsWmM1Wi7zLVw3_GPlBU2SaVN63pbhIvMoRDEqUOcimSq0fPJAuNpPnscaOlv6FEo14SmLGAXm0ptSrgqSQmffKazuDpxVvMqFOFSwlWS3xB5SVeiMnQYaCdluFCC9hE2_PKqCVUvl2m_3Dglq0JEQlUYFkW7xOWXGFdjcoCU0JNeLqJjWxF5eLelWJMkC6RDr_xko8RIk0qwe0VbKNgs22J7I5Q-00w3xWpz97wHY0nMwulhGacj-DCJB2xsghUjbuNmWxADLhQPzMWIBDNj03TAuKSrQatuJffG36kJZDpYwaYzN8Bt91iPW-yzzhc6aaOu-fiWpaBw0jYQnLATn9G3msDODXFNwuGFUGYcHZWSH4yvcrN4X1VugDSfuhs6N2QOusJiL-uUDXCj49ey1YR7DMNnqdZtpbmDJaxR3qFb6yqkoLIFX5QWJSttGsa_uAcyknpnDuOCxesx-KeYhki5MmRArgTE4RKeFPGdG_yZY-i01PhT3UJsxiqfchBWsYAGlGAcCFPHZ8OycHgp2ewRGuuk_JCjndEFU2J7S-Q69ImgO2aqaLjNgawv1_WVdfenaty3sAwz2RFW2Ooxp2NvljUTqFoNlCQOfwuYx0mOjlZelDolXaayKlCw27cwNahmKUrMowpWozOLqBWLriO1llgBjuR0y4uGdfq26JYniITN07InmdgQbwwY2AJMLzy1PYe7PwO6pzynv-nJK1Wom1LLDWiI6UYhROdNGnJAAZautrFJoYKXp7wboSJr41ICtUe67vtN3eSHUHgrAKLKc5u8_1A5o1rEqWR-t7NpXoRt7cRET4eLhLMPH4cuvidfKadXBVow6kJAnPdjAGDHELtzjViIyeMlvthuwuEs6EMjG1JCLpIZwFeBgusYxWIe7pofPzif9Tdwa1BijZt7G2djSuZkJoeUhCF-YjVgjQQvuoG2fUS6t3Ag0JXJTmcmC1uit4cZEehrZkAcVISslKWvfVhDXcfILkWhaDIBPobLlSal9nsY4ttxUdYJxTKhzlRRxIFnNPEoO9xXEGQS33FvWoSrK-cTv5mAHtZlzFbFggVv2lFpFLzJPCtXOlnNFDA5ZtOdJbKvVcNvFeYGHFqc1vd-3MkUiBeCqqXC7_Rt5MJbWfGyPTy1GFrKKYgAopNZXZp_9YOp0jRVUqEL_qXK_ZewYDqr_TSbZVtOenWbpewuWqP2aMC2Hr0468m5aTbWvWLQ5vLzjmMXBTp5shrydY3uQGP1I1__0kWXF8AuazYyOSqrJtuIxE5w56cnEQ",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboei"
+    },
+    {
+      "name": "xwing-member-seed-under-recovery-key",
+      "wrappingKey": "MzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM",
+      "nonce": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3",
+      "privateKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "publicKeySuiteId": "palladin-xwing-v1",
+      "publicKey": "iue2pmpceQUq4qKOsxWqEbInrTgcgRFM_KTKEmcCG7sxNUNGABJd4IxUyvJiCGoYcJBpC6qJ7Qe99UkVl0eVe7JVTKFbcEAxUykXk7JBmMU0BEh0uxBiemwEIIBUA7uj0eFFE1ADqdLN-yJ6w4xp9kElI4igMwhL5uwXQhyZ6bmKBFpdAYl6mujCw-eZRitoPnWOBDoFcCdnl_YrNugxPGAnBpqIH2EJ9nXMVuwKP5ocVzx9unCCF5ehukIDR7ysOBYzd8BMiUoVIrKenuI5hqNg1TIecJmPEhuHkpuT-aJ-T2RShPWE8SJW0RWX2KizKPg5XTaecVeDyxUfsWmM1Wi7zLVw3_GPlBU2SaVN63pbhIvMoRDEqUOcimSq0fPJAuNpPnscaOlv6FEo14SmLGAXm0ptSrgqSQmffKazuDpxVvMqFOFSwlWS3xB5SVeiMnQYaCdluFCC9hE2_PKqCVUvl2m_3Dglq0JEQlUYFkW7xOWXGFdjcoCU0JNeLqJjWxF5eLelWJMkC6RDr_xko8RIk0qwe0VbKNgs22J7I5Q-00w3xWpz97wHY0nMwulhGacj-DCJB2xsghUjbuNmWxADLhQPzMWIBDNj03TAuKSrQatuJffG36kJZDpYwaYzN8Bt91iPW-yzzhc6aaOu-fiWpaBw0jYQnLATn9G3msDODXFNwuGFUGYcHZWSH4yvcrN4X1VugDSfuhs6N2QOusJiL-uUDXCj49ey1YR7DMNnqdZtpbmDJaxR3qFb6yqkoLIFX5QWJSttGsa_uAcyknpnDuOCxesx-KeYhki5MmRArgTE4RKeFPGdG_yZY-i01PhT3UJsxiqfchBWsYAGlGAcCFPHZ8OycHgp2ewRGuuk_JCjndEFU2J7S-Q69ImgO2aqaLjNgawv1_WVdfenaty3sAwz2RFW2Ooxp2NvljUTqFoNlCQOfwuYx0mOjlZelDolXaayKlCw27cwNahmKUrMowpWozOLqBWLriO1llgBjuR0y4uGdfq26JYniITN07InmdgQbwwY2AJMLzy1PYe7PwO6pzynv-nJK1Wom1LLDWiI6UYhROdNGnJAAZautrFJoYKXp7wboSJr41ICtUe67vtN3eSHUHgrAKLKc5u8_1A5o1rEqWR-t7NpXoRt7cRET4eLhLMPH4cuvidfKadXBVow6kJAnPdjAGDHELtzjViIyeMlvthuwuEs6EMjG1JCLpIZwFeBgusYxWIe7pofPzif9Tdwa1BijZt7G2djSuZkJoeUhCF-YjVgjQQvuoG2fUS6t3Ag0JXJTmcmC1uit4cZEehrZkAcVISslKWvfVhDXcfILkWhaDIBPobLlSal9nsY4ttxUdYJxTKhzlRRxIFnNPEoO9xXEGQS33FvWoSrK-cTv5mAHtZlzFbFggVv2lFpFLzJPCtXOlnNFDA5ZtOdJbKvVcNvFeYGHFqc1vd-3MkUiBeCqqXC7_Rt5MJbWfGyPTy1GFrKKYgAopNZXZp_9YOp0jRVUqEL_qXK_ZewYDqr_TSbZVtOenWbpewuWqP2aMC2Hr0468m5aTbWvWLQ5vLzjmMXBTp5shrydY3uQGP1I1__0kWXF8AuazYyOSqrJtuIxE5w56cnEQ",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3qakLw8kbFWqtUvZANl4bAXbGFtpQlOVkfPwIpYXDJAdmPvD8uu_GpSZrSAiUbLR5"
+    },
+    {
+      "name": "legacy-x25519-member-key-under-master-key",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "nonce": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3",
+      "privateKey": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8",
+      "publicKeySuiteId": "palladin-x25519-sealed-box-v1",
+      "publicKey": "ST6C_HRGSlkmiBdiPSBTxeuOLMSpiLT-4XnsawENUx0",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba37-L3Vc_46r80skAZaqybVpn4kvVnXc_xzH1FrHQTcfe_OhZXinV9NYuEbn8Arkdi"
+    }
+  ],
+  "negative": [
+    {
+      "name": "wrong-key",
+      "wrappingKey": "MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjI",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboei",
+      "expectedError": "authentication"
+    },
+    {
+      "name": "nonce-flipped",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oaGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboei",
+      "expectedError": "authentication"
+    },
+    {
+      "name": "tag-flipped",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3x_y6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboei",
+      "expectedError": "authentication"
+    },
+    {
+      "name": "ciphertext-flipped",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboej",
+      "expectedError": "authentication"
+    },
+    {
+      "name": "truncated",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3xvy6TXNzwKNVu7nPXtDMElk4UjWnnQ8xDL2FbLTTsTd_-taXSrW99UtErr_Aboc",
+      "expectedError": "length"
+    },
+    {
+      "name": "private-key-not-32-bytes",
+      "wrappingKey": "MTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTE",
+      "sealed": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3g27hXuJIom8YpUX7yDinVhl5EHbj2El2RPTPJ_ie_3gvq4TEHuDrohMd9OScM9n9dA",
+      "expectedError": "length"
+    }
+  ]
+}

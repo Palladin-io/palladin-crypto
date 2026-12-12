@@ -1,0 +1,22 @@
+PODS:
+  - Flutter (1.0.0)
+  - palladin_crypto (0.18.0-rc.5):
+    - Flutter
+
+DEPENDENCIES:
+  - Flutter (from `Flutter`)
+  - palladin_crypto (from `.symlinks/plugins/palladin_crypto/ios`)
+
+EXTERNAL SOURCES:
+  Flutter:
+    :path: Flutter
+  palladin_crypto:
+    :path: ".symlinks/plugins/palladin_crypto/ios"
+
+SPEC CHECKSUMS:
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+  palladin_crypto: 32c287095ae2046331b5d50221b0dcc87b92168f
+
+PODFILE CHECKSUM: 3ba3a73b1b12adcf321a227a745625fe0888cc82
+
+COCOAPODS: 1.16.2

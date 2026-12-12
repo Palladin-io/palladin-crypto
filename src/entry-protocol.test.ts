@@ -1,17 +1,19 @@
+import { openAgentDiscoveryAsAgent } from './test-vectors'
 import { describe, expect, it, vi } from 'vitest'
 import { openCurrentMemberSecret, openMemberIndex, openMemberSecret, sealCanonicalEntry, sealCurrentCanonicalEntry } from './entry-protocol'
-import { deriveVaultSubkey } from './hkdf'
 import { randomBytes, wipe } from './sodium'
-import { openVaultEnvelope } from './vault-envelope'
 import type { KdfContextDescriptor } from './envelope'
 import type { EnvelopeDescriptorContract } from './vault-envelope'
 import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
-import { getCryptoProvider } from './provider/active-provider'
-import type { MemberSecretV1 } from './vault-plaintext'
+import type { MemberSecretV1 } from './current-vault-plaintext'
 import { projectAgentDiscovery, projectGrantPayload, type MemberSecretV1 as CurrentMemberSecretV1 } from './current-vault-plaintext'
+import { deriveVaultSubkey } from './testing/legacy/hkdf'
+import { openVaultEnvelope } from './testing/legacy/bytes'
+import { getCryptoProvider } from './testing/legacy/provider/active-provider'
+import { importKey } from './testing/legacy/bytes'
 
 describe('canonical Entry protocol', () => {
-  it('seals a current Key URL without changing the legacy writer', async () => {
+  it('seals and opens a current Key URL', async () => {
     const vaultKey = await randomBytes(32)
     const discoveryKey = await randomBytes(32)
     const coordinates = {
@@ -29,39 +31,30 @@ describe('canonical Entry protocol', () => {
       content: { value: 'synthetic-key', url: 'https://example.test/key', notes: null, customFields: [] },
     }
     try {
-      const envelopes = await sealCurrentCanonicalEntry(coordinates, secret, vaultKey, discoveryKey, 1)
-      await expect(openCurrentMemberSecret(envelopes.entryKey, envelopes.memberSecret, vaultKey, coordinates))
+      const envelopes = await sealCurrentCanonicalEntry(coordinates, secret, importKey('vault-key', vaultKey), importKey('vault-discovery-key', discoveryKey), 1)
+      await expect(openCurrentMemberSecret(envelopes.entryKey, envelopes.memberSecret, importKey('vault-key', vaultKey), coordinates))
         .resolves.toMatchObject({ entryType: 'key', content: { value: 'synthetic-key', url: 'https://example.test/key' } })
-      await expect(openMemberSecret(envelopes.entryKey, envelopes.memberSecret, vaultKey, coordinates)).rejects.toThrow()
-      await expect(openMemberIndex(envelopes.entryKey, envelopes.memberIndex, vaultKey, coordinates))
+      await expect(openMemberSecret(envelopes.entryKey, envelopes.memberSecret, importKey('vault-key', vaultKey), coordinates))
+        .resolves.toMatchObject({ content: { url: 'https://example.test/key' } })
+      await expect(openMemberIndex(envelopes.entryKey, envelopes.memberIndex, importKey('vault-key', vaultKey), coordinates))
         .resolves.toMatchObject({ entryType: 'key', memberLabel: 'API key' })
       expect(envelopes.agentDiscovery).not.toBeNull()
       expect(JSON.stringify(projectAgentDiscovery(secret))).not.toContain('https://example.test/key')
+      expect(openAgentDiscoveryAsAgent(envelopes.agentDiscovery as never, discoveryKey)).toEqual(projectAgentDiscovery(secret))
+      expect(() => openAgentDiscoveryAsAgent(envelopes.agentDiscovery as never, vaultKey)).toThrow()
       await expect(projectGrantPayload(secret, ['key.url'])).resolves.toMatchObject({
         fields: [{ id: 'key.url', kind: 'url', mode: 'value', value: 'https://example.test/key' }],
       })
     } finally { wipe(vaultKey); wipe(discoveryKey) }
   })
-  it('wipes a generated Entry DEK when plaintext validation fails early', async () => {
-    const generatedDek = new Uint8Array(32).fill(0x5a)
-    const provider = getCryptoProvider()
-    const randomBytes = vi.spyOn(provider, 'randomBytes').mockReturnValue(generatedDek)
-    try {
-      const invalidSecret = {
-        entryType: 'key',
-        content: { customFields: [] },
-        agentFieldAccess: {},
-      } as unknown as MemberSecretV1
-      await expect(sealCanonicalEntry({
-        organizationId: '00112233-4455-6677-8899-aabbccddeeff',
-        vaultId: '11112222-3333-4444-8555-666677778888',
-        entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
-        revision: '1', vaultKeyVersion: 1, vdkVersion: 1, memberKeyGeneration: 1,
-      }, invalidSecret, new Uint8Array(32), new Uint8Array(32), 1)).rejects.toThrow()
-      expect(generatedDek).toEqual(new Uint8Array(32))
-    } finally {
-      randomBytes.mockRestore()
-    }
+  it('rejects an invalid MemberSecret before sealing (the core generates and wipes the DEK)', async () => {
+    const invalidSecret = { entryType: 'key', content: { customFields: [] }, agentFieldAccess: {} } as unknown as MemberSecretV1
+    await expect(sealCanonicalEntry({
+      organizationId: '00112233-4455-6677-8899-aabbccddeeff',
+      vaultId: '11112222-3333-4444-8555-666677778888',
+      entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      revision: '1', vaultKeyVersion: 1, vdkVersion: 1, memberKeyGeneration: 1,
+    }, invalidSecret, importKey('vault-key', new Uint8Array(32)), importKey('vault-discovery-key', new Uint8Array(32)), 1)).rejects.toThrow()
   })
 
   it('round-trips independently keyed MemberIndex and MemberSecret envelopes', async () => {
@@ -87,7 +80,7 @@ describe('canonical Entry protocol', () => {
         entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', revision: '1',
         vaultKeyVersion: 1, vdkVersion: 1, memberKeyGeneration: 1,
       }
-      const envelopes = await sealCanonicalEntry(coordinates, secret, vaultKey, discoveryKey, 1)
+      const envelopes = await sealCanonicalEntry(coordinates, secret, importKey('vault-key', vaultKey), importKey('vault-discovery-key', discoveryKey), 1)
       expect(envelopes.agentDiscovery).toBeNull()
       const descriptorContext = (descriptor: EnvelopeDescriptorContract<unknown>): KdfContextDescriptor => ({
         protocolVersion: descriptor.protocolVersion,
@@ -107,14 +100,14 @@ describe('canonical Entry protocol', () => {
       await expect(openVaultEnvelope(envelopes.memberSecret, secretKey, { operation: 1 })).resolves.toBeInstanceOf(Uint8Array)
       await expect(openVaultEnvelope(envelopes.memberSecret, entryDek, { operation: 1 })).rejects.toThrow()
       wipe(wrapKey); wipe(entryDek); wipe(indexKey); wipe(secretKey)
-      expect((await openMemberIndex(envelopes.entryKey, envelopes.memberIndex, vaultKey, coordinates)).memberLabel).toBe('Database')
-      const openedSecret = await openMemberSecret(envelopes.entryKey, envelopes.memberSecret, vaultKey, coordinates)
+      expect((await openMemberIndex(envelopes.entryKey, envelopes.memberIndex, importKey('vault-key', vaultKey), coordinates)).memberLabel).toBe('Database')
+      const openedSecret = await openMemberSecret(envelopes.entryKey, envelopes.memberSecret, importKey('vault-key', vaultKey), coordinates)
       expect(openedSecret.entryType).toBe('credential')
       if (openedSecret.entryType !== 'credential') throw new Error('Expected credential fixture')
       expect(openedSecret.content.password).toBe('secret')
-      await expect(openMemberIndex(envelopes.entryKey, envelopes.memberIndex, vaultKey, { ...coordinates, entryId: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff' }))
+      await expect(openMemberIndex(envelopes.entryKey, envelopes.memberIndex, importKey('vault-key', vaultKey), { ...coordinates, entryId: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff' }))
         .rejects.toThrow('outer resource scope')
-      await expect(openMemberSecret(envelopes.entryKey, envelopes.memberSecret, vaultKey, { ...coordinates, revision: '2' }))
+      await expect(openMemberSecret(envelopes.entryKey, envelopes.memberSecret, importKey('vault-key', vaultKey), { ...coordinates, revision: '2' }))
         .rejects.toThrow('outer Entry revision')
     } finally { wipe(vaultKey); wipe(discoveryKey) }
   })
@@ -139,7 +132,7 @@ describe('canonical Entry protocol', () => {
         entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', revision: '9',
         entryKeyRevision: '4', entryKeyVersion: 3, memberIndexRevision: '6', agentDiscoveryRevision: '8',
         vaultKeyVersion: 2, vdkVersion: 5, memberKeyGeneration: 7,
-      }, secret, vaultKey, discoveryKey, 2)
+      }, secret, importKey('vault-key', vaultKey), importKey('vault-discovery-key', discoveryKey), 2)
       expect(envelopes.entryKey.descriptor.resourceRevision).toBe('4')
       expect(envelopes.entryKey.descriptor.keyVersion).toBe(3)
       expect(envelopes.memberSecret.descriptor.resourceRevision).toBe('9')
@@ -147,13 +140,13 @@ describe('canonical Entry protocol', () => {
       expect(envelopes.memberIndex.descriptor.resourceRevision).toBe('6')
       expect(envelopes.memberIndex.descriptor.keyVersion).toBe(3)
       expect(envelopes.agentDiscovery).toBeNull()
-      await expect(openMemberSecret(envelopes.entryKey, envelopes.memberSecret, vaultKey, {
+      await expect(openMemberSecret(envelopes.entryKey, envelopes.memberSecret, importKey('vault-key', vaultKey), {
         organizationId: envelopes.entryKey.descriptor.scope.organizationId,
         vaultId: envelopes.entryKey.descriptor.scope.vaultId,
         entryId: envelopes.entryKey.descriptor.scope.entryId!,
         revision: '9',
       })).resolves.toMatchObject({ memberLabel: 'Token' })
-      await expect(openCurrentMemberSecret(envelopes.entryKey, envelopes.memberSecret, vaultKey, {
+      await expect(openCurrentMemberSecret(envelopes.entryKey, envelopes.memberSecret, importKey('vault-key', vaultKey), {
         organizationId: envelopes.entryKey.descriptor.scope.organizationId,
         vaultId: envelopes.entryKey.descriptor.scope.vaultId,
         entryId: envelopes.entryKey.descriptor.scope.entryId!,
@@ -193,9 +186,9 @@ describe('canonical Entry protocol', () => {
       vaultKeyVersion: 1, vdkVersion: 1, memberKeyGeneration: 1,
     }
     try {
-      const envelopes = await sealCanonicalEntry(coordinates, card, vaultKey, discoveryKey, 1)
+      const envelopes = await sealCanonicalEntry(coordinates, card, importKey('vault-key', vaultKey), importKey('vault-discovery-key', discoveryKey), 1)
       await expect(openMemberSecret(
-        envelopes.entryKey, envelopes.memberSecret, vaultKey, coordinates,
+        envelopes.entryKey, envelopes.memberSecret, importKey('vault-key', vaultKey), coordinates,
       )).resolves.toEqual(card)
       expect(envelopes.agentDiscovery).not.toBeNull()
     } finally { wipe(vaultKey); wipe(discoveryKey) }

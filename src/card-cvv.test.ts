@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as current from './current-vault-plaintext'
-import * as legacy from './vault-plaintext'
+import * as legacy from './current-vault-plaintext'
 
 const card: current.MemberSecretV1 = {
   schema: 'palladin.member-secret.v1', entryType: 'creditCard', memberLabel: 'Test card',

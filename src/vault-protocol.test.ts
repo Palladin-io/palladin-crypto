@@ -2,35 +2,26 @@ import { describe, expect, it, vi } from 'vitest'
 import { ENVELOPE_PURPOSE } from './envelope'
 import { VAULT_XCHACHA20_POLY1305_V1 } from './crypto-suite'
 import { toBase64Url } from './encoding'
-import { deriveVaultSubkey } from './hkdf'
 import { randomBytes, wipe } from './sodium'
-import { encodeMemberVaultMetadata } from './vault-plaintext'
-import { sealVaultEnvelope } from './vault-envelope'
-import {
-  openMemberVaultKey,
-  openMemberVaultMetadata,
-  openVaultProjection,
-  sealMemberVaultMetadata,
-  type MemberVaultKeyEnvelopeContract,
-} from './vault-protocol'
-import { getCryptoProvider } from './provider/active-provider'
-import {
-  computeRecipientFingerprint,
-  encodeKeyWrapperContext,
-  generateRecipientKeyPair,
-  sealKey,
-  type KeyWrapperRecipient,
-} from './key-wrapper/key-wrapper'
+import { encodeMemberVaultMetadata } from './current-vault-plaintext'
+import { openMemberVaultKeyHandle, openVaultProjectionHandle, openMemberVaultMetadata, sealMemberVaultMetadata, type MemberVaultKeyEnvelopeContract } from './vault-protocol'
+import { computeRecipientFingerprint, encodeKeyWrapperContext, sealKey, type KeyWrapperRecipient } from './key-wrapper/key-wrapper'
 import { wrapperContextHash } from './key-wrapper/context'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
-import { x25519SealedBoxV1 } from './key-wrapper/suites/x25519-sealed-box-v1'
-import { xwingV1 } from './key-wrapper/suites/xwing-v1'
+import { x25519SealedBoxV1 } from './testing/legacy/key-wrapper/x25519-sealed-box-v1'
+import { xwingV1 } from './testing/legacy/key-wrapper/xwing-v1'
+import { deriveVaultSubkey } from './testing/legacy/hkdf'
+import { sealVaultEnvelope, openMemberVaultKey, openVaultProjection, generateRecipientKeyPair } from './testing/legacy/bytes'
+import { getCryptoProvider } from './testing/legacy/provider/active-provider'
+import { exportKey, importKey } from './testing/legacy/bytes'
 
 const organizationId = '00112233-4455-6677-8899-aabbccddeeff'
 const vaultId = '11112222-3333-4444-8555-666677778888'
 const memberId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 
-async function memberKeyFor(suite: string): Promise<KeyWrapperRecipient> {
+type ByteRecipient = Omit<KeyWrapperRecipient, 'privateKey'> & { privateKey: Uint8Array }
+
+async function memberKeyFor(suite: string): Promise<ByteRecipient> {
   if (suite === KEY_WRAPPER_SUITE.active) {
     const pair = await generateRecipientKeyPair()
     return { ...pair, keyKind: 5, keyVersion: 1 }
@@ -57,7 +48,7 @@ async function createEncryptedVaultProjection(
   const descriptor0 = memberContract.wrappedVaultKey.descriptor
   // Existing read-only envelopes are produced directly by the frozen suite; sealKey refuses it.
   memberContract.wrappedVaultKey.encodedSealedKeyPackage = suite === KEY_WRAPPER_SUITE.active
-    ? await sealKey(descriptor0, vaultKey, memberKey)
+    ? await sealKey(descriptor0, importKey('vault-key', vaultKey), { ...memberKey, privateKey: undefined })
     : toBase64Url(await x25519SealedBoxV1.seal(vaultKey, memberKey.publicKey, wrapperContextHash(encodeKeyWrapperContext(descriptor0))))
   const descriptor = {
     protocolVersion: 2, cryptoSuiteId: 'palladin-vault-xchacha-v1',
@@ -98,7 +89,7 @@ describe('openVaultProjection', () => {
       expect(Array.from(opened.vaultKey)).toEqual(Array.from(fixture.vaultKey))
       wipe(opened.vaultKey)
     } finally {
-      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey!)
+      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey as Uint8Array)
     }
   })
 
@@ -107,10 +98,28 @@ describe('openVaultProjection', () => {
     try {
       const vaultKey = await openMemberVaultKey(fixture.projection.memberVaultKey, fixture.memberKey)
       expect(vaultKey).toEqual(fixture.vaultKey)
-      expect((await openMemberVaultMetadata(fixture.projection, vaultKey)).name).toBe('Personal')
+      expect((await openMemberVaultMetadata(fixture.projection, importKey('vault-key', vaultKey))).name).toBe('Personal')
       wipe(vaultKey)
     } finally {
-      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey!)
+      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey as Uint8Array)
+    }
+  })
+
+  it('opens with the account Member key version and refuses a version taken from anywhere else', async () => {
+    const fixture = await createEncryptedVaultProjection()
+    const authority = { keySuiteId: fixture.memberKey.keySuiteId, keyVersion: fixture.memberKey.keyVersion, privateKey: importKey('member-private-key', fixture.memberKey.privateKey) }
+    try {
+      const opened = await openVaultProjectionHandle(fixture.projection, authority, memberId)
+      expect(exportKey(opened.vaultKey)).toEqual(fixture.vaultKey)
+      opened.vaultKey.free()
+      // The envelope names its own recipient version; an account whose current Member key has
+      // another version must not open it.
+      await expect(openVaultProjectionHandle(fixture.projection, { ...authority, keyVersion: authority.keyVersion + 1 }, memberId))
+        .rejects.toThrow('recipient-mismatch')
+      await expect(openMemberVaultKeyHandle(fixture.projection.memberVaultKey, { ...authority, keyVersion: authority.keyVersion + 1 }))
+        .rejects.toThrow('recipient-mismatch')
+    } finally {
+      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey as Uint8Array)
     }
   })
 
@@ -125,7 +134,7 @@ describe('openVaultProjection', () => {
       expect(unwrap).not.toHaveBeenCalled()
     } finally {
       unwrap.mockRestore()
-      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey!)
+      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey as Uint8Array)
     }
   })
 
@@ -144,7 +153,7 @@ describe('openVaultProjection', () => {
       expect(unwrap).not.toHaveBeenCalled()
     } finally {
       unwrap.mockRestore()
-      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey!)
+      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey as Uint8Array)
     }
   })
 
@@ -160,8 +169,8 @@ describe('openVaultProjection', () => {
       expect(unwrap).not.toHaveBeenCalled()
     } finally {
       unwrap.mockRestore()
-      wipe(old.vaultKey); wipe(old.memberKey.privateKey!)
-      wipe(current.vaultKey); wipe(current.memberKey.privateKey!)
+      wipe(old.vaultKey); wipe(old.memberKey.privateKey as Uint8Array)
+      wipe(current.vaultKey); wipe(current.memberKey.privateKey as Uint8Array)
     }
   })
 
@@ -174,7 +183,7 @@ describe('openVaultProjection', () => {
         schema: 'palladin.member-vault-metadata.v1', name: 'Updated', description: null,
         icon: null, color: '#AABBCC', grantMode: 'granular',
       },
-      fixture.vaultKey,
+      importKey('vault-key', fixture.vaultKey),
     )
     const unwrap = vi.spyOn(xwingV1, 'open')
     try {
@@ -185,7 +194,7 @@ describe('openVaultProjection', () => {
       expect(unwrap).not.toHaveBeenCalled()
     } finally {
       unwrap.mockRestore()
-      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey!)
+      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey as Uint8Array)
     }
   })
 
@@ -210,13 +219,13 @@ describe('openVaultProjection', () => {
       expect(unwrap).not.toHaveBeenCalled()
     } finally {
       unwrap.mockRestore()
-      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey!)
+      wipe(fixture.vaultKey); wipe(fixture.memberKey.privateKey as Uint8Array)
     }
   })
 })
 
 describe('sealMemberVaultMetadata', () => {
-  it('wipes the derived metadata key when metadata validation fails', async () => {
+  it('rejects invalid metadata before sealing', async () => {
     const vaultKey = new Uint8Array(32).fill(0x5a)
     const organizationId = '00112233-4455-6677-8899-aabbccddeeff'
     const vaultId = '11112222-3333-4444-8555-666677778888'
@@ -225,32 +234,15 @@ describe('sealMemberVaultMetadata', () => {
       purpose: ENVELOPE_PURPOSE.memberVaultMetadata, scope: { organizationId, vaultId },
       resourceRevision: '4', keyVersion: 1, memberKeyGeneration: 2, binding: {},
     } as const
-    const expectedKey = await deriveVaultSubkey(vaultKey, {
-      protocolVersion: 2, cryptoSuiteId: VAULT_XCHACHA20_POLY1305_V1,
-      purpose: descriptor.purpose, organizationId, vaultId, keyVersion: 1, memberKeyGeneration: 2,
-    })
-    const provider = getCryptoProvider()
-    const originalWipe = provider.wipe.bind(provider)
-    const wiped: Uint8Array[] = []
-    const wipeSpy = vi.spyOn(provider, 'wipe').mockImplementation((value) => {
-      wiped.push(new Uint8Array(value))
-      originalWipe(value)
-    })
-    try {
-      await expect(sealMemberVaultMetadata(
-        { id: vaultId, organizationId, memberKeyGeneration: 2 },
-        { descriptor, encodedSuitePayload: '' },
-        {
-          schema: 'palladin.member-vault-metadata.v1', name: '', description: null,
-          icon: null, color: '#AABBCC', grantMode: 'granular',
-        },
-        vaultKey,
-      )).rejects.toThrow()
-      expect(wiped).toContainEqual(expectedKey)
-    } finally {
-      wipeSpy.mockRestore()
-      wipe(expectedKey); wipe(vaultKey)
-    }
+    await expect(sealMemberVaultMetadata(
+      { id: vaultId, organizationId, memberKeyGeneration: 2 },
+      { descriptor, encodedSuitePayload: '' },
+      {
+        schema: 'palladin.member-vault-metadata.v1', name: '', description: null,
+        icon: null, color: '#AABBCC', grantMode: 'granular',
+      },
+      importKey('vault-key', vaultKey),
+    )).rejects.toThrow()
   })
 
   it('advances the authenticated revision without exposing metadata', async () => {
@@ -273,7 +265,7 @@ describe('sealMemberVaultMetadata', () => {
     const next = await sealMemberVaultMetadata({ id: vaultId, organizationId, memberKeyGeneration: 2 }, current, {
       schema: 'palladin.member-vault-metadata.v1', name: 'New', description: null,
       icon: null, color: '#AABBCC', grantMode: 'granular',
-    }, vaultKey)
+    }, importKey('vault-key', vaultKey))
     expect(next.descriptor.resourceRevision).toBe('5')
     expect(JSON.stringify(next)).not.toContain('New')
     wipe(key); wipe(vaultKey)

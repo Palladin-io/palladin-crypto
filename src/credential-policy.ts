@@ -1,4 +1,4 @@
-import type { AgentFieldAccess, MemberSecretV1 } from './vault-plaintext'
+import type { AgentFieldAccess, MemberSecretV1 } from './current-vault-plaintext'
 
 export function defaultCredentialAgentFieldAccess(
   customFields: readonly { id: string; type: string }[] = [],

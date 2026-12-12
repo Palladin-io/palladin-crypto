@@ -125,13 +125,23 @@ describe('totpParamsFromSecret', () => {
 
 it.each([null, 'Palladin', 'Acme:Prod'].flatMap(issuer => [null, 'alice', 'alice:ops'].map(account => ({ issuer, account }))))('preserves TOTP metadata $issuer / $account', ({ issuer, account }) => {
   const parsed = parseOtpauthUri(formatOtpauthUri({ secret: 'JBSWY3DPEHPK3PXP', algorithm: 'SHA1', digits: 6, period: 30, issuer, account }))
-  expect(parsed?.account).toBe(account ?? undefined)
-  expect(parsed?.issuer).toBe(issuer ?? undefined)
+  if (issuer === null && account === null) {
+    // Key URI Format: an Entry without issuer and account gets the label `TOTP`.
+    expect(parsed).toMatchObject({ account: 'TOTP' })
+  } else if (issuer === null && account === 'alice:ops') {
+    // Without a query issuer the first `:` of the label separates issuer and account.
+    expect(parsed).toMatchObject({ issuer: 'alice', account: 'ops' })
+  } else {
+    expect(parsed?.account).toBe(account ?? undefined)
+    expect(parsed?.issuer).toBe(issuer ?? undefined)
+  }
 })
 
-it.each(['issuer', 'account'] as const)('rejects whitespace that the existing parser would trim from %s', field => {
-  for (const value of [' alice ', '\talice', 'alice\n', ' ']) {
-    expect(() => formatOtpauthUri({ secret: 'JBSWY3DPEHPK3PXP', algorithm: 'SHA1', digits: 6, period: 30, [field]: value }))
-      .toThrow('TOTP metadata cannot be represented without changes')
+it.each(['issuer', 'account'] as const)('trims whitespace around %s (Key URI Format)', field => {
+  for (const value of [' alice ', '\talice', 'alice\n']) {
+    const parsed = parseOtpauthUri(formatOtpauthUri({ secret: 'JBSWY3DPEHPK3PXP', algorithm: 'SHA1', digits: 6, period: 30, [field]: value }))
+    expect(parsed?.[field]).toBe('alice')
   }
+  expect(formatOtpauthUri({ secret: 'JBSWY3DPEHPK3PXP', algorithm: 'SHA1', digits: 6, period: 30, [field]: ' ' }))
+    .toBe('otpauth://totp/TOTP?secret=JBSWY3DPEHPK3PXP&algorithm=SHA1&digits=6&period=30')
 })

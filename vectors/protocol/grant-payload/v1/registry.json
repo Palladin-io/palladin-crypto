@@ -1,0 +1,287 @@
+{
+  "contract": "palladin.grant-payload.v1",
+  "schemaVersion": 1,
+  "vaultProtocolVersion": 2,
+  "methodBits": {
+    "get": 1,
+    "exec": 2,
+    "inject": 4
+  },
+  "kinds": [
+    "text",
+    "multiline",
+    "concealed",
+    "url",
+    "totp",
+    "script",
+    "refs"
+  ],
+  "modes": [
+    "value",
+    "derived",
+    "runtime"
+  ],
+  "derivedOutputs": {
+    "totp-current-code": {
+      "kind": "totp",
+      "mode": "derived",
+      "shape": {
+        "code": "digits-only-string",
+        "expiresIn": "positive-integer-seconds"
+      },
+      "maximumLifetime": "configured-totp-period",
+      "sourceMaterialVisibleToAgent": false,
+      "forbiddenProperties": [
+        "secret",
+        "algorithm",
+        "digits",
+        "period",
+        "issuer",
+        "account"
+      ]
+    }
+  },
+  "outerFieldSet": {
+    "structuralSource": "GrantEntryScope.approvedFieldIds",
+    "producerRule": "derive-from-completed-payload-fields",
+    "consumerRule": "require-exact-ordered-equality-before-delivery",
+    "aadAuthenticated": false,
+    "securityEffect": "consistency-and-denial-only; encrypted-payload-fields-remain-authoritative",
+    "authenticatedBindingRequires": "new-vault-protocol-version"
+  },
+  "customFieldId": {
+    "pattern": "^custom:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+    "labelIsIdentifier": false
+  },
+  "entryTypes": [
+    {
+      "name": "key",
+      "allowedMethods": [
+        "get",
+        "inject"
+      ],
+      "builtInFields": [
+        {
+          "id": "key.value",
+          "kind": "concealed",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "key.url",
+          "kind": "url",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ],
+          "nullable": true
+        },
+        {
+          "id": "key.notes",
+          "kind": "multiline",
+          "mode": "value",
+          "allowedMethods": [
+            "get"
+          ],
+          "nullable": true
+        }
+      ],
+      "customFields": [
+        {
+          "kind": "text",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ]
+        },
+        {
+          "kind": "multiline",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ]
+        },
+        {
+          "kind": "concealed",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ]
+        },
+        {
+          "kind": "totp",
+          "mode": "derived",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "credential",
+      "allowedMethods": [
+        "get",
+        "inject"
+      ],
+      "builtInFields": [
+        {
+          "id": "credential.username",
+          "kind": "text",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "credential.url",
+          "kind": "url",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ],
+          "nullable": true
+        },
+        {
+          "id": "credential.password",
+          "kind": "concealed",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "credential.notes",
+          "kind": "multiline",
+          "mode": "value",
+          "allowedMethods": [
+            "get"
+          ],
+          "nullable": true
+        },
+        {
+          "id": "credential.totp",
+          "kind": "totp",
+          "mode": "derived",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ],
+          "nullable": true
+        }
+      ],
+      "customFields": [
+        {
+          "kind": "text",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ]
+        },
+        {
+          "kind": "multiline",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ]
+        },
+        {
+          "kind": "concealed",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ]
+        },
+        {
+          "kind": "totp",
+          "mode": "derived",
+          "allowedMethods": [
+            "get",
+            "inject"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "script",
+      "allowedMethods": [
+        "exec"
+      ],
+      "builtInFields": [
+        {
+          "id": "script.source",
+          "kind": "script",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "script.refs",
+          "kind": "refs",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "script.notes",
+          "kind": "multiline",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ],
+          "nullable": true
+        }
+      ],
+      "customFields": [
+        {
+          "kind": "text",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ]
+        },
+        {
+          "kind": "multiline",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ]
+        },
+        {
+          "kind": "concealed",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ]
+        },
+        {
+          "kind": "totp",
+          "mode": "derived",
+          "allowedMethods": [
+            "exec"
+          ]
+        }
+      ]
+    }
+  ]
+}
