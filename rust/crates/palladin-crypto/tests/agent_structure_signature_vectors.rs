@@ -108,11 +108,11 @@ fn verify_hybrid(keys: &Keys, signature: &str, context: &str, transcript: &[u8])
 fn vendored_files_match_pinned_digests() {
     assert_eq!(
         hex::encode(Sha256::digest(FIXTURE.as_bytes())),
-        "20fa045ca82b0ecfe0b650adde336c7b137f842922d9c747a7887638dd31de43"
+        "a14c4f68f486df06200958f7bb4e5414ec450c2878e0c62b9e0ff48e8525293e"
     );
     assert_eq!(
         hex::encode(Sha256::digest(CONTRACT.as_bytes())),
-        "ced36b05d073ce1f165ec964238052f7415237e806358a25d7b4b28eacd24388"
+        "6631edc36cc8bdc482ec1a8a41a7def54e20dcd65c210408a3e6356819387280"
     );
 }
 

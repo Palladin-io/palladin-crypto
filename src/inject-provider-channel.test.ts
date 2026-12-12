@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import vectors from '../vectors/protocol/inject-provider/v2/vectors.json'
+import contract from '../vectors/protocol/inject-provider/v2/contract.json'
 import { fromBase64Url } from './encoding'
 import { InjectChannelError, createInjectClientSession, parseInjectSessionOffer, type InjectSecureFrame, type InjectSessionReady } from './inject-provider-channel'
 import { createInjectClientSessionWithMaterial } from './testing/protocol-vectors'
@@ -79,5 +80,23 @@ describe('inject-provider v2 session lifecycle', () => {
 
   it('rejects malformed options', async () => {
     await expect(createInjectClientSession({ extensionOrigin: 'https://example.com/', offer: base.offer })).rejects.toThrow(TypeError)
+  })
+})
+
+describe('inject-provider v2 secure frame size', () => {
+  const [vector] = vectors.extensionSession.positive
+  const { maximumPlaintextBytes: maximum, maximumFrameBytes } = contract.secureFrames
+
+  it('seals the largest plaintext whose frame fits 1 MB and refuses one more byte', async () => {
+    const channel = await (await session(vector)).acceptReady(vector.ready as InjectSessionReady)
+    const frame = await channel.seal(new Uint8Array(maximum).fill(0x61))
+    expect(new TextEncoder().encode(JSON.stringify({ ...frame, sequence: '18446744073709551615' })).length).toBeLessThanOrEqual(maximumFrameBytes)
+    await expect(channel.seal(new Uint8Array(maximum + 1).fill(0x61))).rejects.toThrow(TypeError)
+  })
+
+  it('refuses an inbound ciphertext longer than the bound before opening it', async () => {
+    const channel = await (await session(vector)).acceptReady(vector.ready as InjectSessionReady)
+    const oversized = { ...(vector.firstHostFrame as InjectSecureFrame), ciphertext: 'A'.repeat(Math.ceil(((maximum + 17) * 4) / 3)) }
+    await rejectsWith(() => channel.open(oversized), 'frame')
   })
 })

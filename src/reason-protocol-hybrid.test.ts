@@ -35,7 +35,10 @@ const verify = (vector: ReasonVector, agent = agents[vector.currentKey]) => {
   return verifyEncryptedReasonSignature(
     descriptor, reasonParts.encodedSuitePayload, reasonParts.wrapperSuiteId, reasonParts.encodedSealedKeyPackage,
     vector.reason.agentSignature, agent,
-    signatureSuiteId === undefined ? undefined : { signatureSuiteId, agentSigningKeyVersion: agentSigningKeyVersion! },
+    // The signing metadata as the envelope carries it, so a pair with only one field is refused.
+    signatureSuiteId === undefined && agentSigningKeyVersion === undefined
+      ? undefined
+      : { signatureSuiteId, agentSigningKeyVersion } as never,
   )
 }
 

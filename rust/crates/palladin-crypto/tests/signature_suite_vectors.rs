@@ -18,13 +18,6 @@ const CLASSIC_SUITE: &str =
     include_str!("../../../../vectors/protocol/signature-suite/v1/suites/palladin-ed25519-v1.json");
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Envelope {
-    signature_suite_id: String,
-    signature: String,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Vector {
     name: String,
@@ -39,7 +32,7 @@ struct Vector {
     #[serde(default)]
     pinned: Option<Value>,
     #[serde(default)]
-    envelope: Option<Envelope>,
+    envelope: Option<Value>,
     context: String,
     message_hex: String,
     #[serde(default)]
@@ -73,11 +66,12 @@ fn verify(vector: &Vector) -> Result<(), SignatureSuiteError> {
         .envelope
         .as_ref()
         .expect("verify vector has an envelope");
+    palladin_crypto::signature_suite_api::assert_envelope_shape(envelope)?;
     verify_with_suite(
         &pinned(vector.pinned.as_ref().expect("pinned")),
         &publication(vector.publication.as_ref().expect("publication"))?,
-        &envelope.signature_suite_id,
-        &envelope.signature,
+        envelope["signatureSuiteId"].as_str().unwrap_or_default(),
+        envelope["signature"].as_str().unwrap_or_default(),
         &vector.context,
         &bytes(&vector.message_hex),
     )
@@ -145,7 +139,11 @@ fn positive_vectors_derive_their_publication_and_verify() {
         let private_key = secret(vector.private_key_hex.as_deref().expect("private key"));
         assert_eq!(
             URL_SAFE_NO_PAD.encode(
-                signing_public_key(&envelope.signature_suite_id, &private_key).expect("public key")
+                signing_public_key(
+                    envelope["signatureSuiteId"].as_str().expect("suite"),
+                    &private_key
+                )
+                .expect("public key")
             ),
             publication.public_key,
             "{}",
@@ -157,15 +155,18 @@ fn positive_vectors_derive_their_publication_and_verify() {
             "{}",
             vector.name
         );
-        if envelope.signature_suite_id == SignatureSuite::Ed25519V1.id() {
+        if envelope["signatureSuiteId"].as_str().expect("suite") == SignatureSuite::Ed25519V1.id() {
             assert_eq!(
                 sign_with_suite(
-                    &envelope.signature_suite_id,
+                    envelope["signatureSuiteId"].as_str().expect("suite"),
                     &private_key,
                     &vector.context,
                     &bytes(&vector.message_hex)
                 ),
-                Ok(envelope.signature.clone()),
+                Ok(envelope["signature"]
+                    .as_str()
+                    .expect("signature")
+                    .to_owned()),
                 "{}",
                 vector.name
             );
@@ -184,27 +185,27 @@ fn hedged_hybrid_signatures_differ_and_verify() {
     let private_key = secret(vector.private_key_hex.as_deref().expect("private key"));
     let message = bytes(&vector.message_hex);
     let first = sign_with_suite(
-        &envelope.signature_suite_id,
+        envelope["signatureSuiteId"].as_str().expect("suite"),
         &private_key,
         &vector.context,
         &message,
     )
     .expect("signs");
     let second = sign_with_suite(
-        &envelope.signature_suite_id,
+        envelope["signatureSuiteId"].as_str().expect("suite"),
         &private_key,
         &vector.context,
         &message,
     )
     .expect("signs");
     assert_ne!(first, second);
-    assert_ne!(first, envelope.signature);
+    assert_ne!(first, envelope["signature"].as_str().expect("signature"));
     for signature in [first, second] {
         assert_eq!(
             verify_with_suite(
                 &pinned(vector.pinned.as_ref().expect("pinned")),
                 &publication(vector.publication.as_ref().expect("publication")).expect("parses"),
-                &envelope.signature_suite_id,
+                envelope["signatureSuiteId"].as_str().expect("suite"),
                 &signature,
                 &vector.context,
                 &message,
@@ -217,7 +218,7 @@ fn hedged_hybrid_signatures_differ_and_verify() {
 #[test]
 fn negative_vectors_fail_closed_with_their_exact_code() {
     let negative = vectors("negative");
-    assert_eq!(negative.len(), 35);
+    assert_eq!(negative.len(), 38);
     for vector in &negative {
         let result = if vector.operation.as_deref() == Some("sign") {
             sign_with_suite(
@@ -244,11 +245,11 @@ fn vendored_contract_files_match_pinned_digests() {
     let digest = |bytes: &str| hex::encode(Sha256::digest(bytes.as_bytes()));
     assert_eq!(
         digest(REGISTRY),
-        "8509233f9aa0d445ff78529e1715b99309cd5af97c2b3aceef7d0a02dbf7b83d"
+        "efc2516f7c384d9d0d9810f19f4c75339de3b5796c747206a025cf45a869c980"
     );
     assert_eq!(
         digest(VECTORS),
-        "082a520bf9b3d1bf3dbba6e8346815844ec0f1435ead38a32e6f90be0ec3ed00"
+        "63c37e20d96b80f7796c433f348bc8b766691594bc6d19e8c3c2ea5388db3465"
     );
     assert_eq!(
         digest(HYBRID_SUITE),

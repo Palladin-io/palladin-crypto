@@ -284,6 +284,14 @@ describe('signature-suite v1', () => {
         if (!vector.publication || !vector.envelope) continue
         const message = Uint8Array.from(Buffer.from(vector.messageHex ?? '', 'hex'))
         const input = { pinned: vector.pinned, publication: vector.publication, envelope: vector.envelope, context: vector.context, message }
+        const fields = Object.keys(vector.envelope).sort().join()
+        if (fields !== 'signature,signatureSuiteId') {
+          // Intended change (signature-suite v1 envelope.exactFields): the frozen web module read only
+          // the two fields; the core refuses a missing or unknown field.
+          expect(await outcomeAsync(() => current.verifyWithSuite(input))).toEqual({ ok: false, error: 'SignatureSuiteError:malformed-signature' })
+          checked++
+          continue
+        }
         same(await outcomeAsync(() => current.verifyWithSuite(input)), await outcomeAsync(() => reference.verifyWithSuite(input)))
         checked++
       }

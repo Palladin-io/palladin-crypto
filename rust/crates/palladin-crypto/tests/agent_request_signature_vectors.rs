@@ -46,11 +46,11 @@ fn identities(fixture: &Value) -> (Ed25519Identity, HybridSigningIdentity) {
 fn vendored_files_match_pinned_digests() {
     assert_eq!(
         hex::encode(Sha256::digest(FIXTURE.as_bytes())),
-        "a78682cc646cff71c63c043e38c1fb671f9ece65fdeddb82dc860e4c263e3dd4"
+        "4863e51cee669c21c4d62d5a9f8d602cc322c2a93a901b79e23f035416a45b4f"
     );
     assert_eq!(
         hex::encode(Sha256::digest(CONTRACT.as_bytes())),
-        "9de6229dd945a399127ce8d13f20779c63299c1760900e948c43a2f61b2b6515"
+        "9c270c7354ad7c41f103b3e6c890f19012c80d513bd70fd9f24f9e9ea2bee885"
     );
 }
 

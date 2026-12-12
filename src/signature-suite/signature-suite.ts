@@ -89,10 +89,9 @@ export async function verifyWithSuite(input: {
   message: Uint8Array
 }): Promise<void> {
   const { pinned, publication, envelope, context, message } = input
-  const envelopeFields = { signatureSuiteId: envelope.signatureSuiteId, signature: envelope.signature }
   const pinnedFields = {
     signatureSuiteId: pinned.signatureSuiteId, keyKind: pinned.keyKind,
     keyVersion: pinned.keyVersion, fingerprint: pinned.fingerprint,
   }
-  call((core) => core.verifyWithSuite(json(pinnedFields), json(publication), json(envelopeFields), json(context), message), signatureSuiteError)
+  call((core) => core.verifyWithSuite(json(pinnedFields), json(publication), json(envelope), json(context), message), signatureSuiteError)
 }

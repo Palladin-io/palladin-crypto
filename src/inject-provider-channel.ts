@@ -16,7 +16,9 @@ const HOST_SIGNATURE_BYTES = 3373
 const KEM_CIPHERTEXT_BYTES = 1120
 const NONCE_BYTES = 32
 const EXTENSION_ORIGIN = /^(?:chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|safari-web-extension:\/\/[A-Za-z0-9.-]+)\/$/
-const MAX_PLAINTEXT_BYTES = 768 * 1024
+// contract secureFrames.maximumPlaintextBytes: the largest plaintext whose secure frame fits the
+// 1 MB Chrome Native Messaging limit for a message from the host.
+const MAX_PLAINTEXT_BYTES = 786_291
 const MAX_SEQUENCE = 0xffff_ffff_ffff_ffffn
 
 export type InjectChannelErrorCode =

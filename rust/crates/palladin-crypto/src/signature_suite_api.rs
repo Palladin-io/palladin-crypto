@@ -175,6 +175,21 @@ fn sign_with_suite_inner(
     Ok(to_base64_url(&signature))
 }
 
+/// signature-suite v1 `envelope.exactFields`: exactly `signatureSuiteId` and `signature`; a
+/// missing or unknown field is `malformed-signature` before the suite is resolved.
+pub fn assert_envelope_shape(envelope: &Value) -> Result<(), SignatureSuiteError> {
+    match envelope.as_object() {
+        Some(fields)
+            if fields.len() == 2
+                && fields.contains_key("signatureSuiteId")
+                && fields.contains_key("signature") =>
+        {
+            Ok(())
+        }
+        _ => Err(SignatureSuiteError::MalformedSignature),
+    }
+}
+
 pub fn verify_with_suite(
     pinned: &Value,
     publication: &Value,
@@ -182,6 +197,7 @@ pub fn verify_with_suite(
     context: &Value,
     message: &[u8],
 ) -> Result<(), SignatureSuiteError> {
+    assert_envelope_shape(envelope)?;
     suite_for(&envelope["signatureSuiteId"])?;
     suite_for(&pinned["signatureSuiteId"])?;
     let parsed = parse_publication(publication)?;

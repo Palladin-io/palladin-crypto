@@ -96,6 +96,11 @@ only in `@palladin/crypto-testing`. `encryptWithKey` and `encryptEntry` keep the
   `deriveVaultProjectionKeyHandle(baseKey, context)` (the Vault key for `member-vault-metadata`,
   the Entry DEK for `member-index`/`member-secret`, the Vault Discovery key for `agent-discovery`),
   and an encrypted reason takes its `reason-key` handle.
+- **Signature envelopes have exactly two fields.** `verifyWithSuite` refuses an envelope with a
+  missing or unknown field (anything besides `signatureSuiteId` and `signature`) with
+  `malformed-signature` before the suite is resolved (palladin-protocol signature-suite v1).
+- **Inject secure frames fit Native Messaging.** The inject-provider v2 plaintext bound is 786291
+  bytes (was 786432), so the largest secure frame fits Chrome's 1 MB message limit.
 - **Key envelopes open only as handles.** `decryptVaultEnvelope` (wasm and Flutter) refuses the
   key profiles `entry-key-wrapper`, `vault-private-key` and `vault-discovery-key` with
   `Vault key envelopes open only as key handles`; open them with `decryptVaultEnvelopeKey`.
