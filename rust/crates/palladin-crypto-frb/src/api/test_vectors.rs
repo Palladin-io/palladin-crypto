@@ -839,9 +839,8 @@ pub fn vault_xchacha_seal(
     #[cfg(feature = "test-vectors")]
     {
         let plaintext = Zeroizing::new(plaintext);
-        let key = super::vault::suite_key(
-            key.bytes(&super::handle::VAULT_SYMMETRIC_KINDS)?.to_vec(),
-        )?;
+        let key =
+            super::vault::suite_key(key.bytes(&super::handle::VAULT_SYMMETRIC_KINDS)?.to_vec())?;
         palladin_crypto::XChaChaVaultSuite::seal(&key, &plaintext, &aad)
             .map(|payload| payload.as_bytes().to_vec())
             .map_err(|_| super::vault::payload_error())
@@ -860,9 +859,8 @@ pub fn vault_xchacha_open(
     #[cfg(feature = "test-vectors")]
     {
         use secrecy::ExposeSecret;
-        let key = super::vault::suite_key(
-            key.bytes(&super::handle::VAULT_SYMMETRIC_KINDS)?.to_vec(),
-        )?;
+        let key =
+            super::vault::suite_key(key.bytes(&super::handle::VAULT_SYMMETRIC_KINDS)?.to_vec())?;
         let payload = palladin_crypto::EncodedSuitePayload::from_bytes(payload)
             .map_err(|_| super::vault::payload_error())?;
         palladin_crypto::XChaChaVaultSuite::open(&key, &payload, &aad)
@@ -883,8 +881,9 @@ pub fn vault_xchacha_open(
 pub fn encode_kdf_context(context_json: String) -> CryptoResult<Vec<u8>> {
     #[cfg(feature = "test-vectors")]
     {
-        palladin_crypto::canonical_aad::encode_kdf_context(&json(&context_json))
-            .map_err(|error_value| PalladinCryptoException::new(error_value.kind, error_value.message))
+        palladin_crypto::canonical_aad::encode_kdf_context(&json(&context_json)).map_err(
+            |error_value| PalladinCryptoException::new(error_value.kind, error_value.message),
+        )
     }
     #[cfg(not(feature = "test-vectors"))]
     unavailable()
