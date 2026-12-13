@@ -1,0 +1,267 @@
+{
+  "contract": "palladin-vault-v2-sync-retention-performance-policy",
+  "schemaVersion": 1,
+  "policyVersion": 1,
+  "protocolVersion": 2,
+  "status": "frozen-for-vault-v2-cutover",
+  "sequenceSemantics": {
+    "counterOwner": "Vault aggregate",
+    "cursorEncoding": "canonical-u64-decimal-string",
+    "timestampIsCursor": false,
+    "streams": [
+      {
+        "name": "member",
+        "counter": "MemberSequence",
+        "floor": "MinRetainedMemberSequence",
+        "journalField": "VaultEntryVersion.MemberSequence"
+      },
+      {
+        "name": "discovery",
+        "counter": "DiscoverySequence",
+        "floor": "MinRetainedDiscoverySequence",
+        "journalField": "VaultEntryVersion.DiscoverySequence"
+      }
+    ],
+    "metadataStream": {
+      "counter": "MetadataRevision",
+      "refresh": "every-unlock-and-reconnect",
+      "sharesEntryCursor": false
+    },
+    "snapshot": {
+      "baseSequence": "Vault current stream sequence read before the first page",
+      "sort": ["entryId-raw-uuid-ascending"],
+      "cursorBinding": ["principalType", "principalId", "organizationId", "vaultId", "audience", "protocolVersion", "snapshotBaseSequence", "lastEntryId", "expiresAt"],
+      "cursorAuthentication": "server-HMAC",
+      "cursorTtlSeconds": 900,
+      "mutationRaceRecovery": "delta-strictly-after-snapshotBaseSequence",
+      "applyWinner": "highest-projection-revision",
+      "completeOnlyAfterDelta": true
+    },
+    "delta": {
+      "comparison": "sequence-strictly-greater-than-afterSequence",
+      "upperBound": "Vault current stream sequence captured on the first delta page",
+      "upperBoundStableAcrossPages": true,
+      "continuationBinding": ["principalType", "principalId", "organizationId", "vaultId", "audience", "protocolVersion", "syncPolicyVersion", "initialAfterSequence", "lastSafeScannedSequence", "deltaUpperBound", "expiresAt"],
+      "continuationAuthentication": "server-HMAC",
+      "continuationTtlSeconds": 900,
+      "journalScanOrder": "sequence-ascending",
+      "coalesce": "newest-current-head-per-affected-entry",
+      "safePrefix": "largest-contiguous-journal-prefix-whose-complete-coalesced-head-set-fits-item-and-byte-budgets",
+      "candidateLookaheadDoesNotAdvanceCursor": true,
+      "nextCursor": "highest-journal-sequence-in-safe-prefix",
+      "allAffectedEntriesInSafePrefixReturned": true,
+      "firstItemOverOperationalBudget": "size-limit-exceeded-without-cursor-advance",
+      "pageAndCursorApply": "atomic",
+      "replay": "idempotent-by-projection-revision"
+    },
+    "reset": {
+      "condition": "afterSequence < minRetainedSequence",
+      "httpStatus": 409,
+      "outcome": "resetRequired",
+      "returns": ["currentSequence", "minRetainedSequence", "newSnapshotRequired"],
+      "cacheRebuild": "new-encrypted-cache-namespace-then-atomic-swap",
+      "absentRowsAreRemoved": true,
+      "pendingLocalMutation": "surface-stale-revision-conflict-never-resurrect"
+    }
+  },
+  "pagination": {
+    "maximumItems": 200,
+    "maximumResponseBytes": 4194304,
+    "operationalResponseBytes": 2097152,
+    "responseByteMeasurement": "UTF-8 JSON bytes before transport encoding",
+    "contentEncoding": "identity",
+    "pageStopRule": "never-advance-a-page-or-delta-cursor-past-an-omitted-item-or-affected-entry",
+    "endpointClasses": [
+      { "name": "member-vault-list", "defaultItems": 100, "maximumItems": 200, "sort": "vaultId-raw-uuid" },
+      { "name": "member-snapshot", "defaultItems": 100, "maximumItems": 200, "sort": "entryId-raw-uuid" },
+      { "name": "member-delta", "defaultJournalRows": 100, "maximumJournalRows": 200, "sort": "MemberSequence" },
+      { "name": "agent-discovery-snapshot", "defaultItems": 100, "maximumItems": 200, "sort": "entryId-raw-uuid" },
+      { "name": "agent-discovery-delta", "defaultJournalRows": 100, "maximumJournalRows": 200, "sort": "DiscoverySequence" },
+      { "name": "entry-history", "defaultItems": 20, "maximumItems": 100, "sort": "revision-descending" },
+      { "name": "rotation-batch", "defaultItems": 100, "maximumItems": 200, "maximumBytes": 4194304, "sort": "kind-itemId-entryId" }
+    ]
+  },
+  "retention": {
+    "history": {
+      "maximumAgeDays": 365,
+      "maximumVersionsPerEntry": 100,
+      "currentVersionAlwaysRetained": true,
+      "selection": "maximum-100-total-including-current-prior-versions-within-age-cap",
+      "policySource": "server-advertised-VaultHistoryOptions",
+      "memberMayPurgeOlderHistory": true
+    },
+    "archive": {
+      "state": "archived",
+      "liveEntry": true,
+      "automaticPurge": false,
+      "memberSurface": "archive-only",
+      "agentDiscovery": false,
+      "autofill": false,
+      "existingGrantDelivery": "unavailable"
+    },
+    "recentlyDeleted": {
+      "state": "deleted",
+      "recoveryDays": 30,
+      "recoverable": true,
+      "memberSurface": "recently-deleted-only",
+      "agentDiscovery": false,
+      "grantEnvelopeAction": "delete",
+      "restoreGrantAction": "new-approval-required"
+    },
+    "purge": {
+      "activeStoreDeadlineDaysAfterDeletion": 30,
+      "destroyPermanentlyIsImmediate": true,
+      "contentRemoved": ["VaultEntry", "VaultEntryVersion", "VaultEntryKey", "AgentDiscoveryEnvelope", "GrantRequest.EncryptedReasonEnvelope", "GrantEntryEnvelope", "VaultRotationEntryKey", "VaultRotationDiscovery", "VaultRotationGrantEnvelope", "encrypted-assets"],
+      "activeRotationAction": "increment-dirty-set-and-delete-entry-scoped-staging-before-commit-can-succeed",
+      "floorAdvance": "before-or-atomically-with-removing-each-sequenced-version",
+      "floorValue": "maximum-removed-sequence",
+      "backupMaximumRetentionDays": 90,
+      "purgeLedgerRetentionDays": 120,
+      "purgeLedgerStorage": "separate-append-only-object-lock-store-outside-application-database-PITR-and-restore-domain",
+      "purgeLedgerWriteOrder": "durable-ledger-append-before-content-deletion",
+      "purgeLedgerIdentity": "HMAC-SHA-256(versioned-environment-purge-key, ASCII(PLDN-PURGE-ENTRY-v1)||organizationId[16]||vaultId[16]||entryId[16])",
+      "purgeLedgerFields": ["purgeKeyVersion", "opaqueEntryToken", "purgedAt"],
+      "purgeKeyStorage": "versioned-AWS-SSM-SecureString-outside-database-backups",
+      "retiredPurgeKeyMinimumDaysAfterLastUse": 120,
+      "restoreGate": "fail-closed-unless-current-ledger-and-every-referenced-key-version-replay-before-serving-traffic"
+    },
+    "tombstones": {
+      "minimumDays": 30,
+      "memberAndDiscoveryIndependentFloors": true,
+      "compactionMayForceReset": true
+    }
+  },
+  "clientWork": {
+    "maximumQueuedPages": 2,
+    "projectionChunkItems": 25,
+    "kdfExclusiveWithBulkSyncCrypto": true,
+    "secretsAndHistoryLazy": true,
+    "decryptedIndexesMemoryOnly": true,
+    "rawKeysMemoryOnly": true,
+    "classes": [
+      {
+        "name": "browser-desktop",
+        "maximumAeadConcurrency": 4,
+        "maximumLazySecretConcurrency": 2,
+        "maximumAdditionalRssMiB": 128,
+        "maximumMainThreadTaskMs": 16
+      },
+      {
+        "name": "low-end-mobile",
+        "maximumAeadConcurrency": 2,
+        "maximumLazySecretConcurrency": 1,
+        "maximumAdditionalRssMiB": 96,
+        "maximumMainThreadTaskMs": 16
+      },
+      {
+        "name": "agent-runtime-rust",
+        "maximumAeadConcurrency": 4,
+        "maximumLazySecretConcurrency": 1,
+        "maximumAdditionalRssMiB": 64,
+        "maximumMainThreadTaskMs": 16
+      }
+    ]
+  },
+  "performance": {
+    "measurement": {
+      "percentile": 95,
+      "minimumRuns": 30,
+      "entryCounts": [1000, 10000],
+      "supportedEntriesPerVault": 10000,
+      "deltaPercent": 1,
+      "historyVersions": 100,
+      "importEntries": 500,
+      "network": { "roundTripMs": 100, "downloadMbps": 20, "uploadMbps": 5, "packetLossPercent": 0.5 },
+      "clientFloors": ["current-stable-browser-on-weakest-supported-desktop", "physical-Android-at-declared-API-floor", "physical-iOS-at-declared-deployment-floor", "each-supported-Rust-runtime-platform"],
+      "memoryMeasurement": "peak-process-RSS-minus-idle-process-before-KDF-or-sync-with-no-decrypted-vault-index",
+      "benchmarkDataset": {
+        "seed": "palladin-vault-v2-cvt-397-benchmark-v1",
+        "entries": 10000,
+        "entryTypeCounts": { "credential": 5000, "key": 3000, "script": 2000 },
+        "lifecycleStateCounts": { "active": 8500, "archived": 1000, "deleted": 500 },
+        "activeDiscoverableEntries": 7000,
+        "delta": { "journalRows": 100, "distinctEntries": 100, "usesFullDatasetSizeBuckets": true },
+        "ciphertextSizeBuckets": [
+          {
+            "projection": "MemberIndexEnvelope.ciphertext",
+            "buckets": [
+              { "bytes": 512, "percent": 70 },
+              { "bytes": 2048, "percent": 25 },
+              { "bytes": 8192, "percent": 4 },
+              { "bytes": 32768, "percent": 1 }
+            ]
+          },
+          {
+            "projection": "AgentDiscoveryEnvelope.ciphertext",
+            "buckets": [
+              { "bytes": 384, "percent": 75 },
+              { "bytes": 1024, "percent": 20 },
+              { "bytes": 4096, "percent": 4 },
+              { "bytes": 16384, "percent": 1 }
+            ]
+          },
+          {
+            "projection": "MemberSecretEnvelope.ciphertext",
+            "buckets": [
+              { "bytes": 2048, "percent": 60 },
+              { "bytes": 8192, "percent": 30 },
+              { "bytes": 65536, "percent": 9 },
+              { "bytes": 262144, "percent": 1 }
+            ]
+          }
+        ],
+        "historyTargetVersions": 100,
+        "hardCapCasesPerProjection": 1
+      },
+      "referenceHardware": [
+        { "class": "browser-desktop", "model": "Intel-Core-i5-8250U-8-GiB", "software": "current-stable-Chromium" },
+        { "class": "low-end-mobile-android", "model": "DOCOMO-F-01L-Snapdragon-450-3-GiB", "software": "Android-8.1-API-27", "additionalReleaseFloor": "physical-API-24-to-26-if-still-supported" },
+        { "class": "low-end-mobile-ios", "model": "iPhone-6s-A9-2-GiB", "software": "latest-supported-iOS-15" },
+        { "class": "agent-runtime-rust", "model": "dedicated-non-bursting-2-vCPU-4-GiB-per-supported-OS", "software": "pinned-release-image" }
+      ],
+      "requiredEvidenceIdentity": ["fixtureSeed", "policySha256", "commit", "hardwareVendor", "hardwareModel", "cpuOrSoc", "ramBytes", "osAndApi", "browserOrRuntimeVersion"],
+      "coldDatabaseRunRequired": true,
+      "warmDatabaseRunRequired": true
+    },
+    "clientGatesMs": [
+      { "scenario": "warm-unlock-index-ready", "class": "browser-desktop", "p95": 1500, "maximumObserved": 2500 },
+      { "scenario": "warm-unlock-index-ready", "class": "low-end-mobile", "p95": 2500, "maximumObserved": 4000 },
+      { "scenario": "cold-member-snapshot-first-results", "class": "browser-desktop", "p95": 1500, "maximumObserved": 2500 },
+      { "scenario": "cold-member-snapshot-first-results", "class": "low-end-mobile", "p95": 2000, "maximumObserved": 3500 },
+      { "scenario": "cold-member-snapshot-complete-10000", "class": "browser-desktop", "p95": 10000, "maximumObserved": 15000 },
+      { "scenario": "cold-member-snapshot-complete-10000", "class": "low-end-mobile", "p95": 15000, "maximumObserved": 20000 },
+      { "scenario": "member-delta-1-percent", "class": "browser-desktop", "p95": 1000, "maximumObserved": 2000 },
+      { "scenario": "member-delta-1-percent", "class": "low-end-mobile", "p95": 2000, "maximumObserved": 3000 },
+      { "scenario": "local-search-10000", "class": "browser-desktop", "p95": 100, "maximumObserved": 200 },
+      { "scenario": "local-search-10000", "class": "low-end-mobile", "p95": 100, "maximumObserved": 200 },
+      { "scenario": "agent-discovery-snapshot-complete-10000", "class": "agent-runtime-rust", "p95": 8000, "maximumObserved": 12000 },
+      { "scenario": "agent-discovery-delta-1-percent", "class": "agent-runtime-rust", "p95": 750, "maximumObserved": 1500 },
+      { "scenario": "history-decrypt-diff-100", "class": "browser-desktop", "p95": 2000, "maximumObserved": 3500 },
+      { "scenario": "history-decrypt-diff-100", "class": "low-end-mobile", "p95": 3000, "maximumObserved": 5000 },
+      { "scenario": "import-500-zero-or-one-grant", "class": "browser-desktop", "p95": 20000, "maximumObserved": 30000 },
+      { "scenario": "import-500-zero-or-one-grant", "class": "low-end-mobile", "p95": 30000, "maximumObserved": 45000 },
+      { "scenario": "vdk-rotation-10000", "class": "browser-desktop", "p95": 120000, "maximumObserved": 180000 },
+      { "scenario": "vdk-rotation-10000", "class": "low-end-mobile", "p95": 180000, "maximumObserved": 240000 }
+    ],
+    "backendGatesMs": [
+      { "scenario": "member-or-agent-snapshot-page-10000", "p95": 250, "maximumObserved": 500 },
+      { "scenario": "member-or-agent-delta-page-1-percent", "p95": 200, "maximumObserved": 400 },
+      { "scenario": "lazy-entry-detail", "p95": 150, "maximumObserved": 300 },
+      { "scenario": "history-page", "p95": 250, "maximumObserved": 500 },
+      { "scenario": "rotation-batch-stage", "p95": 300, "maximumObserved": 750 }
+    ],
+    "releaseRule": "all-class-and-scenario-gates-must-pass-with-no-memory-or-response-budget-regression"
+  },
+  "compatibility": {
+    "minimumVaultProtocol": 2,
+    "minimumSyncPolicyVersion": 1,
+    "backendMixedMode": false,
+    "legacyProtocolFallback": false,
+    "unsupportedHttpStatus": 426,
+    "unsupportedOutcome": "unsupported-protocol",
+    "web": "only-a-build-advertising-vault-protocol-2-and-sync-policy-1-may-use-v2-routes",
+    "mobile": "first-public-build-must-advertise-vault-protocol-2-and-sync-policy-1",
+    "agentRuntime": "must-advertise-vault-protocol-2-and-sync-policy-1-and-satisfy-minimumAgentRuntimeProtocol-in-signed-manifest",
+    "developmentAndStaging": "reset-or-unlocked-client-migration-no-long-lived-v1-v2-coexistence"
+  }
+}

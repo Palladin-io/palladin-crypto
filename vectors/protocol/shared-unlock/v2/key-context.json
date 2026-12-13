@@ -1,0 +1,10 @@
+{
+  "status": "candidate",
+  "protocol": "palladin.shared-unlock.key-context.v1",
+  "algorithm": "SHA-256",
+  "fields": ["accountId", "securityVersion", "minimumSecurityVersion", "kdfProfileId", "kdfSalt", "credentialRevision", "privateKeyWrapRevision", "memberKeyVersion", "publicKey", "encryptedPrivateKey"],
+  "encoding": "Protocol first, followed by fields in listed order. Each UTF-8 value is prefixed with its unsigned 32-bit big-endian byte length. UUID is lowercase D form; binary is canonical unpadded base64url; versions are unsigned decimal integers.",
+  "authority": "Identity builds this descriptor from the current account, returns it directly to the receiver after proof verification, and persists its digest in the authorized operation. Before commit Identity rechecks the current descriptor against that digest. The source and receiver independently bind the operation account to their browser handshake and selected local account; an envelope or a peer-provided descriptor is never its own authority.",
+  "purpose": "Bind the current account KDF, credential revision, member public key and encrypted private-key wrapper to the MK transcript. No MK, private key, authentication credential or token is included. The receiver uses the authoritative descriptor with the recovered MK to unwrap the private key and verify the matching public key locally.",
+  "organizationScope": "Account key material is account-wide. The operation organizationId is the receiver's explicitly selected organization, independently authorized by current active membership. Source organization membership and session authority remain separately checked by Identity. The receiver never switches accounts automatically."
+}

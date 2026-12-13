@@ -1,0 +1,31 @@
+import { testVectorsCall as call } from '../../test-core'
+import { keyWrapperError } from '../../../key-wrapper/registry'
+import type { KeyWrapperSuiteImplementation } from './suite'
+import { XWING_CIPHERTEXT_BYTES, XWING_SEED_BYTES, xwingPublicKey } from '../../../key-wrapper/suites/xwing-kem'
+
+/** palladin-protocol `contracts/key-wrapper/v1/suites/palladin-xwing-v1.json`. */
+const SUITE_ID = 'palladin-xwing-v1'
+
+export { keyWrapperError }
+
+export const xwingV1: KeyWrapperSuiteImplementation = {
+  privateKeyBytes: XWING_SEED_BYTES,
+  packageBytes: XWING_CIPHERTEXT_BYTES + 48,
+
+  fingerprint(publicKey, keyKind, protocolVersion) {
+    if (protocolVersion !== 2) throw new Error('u16 out of range')
+    return call((core) => core.keyWrapperFingerprint(SUITE_ID, keyKind, publicKey), keyWrapperError)
+  },
+
+  async publicKeyFromPrivateKey(privateKey) {
+    return xwingPublicKey(privateKey)
+  },
+
+  async seal(wrappedKey, publicKey, contextHash) {
+    return call((core) => core.keyWrapperSuiteSeal(SUITE_ID, wrappedKey, publicKey, contextHash), keyWrapperError)
+  },
+
+  async open(sealedPackage, publicKey, privateKey, contextHash) {
+    return call((core) => core.keyWrapperSuiteOpen(SUITE_ID, sealedPackage, publicKey, privateKey, contextHash), keyWrapperError)
+  },
+}

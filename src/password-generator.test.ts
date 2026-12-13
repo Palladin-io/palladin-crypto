@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  PASSWORD_DEFAULT_LENGTH,
-  PASSWORD_MAX_LENGTH,
-  PASSWORD_MIN_LENGTH,
-  generatePassword,
-  type PasswordOptions,
-} from './password-generator'
+import { PASSWORD_DEFAULT_LENGTH, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, generatePassword, type PasswordOptions } from './password-generator'
 
 const LOWER = /[a-z]/
 const UPPER = /[A-Z]/

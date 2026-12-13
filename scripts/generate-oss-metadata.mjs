@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +24,7 @@ function resolveDependency(name, parent = '') {
 }
 
 const selected = new Map();
-const pending = Object.keys(manifest.dependencies).map((name) => resolveDependency(name));
+const pending = Object.keys(manifest.dependencies ?? {}).map((name) => resolveDependency(name));
 while (pending.length > 0) {
   const dependency = pending.shift();
   if (selected.has(dependency.path)) continue;
@@ -62,9 +63,8 @@ function licenseDocuments(packagePath) {
 const notice = [
   '# Third-Party Notices',
   '',
-  'The published `@palladin/crypto` package includes the production dependencies',
-  'listed below. Versions come from `package-lock.json`; license texts are copied',
-  'verbatim from the corresponding installed package.',
+  'The published `@palladin/crypto` package has no npm runtime dependencies. It embeds',
+  'the Rust core listed below; license texts are copied verbatim from each crate.',
   '',
 ];
 for (const { name, path, entry } of dependencies) {
@@ -73,6 +73,61 @@ for (const { name, path, entry } of dependencies) {
   for (const document of licenseDocuments(path)) {
     notice.push(`### ${document.file}`, '', document.text, '');
   }
+}
+
+// Rust crates compiled into the embedded core (palladin-crypto-wasm for wasm32).
+const rustManifest = join(root, 'rust', 'Cargo.toml');
+const crates = [];
+let cargoLock = '';
+if (existsSync(rustManifest)) {
+  const cargo = JSON.parse(execFileSync('cargo', [
+    'metadata', '--locked', '--format-version', '1', '--filter-platform', 'wasm32-unknown-unknown',
+    '--manifest-path', rustManifest,
+  ], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+  const cargoPackages = new Map(cargo.packages.map((pkg) => [pkg.id, pkg]));
+  const cargoNodes = new Map(cargo.resolve.nodes.map((node) => [node.id, node]));
+  cargoLock = readFileSync(join(root, 'rust', 'Cargo.lock'), 'utf8');
+  const cargoRoot = cargo.packages.find((pkg) => pkg.name === 'palladin-crypto-wasm');
+  const cargoSelected = new Map();
+  const cargoPending = [cargoRoot.id];
+  while (cargoPending.length > 0) {
+    const id = cargoPending.shift();
+    if (cargoSelected.has(id)) continue;
+    cargoSelected.set(id, cargoPackages.get(id));
+    for (const dep of cargoNodes.get(id).deps) {
+      if (dep.dep_kinds.some((kind) => kind.kind === null)) cargoPending.push(dep.pkg);
+    }
+  }
+  crates.push(...[...cargoSelected.values()]
+    .filter((pkg) => pkg.source !== null)
+    .sort((left, right) => `${left.name}@${left.version}`.localeCompare(`${right.name}@${right.version}`)));
+}
+
+function crateChecksum(name, version) {
+  const match = new RegExp(`name = "${name}"\nversion = "${version.replace(/[.+]/g, '\\$&')}"\nsource = "[^"]+"\nchecksum = "([0-9a-f]{64})"`).exec(cargoLock);
+  return match?.[1];
+}
+
+if (existsSync(rustManifest)) notice.push('## Rust crates in the embedded core', '',
+  'The WebAssembly core (`rust/crates/palladin-crypto-wasm`) is compiled from the crates',
+  'below (versions from `rust/Cargo.lock`) and from mldsa-native, vendored in',
+  '`rust/crates/palladin-mldsa/third_party/mldsa-native`.', '');
+if (existsSync(rustManifest)) notice.push('### mldsa-native 2.1.0 — Apache-2.0 OR ISC OR MIT', '',
+  readFileSync(join(root, 'rust/crates/palladin-mldsa/third_party/mldsa-native/LICENSE'), 'utf8').replace(/\r\n/g, '\n').trimEnd(), '');
+for (const pkg of crates) {
+  notice.push(`### ${pkg.name} ${pkg.version} — ${pkg.license}`, '');
+  notice.push(`Upstream crate: https://crates.io/crates/${pkg.name}/${pkg.version}`, '');
+  const directory = dirname(pkg.manifest_path);
+  const documents = readdirSync(directory)
+    .filter((file) => /^(?:licen[cs]e|copying|notice)(?:[-.]|$)/i.test(file))
+    .sort();
+  for (const file of documents) {
+    const path = join(directory, file);
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.isSymbolicLink()) continue;
+    notice.push(`#### ${file}`, '', readFileSync(path, 'utf8').replace(/\r\n/g, '\n').trimEnd(), '');
+  }
+  if (documents.length === 0) notice.push(`Licensed under ${pkg.license}; the crate ships no separate license file.`, '');
 }
 
 function npmPurl(name, version) {
@@ -124,9 +179,20 @@ const sbom = {
       licenses: [{ license: { id: 'Apache-2.0' } }],
     },
   },
-  components: dependencies.map(({ name, entry }) => component(name, entry)),
+  components: [
+    ...dependencies.map(({ name, entry }) => component(name, entry)),
+    ...crates.map((pkg) => {
+      const purl = `pkg:cargo/${pkg.name}@${pkg.version}`;
+      const checksum = crateChecksum(pkg.name, pkg.version);
+      return {
+        'bom-ref': purl, type: 'library', name: pkg.name, version: pkg.version, purl, scope: 'required',
+        licenses: [{ expression: pkg.license ?? 'NOASSERTION' }],
+        ...(checksum ? { hashes: [{ alg: 'SHA-256', content: checksum }] } : {}),
+      };
+    }),
+  ],
   dependencies: [
-    { ref: rootRef, dependsOn: Object.keys(manifest.dependencies).sort().map((name) => npmPurl(name, resolveDependency(name).entry.version)) },
+    { ref: rootRef, dependsOn: Object.keys(manifest.dependencies ?? {}).sort().map((name) => npmPurl(name, resolveDependency(name).entry.version)) },
     ...dependencies.map(({ ref, children }) => ({ ref, dependsOn: [...children].sort() })),
   ],
 };

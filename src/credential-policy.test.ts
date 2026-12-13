@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createCapturedCredentialSecret, defaultCredentialAgentFieldAccess } from './credential-policy'
-import { encodeMemberSecret, parseMemberSecret, projectAgentDiscovery, projectGrantPayload } from './vault-plaintext'
+import { encodeMemberSecret, parseMemberSecret, projectAgentDiscovery, projectGrantPayload } from './current-vault-plaintext'
 
 describe('shared Credential capture defaults', () => {
   const input = { label: ' Example ', username: ' alice ', password: ' p ',

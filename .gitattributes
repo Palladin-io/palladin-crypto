@@ -1,0 +1,4 @@
+# Pinned by SHA-256 in rust/crates/palladin-mldsa/build.rs: never normalise line endings.
+rust/crates/palladin-mldsa/third_party/** -text
+rust/crates/palladin-mldsa/native/** -text
+vectors/** -text

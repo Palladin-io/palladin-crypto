@@ -1,0 +1,155 @@
+name: rust
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Fork-safe: read-only, no secrets used.
+permissions:
+  contents: read
+
+concurrency:
+  group: crypto-rust-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  policy:
+    name: Format, clippy and dependency policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
+      - name: Enforce temporary advisory expiry
+        run: |
+          python3 -B -m unittest discover -s ../scripts -p test_advisory_expiry.py
+          python3 -B ../scripts/check_advisory_expiry.py
+      - name: Enforce Cargo dependency policy
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/cargo-deny.tar.gz" \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz
+          echo "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f  $RUNNER_TEMP/cargo-deny.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny" \
+            --log-level warn --all-features check
+
+  test:
+    name: Test ${{ matrix.target }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            packages: musl-tools
+          # AArch64 runs the HOL-Light-proven mldsa-native assembly.
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            cc: clang-cl
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install system packages
+        if: matrix.packages
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ${{ matrix.packages }}
+      - name: Select the C compiler
+        if: matrix.cc
+        run: echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
+      - run: rustup target add ${{ matrix.target }}
+      - name: Test (release, full differential case counts)
+        # Production features first: the compile_fail doctests prove that no API taking
+        # caller-supplied randomness or nonces exists; then the vector-reproducing tests.
+        run: |
+          cargo test --workspace --locked --release --target ${{ matrix.target }}
+          cargo test --workspace --locked --release --all-features --target ${{ matrix.target }}
+
+  cross:
+    name: Build ${{ matrix.target }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-ios
+          - runner: macos-15
+            target: aarch64-apple-ios-sim
+          - runner: ubuntu-latest
+            target: aarch64-linux-android
+            android_cc: aarch64-linux-android24-clang
+          - runner: ubuntu-latest
+            target: x86_64-linux-android
+            android_cc: x86_64-linux-android24-clang
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select the Android NDK compiler
+        if: matrix.android_cc
+        run: |
+          set -euo pipefail
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          triple="${TARGET//-/_}"
+          {
+            echo "CC_${triple}=$bin/${ANDROID_CC}"
+            echo "AR_${triple}=$bin/llvm-ar"
+            echo "CARGO_TARGET_${triple^^}_LINKER=$bin/${ANDROID_CC}"
+          } >> "$GITHUB_ENV"
+        env:
+          TARGET: ${{ matrix.target }}
+          ANDROID_CC: ${{ matrix.android_cc }}
+      - run: rustup target add ${{ matrix.target }}
+      - name: Build
+        run: cargo build --workspace --exclude palladin-crypto-wasm --locked --release --target ${{ matrix.target }}
+        env:
+          # The frb cdylib links for iOS like the plugin podspec (13.0); the default (10.0)
+          # lacks ___chkstk_darwin for objects built for newer iOS.
+          IPHONEOS_DEPLOYMENT_TARGET: '13.0'
+
+  wasm:
+    name: Build wasm32-unknown-unknown
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use LLVM clang (wasm32 backend) for the vendored C
+        run: |
+          set -euo pipefail
+          version="$(clang -dumpversion | cut -d. -f1)"
+          archiver="$(command -v llvm-ar || command -v "llvm-ar-$version")"
+          clang -print-targets | grep -q wasm32
+          echo "CC_wasm32_unknown_unknown=clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=$archiver" >> "$GITHUB_ENV"
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Build
+        run: cargo build -p palladin-crypto-wasm --locked --profile release-wasm --target wasm32-unknown-unknown

@@ -1,0 +1,223 @@
+{
+  "contract": "palladin.vault-v2.encrypted-presentation-asset.v1",
+  "warning": "Generated synthetic test material. Never use in production.",
+  "generator": "scripts/generate-presentation-asset-vectors.mjs",
+  "baseKey": "UVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVE",
+  "positive": [
+    {
+      "name": "vault-png",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "mediaType": "image/png",
+      "nonce": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYn",
+      "plaintext": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfHx8fAAAAAElFTkSuQmCC",
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w"
+    },
+    {
+      "name": "entry-jpeg",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8",
+        "entryId": "0190a3c4-3333-7aaa-8bbb-000000000003",
+        "keyVersion": 1,
+        "memberKeyGeneration": 4
+      },
+      "mediaType": "image/jpeg",
+      "nonce": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3",
+      "plaintext": "_9j_4BAQEBAQEBAQEBAQEP_Z",
+      "container": "UExETlYyQVMAAQACAAEAAgABAAAAAAABAAAABBssPU5fYEpxi5KjtMXW5_gBkKPEMzN6qou7AAAAAAADICEiIyQlJicoKSorLC0uLzAxMjM0NTY355_-uro6yDUM2p_w-PijzTiMYNOrqVVcco--nr7ACoppUA"
+    },
+    {
+      "name": "entry-webp",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8",
+        "entryId": "0190a3c4-3333-7aaa-8bbb-000000000003",
+        "keyVersion": 1,
+        "memberKeyGeneration": 4
+      },
+      "mediaType": "image/webp",
+      "nonce": "MDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZH",
+      "plaintext": "UklGRh4AAABXRUJQVlA4TAAAAAAvLy8vLy8vLy8vLy8vLy8vLy8",
+      "container": "UExETlYyQVMAAQACAAEAAgADAAAAAAABAAAABBssPU5fYEpxi5KjtMXW5_gBkKPEMzN6qou7AAAAAAADMDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHQW8wLxux4nwsQImUYknPrP1eqy8us-mHAVqoahkFePPjkn4kPKTKfZwB-43ObXwgqbHuyebD"
+    }
+  ],
+  "negative": [
+    {
+      "name": "wrong-organization",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000009",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "authentication-failed"
+    },
+    {
+      "name": "wrong-vault",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000009",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "authentication-failed"
+    },
+    {
+      "name": "wrong-asset",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "1b2c3d4e-5f60-4a71-8b92-a3b4c5d6e7f8",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "scope-mismatch"
+    },
+    {
+      "name": "wrong-key-version",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 4,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "scope-mismatch"
+    },
+    {
+      "name": "wrong-generation",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 3
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "scope-mismatch"
+    },
+    {
+      "name": "entry-scope-for-vault-icon",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2,
+        "entryId": "0190a3c4-3333-7aaa-8bbb-000000000003"
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "scope-mismatch"
+    },
+    {
+      "name": "media-swapped-in-header",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQABAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "authentication-failed"
+    },
+    {
+      "name": "unknown-media",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQAJAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "invalid-container"
+    },
+    {
+      "name": "reserved-set",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAEAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "invalid-container"
+    },
+    {
+      "name": "bad-magic",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UUxETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "invalid-container"
+    },
+    {
+      "name": "bad-version",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAgACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "invalid-container"
+    },
+    {
+      "name": "nonce-flipped",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAERESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3w",
+      "expectedError": "authentication-failed"
+    },
+    {
+      "name": "tag-flipped",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zFpOcrZGHzTCkqtWXu6iF1BcGt5oN_c_KEwBkkYHdP7flEVUcN92Fi5vfaKL3g",
+      "expectedError": "authentication-failed"
+    },
+    {
+      "name": "truncated-to-header",
+      "scope": {
+        "organizationId": "0190a3c4-1111-7aaa-8bbb-000000000001",
+        "vaultId": "0190a3c4-2222-7aaa-8bbb-000000000002",
+        "assetId": "6f1c2a9e-4b7d-4e21-9a3c-5d8e7f601234",
+        "keyVersion": 3,
+        "memberKeyGeneration": 2
+      },
+      "container": "UExETlYyQVMAAQACAAEAAQACAAAAAAADAAAAAm8cKp5LfU4hmjxdjn9gEjQAAAAAAAAAAAAAAAAAAAAAEBESExQVFhcYGRobHB0eHyAhIiMkJSYnoW7gLhAJk-yXgpvsRsf9zA",
+      "expectedError": "invalid-container"
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { ARGON2_PARAMS, deriveKey } from './argon2'
-import { decryptWithKey, encryptWithKey } from './sodium'
+import { ARGON2_PARAMS } from './argon2'
 import { toBase64 } from './encoding'
+import { deriveKey } from './testing/legacy/identity'
+import { decryptWithKey, encryptWithKey } from './testing/legacy/sodium'
 
 const salt = (fill: number) => new Uint8Array(16).fill(fill)
 

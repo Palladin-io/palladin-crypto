@@ -11,7 +11,7 @@ import sodium from 'libsodium-wrappers';
 await sodium.ready;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const output = join(root, 'src/fixtures/account-recovery-challenge-v1/vectors.json');
+const output = join(root, 'vectors/local/account-recovery-challenge-v1/vectors.json');
 
 const base64Url = (bytes) => Buffer.from(bytes).toString('base64url');
 const hex = (bytes) => Buffer.from(bytes).toString('hex');

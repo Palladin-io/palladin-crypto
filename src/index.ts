@@ -3,32 +3,16 @@
  * zero-knowledge crypto. Consumer cutover and Protocol 2 integration are
  * pending; this package is not yet the production single source.
  *
- * The public API routes through a swappable {@link CryptoProvider}
- * (default {@link LibsodiumProvider}); TOTP and the password generator are
- * standalone standard utilities.
+ * Every operation runs in the Rust core; keys stay inside it as {@link SecretKeyHandle}
+ * objects.
  *
  * SECURITY: this package defines the wire crypto contract (KDF parameters,
  * secretbox/sealed-box formats) shared with the mobile and MCP-agent clients.
  * Never change the behaviour of an existing operation without a migration.
  */
 
-// --- Provider abstraction ---
-export type { CryptoProvider, Argon2Params, KeyPair } from './provider/crypto-provider'
-export { NotImplementedError } from './provider/crypto-provider'
-export { LibsodiumProvider } from './provider/libsodium-provider'
-export { WebCryptoProvider } from './provider/webcrypto-provider'
-export { getCryptoProvider, setCryptoProvider } from './provider/active-provider'
-
-// --- libsodium lifecycle ---
-export { loadSodium } from './sodium-loader'
-
-// --- Low-level symmetric/keypair helpers ---
-export {
-  encryptWithKey,
-  decryptWithKey,
-  randomBytes,
-  wipe,
-} from './sodium'
+// --- Byte helpers ---
+export { randomBytes, wipe } from './sodium'
 
 // --- Key derivation (Argon2id) ---
 export {
@@ -36,7 +20,7 @@ export {
   MASTER_KEY_SALT_BYTES,
   RECOVERY_KEY_SALT_BYTES,
   AUTH_SALT_BYTES,
-  deriveKey,
+  deriveRecoveryKeyHandle,
 } from './argon2'
 
 // --- Identity password KDF v1 (Argon2id account root + HKDF domains) ---
@@ -47,10 +31,9 @@ export {
   IDENTITY_MAXIMUM_PASSWORD_UTF8_BYTES,
   IDENTITY_KDF_PROFILE,
   assertIdentityKdfProfile,
-  deriveIdentityOutputsFromRoot,
-  deriveIdentityV1,
+  deriveIdentityV1Keys,
 } from './identity-kdf'
-export type { IdentityKdfMetadata, IdentityKdfOutputs } from './identity-kdf'
+export type { IdentityKdfMetadata, IdentityKeys } from './identity-kdf'
 
 // --- Identity Account Secret KDF v2, Secret Key and Emergency Kit encodings ---
 export {
@@ -60,7 +43,7 @@ export {
   assertIdentityAccountSecretProfile,
   identityKdfProfileVersion,
   generateAccountSecret,
-  deriveIdentityV2,
+  deriveIdentityV2Keys,
   formatSecretKey,
   parseSecretKey,
   encodeEmergencyKitQr,
@@ -108,9 +91,8 @@ export {
   computeQrSignInSas,
   sealQrSignInEnvelope,
   parseQrSignInApprovedClaim,
-  openQrSignInEnvelope,
+  openQrSignInMaterialHandle,
   createQrSignInBrowserSession,
-  assertQrSignInMemberKey,
 } from './qr-sign-in'
 export type {
   QrSignInErrorCode,
@@ -151,16 +133,16 @@ export type {
 } from './key-wrapper/registry'
 export {
   sealKey,
-  openKey,
+  openKeyHandle,
+  generateRecipientKeyPairHandle,
   encodeKeyWrapperContext,
   computeRecipientFingerprint,
-  generateRecipientKeyPair,
   deriveRecipientPublicKey,
   sealingSuiteForRecipientKey,
 } from './key-wrapper/key-wrapper'
 export { fromWireKeyWrapperDescriptor, toWireKeyWrapperDescriptor } from './key-wrapper/wire'
 export type { WireKeyWrapperDescriptor, WireKeyWrapperPurpose, WireRecipientKeyKind } from './key-wrapper/wire'
-export type { KeyWrapperDescriptor, KeyWrapperRecipient, RecipientKeyPair } from './key-wrapper/key-wrapper'
+export type { KeyWrapperDescriptor, KeyWrapperRecipient, WrappedKeyKind } from './key-wrapper/key-wrapper'
 
 // --- Signature suites (signature-suite v1 registry; the Agent signs encrypted reasons with the hybrid suite) ---
 export {
@@ -174,15 +156,14 @@ export {
   signWithSuite,
   verifyWithSuite,
   signingKeyFingerprint,
-  generateSigningKeyPair,
+  generateSigningKeyPairHandle,
   deriveSigningPublicKey,
 } from './signature-suite/signature-suite'
-export type { SigningKeyPublication, PinnedSigningKey, SignatureEnvelope, SigningKeyPair } from './signature-suite/signature-suite'
+export type { SigningKeyPublication, PinnedSigningKey, SignatureEnvelope, SigningKeyPairHandle } from './signature-suite/signature-suite'
 export {
   VAULT_SIGNING_KEY_CONTINUITY_CONTEXT,
-  deriveApproverHybridSigningKey,
+  deriveApproverHybridSigningKeyHandle,
   pinSigningKey,
-  signVaultObjectWithSuite,
   vaultSigningKeyContinuityTranscript,
   verifyVaultObjectWithSuite,
 } from './client-signing-keys'
@@ -212,12 +193,10 @@ export type {
 } from './inject-provider-channel'
 export * from './shared-unlock'
 export * from './envelope'
-export * from './hkdf'
 export * from './portable-sha256'
-export * from './generator-history'
 export * from './vault-envelope'
 export * from './account-recovery-challenge'
-export * from './vault-plaintext'
+export * from './current-vault-plaintext'
 export * from './vault-protocol'
 export * from './entry-protocol'
 export * from './script-execution'
@@ -225,15 +204,32 @@ export * from './browser-session-envelope'
 export * from './grant-protocol'
 export * from './credential-policy'
 export * from './credential-discovery'
+export * from './credential-host'
+export * from './constant-time'
+export { init } from './core/wasm'
+export type { CoreSource } from './core/wasm'
+export * from './account-private-key'
+export * from './vault-v2-envelope'
+export * from './recovery-phrase'
+export * from './vault-signing-key'
+export * from './vault-key-wrapping'
+export * from './vault-v2-rotation'
+export * from './create-vault-protocol'
+export * from './approver-submission'
+export * from './vault-keys'
+export { SecretKeyHandle, KeyHandleError, exportMasterKeyForDeviceEnvelope, importMasterKeyFromDeviceEnvelope } from './key-handle'
+export type { SecretKeyKind } from './key-handle'
+export * from './presentation-asset'
+export * from './vault-v2-bytes'
+export * from './vault-v2-protocol'
+export * from './vault-v2-signatures'
 export * from './sign-in-method'
 export * from './canonical-grant-payload'
 export * as currentVaultPlaintext from './current-vault-plaintext'
 
 // --- Entry encryption ---
-export { encryptEntry, decryptEntry } from './entry-crypto'
 
 // --- Protocol 1 Vault key opening (read-only; new wraps use sealKey) ---
-export { unsealVaultKey } from './vault-key'
 
 // --- Password generator ---
 export {

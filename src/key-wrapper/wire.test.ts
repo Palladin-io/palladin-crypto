@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import vectors from '../fixtures/key-wrapper-v1/vectors.json'
+import vectors from '../../vectors/protocol/key-wrapper/v1/vectors.json'
 import { encodeKeyWrapperContext, type KeyWrapperDescriptor } from './key-wrapper'
 import { KEY_WRAPPER_PURPOSE, RECIPIENT_KEY_KIND } from './registry'
 import { fromWireKeyWrapperDescriptor, toWireKeyWrapperDescriptor, type WireKeyWrapperDescriptor } from './wire'

@@ -1,0 +1,35 @@
+{
+  "contract": "palladin-vault-v2-agent-visibility-fixtures",
+  "schemaVersion": 1,
+  "protocolVersion": 2,
+  "requiredCases": [
+    "defaults",
+    "discovery-disabled",
+    "grant-narrowing",
+    "totp-derived-only",
+    "unknown-field-fail-closed"
+  ],
+  "entryTypes": {
+    "key": {
+      "consumers": {
+        "react": { "status": "pending", "artifact": null },
+        "flutter": { "status": "pending", "artifact": null },
+        "rust": { "status": "pending", "artifact": null }
+      }
+    },
+    "credential": {
+      "consumers": {
+        "react": { "status": "pending", "artifact": null },
+        "flutter": { "status": "pending", "artifact": null },
+        "rust": { "status": "pending", "artifact": null }
+      }
+    },
+    "script": {
+      "consumers": {
+        "react": { "status": "pending", "artifact": null },
+        "flutter": { "status": "pending", "artifact": null },
+        "rust": { "status": "pending", "artifact": null }
+      }
+    }
+  }
+}

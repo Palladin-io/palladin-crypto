@@ -1,36 +1,18 @@
 import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js'
 import { describe, expect, it } from 'vitest'
-import registryJson from '../fixtures/key-wrapper-v1/registry.json'
-import publicationJson from '../fixtures/key-wrapper-v1/recipient-key-publication.json'
-import vectors from '../fixtures/key-wrapper-v1/vectors.json'
+import registryJson from '../../vectors/protocol/key-wrapper/v1/registry.json'
+import publicationJson from '../../vectors/protocol/key-wrapper/v1/recipient-key-publication.json'
+import vectors from '../../vectors/protocol/key-wrapper/v1/vectors.json'
 import { sha256Digest } from '../portable-sha256'
 import { decodeHex, encodeHex } from '../vault-v2-bytes'
-import {
-  computeRecipientFingerprint,
-  deriveRecipientPublicKey,
-  encodeKeyWrapperContext,
-  generateRecipientKeyPair,
-  openKey,
-  sealingSuiteForRecipientKey,
-  sealKey,
-  type KeyWrapperDescriptor,
-  type KeyWrapperRecipient,
-} from './key-wrapper'
-import {
-  KEY_WRAPPER_ERROR_CODES,
-  KEY_WRAPPER_PROTOCOL_VERSION,
-  KEY_WRAPPER_SUITE,
-  KEY_WRAPPER_SUITES,
-  KeyWrapperError,
-  PURPOSE_RULES,
-  RECIPIENT_KEY_KIND,
-  SCOPE_BIT,
-  SUITE_LIFECYCLE,
-} from './registry'
+import { computeRecipientFingerprint, deriveRecipientPublicKey, encodeKeyWrapperContext, sealingSuiteForRecipientKey, sealKey, openKeyHandle, type KeyWrapperDescriptor, type KeyWrapperRecipient, type WrappedKeyKind } from './key-wrapper'
+import { KEY_WRAPPER_ERROR_CODES, KEY_WRAPPER_PROTOCOL_VERSION, KEY_WRAPPER_SUITE, KEY_WRAPPER_SUITES, KeyWrapperError, PURPOSE_RULES, RECIPIENT_KEY_KIND, SCOPE_BIT, SUITE_LIFECYCLE } from './registry'
 import { wrapperContextHash } from './context'
-import { xwingDecapsulate } from './suites/xwing-kem'
-import { sealXWingPackageWithRandomness } from './suites/xwing-v1'
+import { sealXWingPackageWithRandomness } from '../test-vectors'
 import { toBase64Url } from '../encoding'
+import { generateRecipientKeyPair, openKey, sealKeyBytes } from '../testing/legacy/bytes'
+import { importKey } from '../testing/legacy/bytes'
+import { xwingDecapsulate } from '../testing/legacy/xwing-kem'
 
 type VectorRecipient = (typeof vectors.positive)[number]['recipient']
 
@@ -39,7 +21,7 @@ const recipientOf = (value: VectorRecipient): KeyWrapperRecipient => ({
   keyKind: value.keyKind,
   keyVersion: value.keyVersion,
   publicKey: decodeHex(value.publicKeyHex),
-  privateKey: decodeHex(value.privateKeyHex),
+  privateKey: importKey('member-private-key', decodeHex(value.privateKeyHex)),
 })
 
 const descriptorOf = (value: unknown) => structuredClone(value) as KeyWrapperDescriptor
@@ -110,10 +92,10 @@ describe.each([...vectors.positive, ...vectors.legacy])('positive vector $name',
   it('seals only with the active suite', async () => {
     const wrappedKey = decodeHex(vector.wrappedKeyHex)
     if (vector.descriptor.wrapperSuiteId !== KEY_WRAPPER_SUITE.active) {
-      expect(await errorCode(() => sealKey(descriptorOf(vector.descriptor), wrappedKey, recipient))).toBe('suite-not-writable')
+      expect(await errorCode(() => sealKeyBytes(descriptorOf(vector.descriptor), wrappedKey, recipient))).toBe('suite-not-writable')
       return
     }
-    const sealed = await sealKey(descriptorOf(vector.descriptor), wrappedKey, recipient)
+    const sealed = await sealKeyBytes(descriptorOf(vector.descriptor), wrappedKey, recipient)
     expect(sealed).not.toBe(vector.encodedSealedKeyPackage)
     expect(await openKey(descriptorOf(vector.descriptor), sealed, recipient)).toEqual(wrappedKey)
   })
@@ -142,7 +124,7 @@ describe.each(vectors.negative)('negative vector $name', (vector) => {
     const recipient = recipientOf(vector.recipient)
     const descriptor = descriptorOf(vector.descriptor)
     const code = vector.operation === 'seal'
-      ? await errorCode(() => sealKey(descriptor, decodeHex(vector.wrappedKeyHex!), recipient))
+      ? await errorCode(() => sealKeyBytes(descriptor, decodeHex(vector.wrappedKeyHex!), recipient))
       : await errorCode(() => openKey(descriptor, vector.encodedSealedKeyPackage!, recipient))
     expect(code).toBe(vector.expectedError)
   })
@@ -153,16 +135,31 @@ describe('recipient keys', () => {
     const pair = await generateRecipientKeyPair()
     expect(pair.keySuiteId).toBe(KEY_WRAPPER_SUITE.active)
     expect(pair.privateKey).toHaveLength(32)
-    expect(await deriveRecipientPublicKey(pair.keySuiteId, pair.privateKey)).toEqual(pair.publicKey)
+    expect(await deriveRecipientPublicKey(pair.keySuiteId, importKey('member-private-key', pair.privateKey))).toEqual(pair.publicKey)
 
     const member = vectors.positive.find(({ name }) => name === 'palladin-xwing-v1:member-vault-key:key-kind-5')!
     const descriptor = descriptorOf(member.descriptor)
     descriptor.recipientFingerprint = toBase64Url(computeRecipientFingerprint(pair.keySuiteId, 5, pair.publicKey))
-    const recipient = { ...pair, keyKind: 5, keyVersion: descriptor.recipientKeyVersion }
+    const recipient = { ...pair, privateKey: importKey('member-private-key', pair.privateKey), keyKind: 5, keyVersion: descriptor.recipientKeyVersion }
     const wrappedKey = new Uint8Array(32).fill(9)
-    const sealed = await sealKey(descriptor, wrappedKey, recipient)
+    const sealed = await sealKey(descriptor, importKey('vault-key', wrappedKey), recipient)
     expect(await openKey(descriptor, sealed, recipient)).toEqual(wrappedKey)
     expect(await errorCode(() => openKey({ ...descriptor, resourceRevision: '8' }, sealed, recipient))).toBe('open-failed')
+  })
+
+  it('seals and opens a handle only as the role its purpose carries', async () => {
+    const pair = await generateRecipientKeyPair()
+    const member = vectors.positive.find(({ name }) => name === 'palladin-xwing-v1:member-vault-key:key-kind-5')!
+    const descriptor = descriptorOf(member.descriptor)
+    descriptor.recipientFingerprint = toBase64Url(computeRecipientFingerprint(pair.keySuiteId, 5, pair.publicKey))
+    const recipient = { ...pair, privateKey: importKey('member-private-key', pair.privateKey), keyKind: 5, keyVersion: descriptor.recipientKeyVersion }
+    const sealed = await sealKey(descriptor, importKey('vault-key', new Uint8Array(32).fill(9)), recipient)
+    const refused = { code: 'key-kind' }
+    for (const kind of ['master-key', 'entry-key', 'vault-discovery-key', 'signing-private-key'] as const) {
+      await expect(openKeyHandle(descriptor, sealed, recipient, kind as WrappedKeyKind), kind).rejects.toMatchObject(refused)
+    }
+    await expect(sealKey(descriptor, importKey('master-key', new Uint8Array(32)), recipient)).rejects.toMatchObject(refused)
+    await expect(sealKey({ ...descriptor, purpose: 2 }, importKey('vault-key', new Uint8Array(32)), recipient)).rejects.toMatchObject(refused)
   })
 
   it('refuses to seal to a published key whose suite is not active', async () => {
@@ -172,12 +169,12 @@ describe('recipient keys', () => {
 
     const member = vectors.positive.find(({ name }) => name === 'palladin-xwing-v1:member-vault-key:key-kind-5')!
     const legacyRecipient = recipientOf(vectors.positive.find(({ name }) => name === 'palladin-x25519-sealed-box-v1:member-vault-key:key-kind-5')!.recipient)
-    expect(await errorCode(() => sealKey(descriptorOf(member.descriptor), new Uint8Array(32), legacyRecipient))).toBe('key-migration-pending')
+    expect(await errorCode(() => sealKey(descriptorOf(member.descriptor), importKey('vault-key', new Uint8Array(32)), legacyRecipient))).toBe('key-migration-pending')
   })
 
   it('rejects unknown suites and recipients without a private key', async () => {
     expect(() => computeRecipientFingerprint('palladin-unknown-v1', 5, new Uint8Array(32))).toThrow('unsupported-suite')
-    expect(await errorCode(() => deriveRecipientPublicKey('palladin-unknown-v1', new Uint8Array(32)))).toBe('unsupported-suite')
+    expect(await errorCode(() => deriveRecipientPublicKey('palladin-unknown-v1', importKey('member-private-key', new Uint8Array(32))))).toBe('unsupported-suite')
     const member = vectors.positive[0]
     const { privateKey: _omitted, ...publicOnly } = recipientOf(member.recipient)
     expect(await errorCode(() => openKey(descriptorOf(member.descriptor), member.encodedSealedKeyPackage, publicOnly)))

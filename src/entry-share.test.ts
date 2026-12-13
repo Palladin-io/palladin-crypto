@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { fromBase64, toBase64 } from './encoding'
 import { entryShareAad, openEntryShare, prepareEntryShare, type EntryShareScope, type EntryShareSnapshot } from './entry-share'
-import { loadSodium } from './sodium-loader'
+import { loadSodium } from './testing/libsodium'
 import { wipe } from './sodium'
 import { decodeHex, encodeHex } from './vault-v2-bytes'
-import vector from './fixtures/entry-share-v1.json'
+import vector from '../vectors/local/entry-share-v1.json'
 
 const scope: EntryShareScope = {
   shareId: '00112233-4455-4677-8899-aabbccddeeff',

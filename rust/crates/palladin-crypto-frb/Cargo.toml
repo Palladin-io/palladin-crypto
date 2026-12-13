@@ -1,0 +1,36 @@
+[package]
+name = "palladin-crypto-frb"
+description = "flutter_rust_bridge facade over palladin-crypto for the palladin_crypto Flutter plugin."
+version.workspace = true
+# flutter_rust_bridge 2.13 generates `#[no_mangle]` exports, which edition 2024 rejects.
+edition = "2021"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "palladin_crypto_frb"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+# Deterministic seals for shared-vector tests (host test builds only). Never enabled by the
+# plugin's iOS/Android builds.
+test-vectors = ["palladin-crypto/test-vectors", "palladin-crypto-primitives/test-vectors", "palladin-mldsa/test-vectors"]
+
+[dependencies]
+flutter_rust_bridge = "=2.13.0"
+palladin-crypto.workspace = true
+palladin-crypto-primitives = { workspace = true, features = ["std"] }
+palladin-mldsa.workspace = true
+secrecy.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

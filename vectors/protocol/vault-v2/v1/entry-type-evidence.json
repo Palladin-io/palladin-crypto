@@ -1,0 +1,58 @@
+{
+  "contract": "palladin-vault-v2-entry-type-evidence",
+  "schemaVersion": 1,
+  "protocolVersion": 2,
+  "shippingRule": "an-entry-type-is-not-release-ready-until-every-requirement-is-complete-and-every-artifact-reference-resolves",
+  "requiredRequirementIds": [
+    "canonical-member-schema-and-stable-field-identifiers",
+    "allowed-agent-field-access-for-every-field",
+    "privacy-preserving-member-index-agent-discovery-and-grant-defaults",
+    "local-discovery-and-grant-projectors",
+    "allowed-agent-methods-and-runtime-sinks",
+    "local-search-autofill-injection-and-reference-behavior",
+    "history-serialization-restore-and-migration",
+    "shared-react-flutter-rust-fixtures-with-unknown-field-fail-closed",
+    "minimum-client-version-gate"
+  ],
+  "entryTypes": {
+    "key": {
+      "requirements": {
+        "canonical-member-schema-and-stable-field-identifiers": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/key/memberContentSchema"] },
+        "allowed-agent-field-access-for-every-field": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/key/fields"] },
+        "privacy-preserving-member-index-agent-discovery-and-grant-defaults": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/key"] },
+        "local-discovery-and-grant-projectors": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/key"] },
+        "allowed-agent-methods-and-runtime-sinks": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/key/allowedMethods"] },
+        "local-search-autofill-injection-and-reference-behavior": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/key"] },
+        "history-serialization-restore-and-migration": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/domain-model.json"] },
+        "shared-react-flutter-rust-fixtures-with-unknown-field-fail-closed": { "status": "pending", "artifacts": ["contracts/vault-v2/fixtures/agent-visibility/manifest.json#/entryTypes/key"] },
+        "minimum-client-version-gate": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/registry.json#/compatibility"] }
+      }
+    },
+    "credential": {
+      "requirements": {
+        "canonical-member-schema-and-stable-field-identifiers": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/credential/memberContentSchema"] },
+        "allowed-agent-field-access-for-every-field": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/credential/fields"] },
+        "privacy-preserving-member-index-agent-discovery-and-grant-defaults": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/credential"] },
+        "local-discovery-and-grant-projectors": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/credential"] },
+        "allowed-agent-methods-and-runtime-sinks": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/credential/allowedMethods"] },
+        "local-search-autofill-injection-and-reference-behavior": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/credential"] },
+        "history-serialization-restore-and-migration": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/domain-model.json"] },
+        "shared-react-flutter-rust-fixtures-with-unknown-field-fail-closed": { "status": "pending", "artifacts": ["contracts/vault-v2/fixtures/agent-visibility/manifest.json#/entryTypes/credential"] },
+        "minimum-client-version-gate": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/registry.json#/compatibility"] }
+      }
+    },
+    "script": {
+      "requirements": {
+        "canonical-member-schema-and-stable-field-identifiers": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/script/memberContentSchema"] },
+        "allowed-agent-field-access-for-every-field": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/script/fields"] },
+        "privacy-preserving-member-index-agent-discovery-and-grant-defaults": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/script"] },
+        "local-discovery-and-grant-projectors": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/script"] },
+        "allowed-agent-methods-and-runtime-sinks": { "status": "frozen", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/script/allowedMethods"] },
+        "local-search-autofill-injection-and-reference-behavior": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/agent-visibility-policy.json#/entryTypes/script"] },
+        "history-serialization-restore-and-migration": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/domain-model.json"] },
+        "shared-react-flutter-rust-fixtures-with-unknown-field-fail-closed": { "status": "pending", "artifacts": ["contracts/vault-v2/fixtures/agent-visibility/manifest.json#/entryTypes/script"] },
+        "minimum-client-version-gate": { "status": "pending", "artifacts": ["contracts/vault-v2/v1/registry.json#/compatibility"] }
+      }
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "status": "candidate",
+  "protocol": "palladin-agent-pairing-xwing-xchacha20poly1305-v2",
+  "supersedes": "palladin-agent-pairing-x25519-xchacha20poly1305-v1 (static X25519 Agent key, no contract in this repository, withdrawn 2026-12-07). No negotiation and no fallback: v1 and any other protocol fail closed.",
+  "kem": "X-Wing, draft-connolly-cfrg-xwing-kem-10 (ML-KEM-768 + X25519, SHA3-256 combiner), byte-identical to key-wrapper v1 suite palladin-xwing-v1",
+  "recipientPublicKeyBytes": 1216,
+  "kemCiphertextBytes": 1120,
+  "signingPublicKeyBytes": 32,
+  "nonceBytes": 24,
+  "credentialPrefix": "pl_",
+  "maximumCredentialBytes": 256,
+  "binaryEncoding": "Canonical padded standard base64 (RFC 4648 section 4) on the wire and inside the transcript.",
+  "startFields": ["pairingId", "encryptionPublicKey", "signingPublicKey", "signingKey"],
+  "signingKey": {
+    "contract": "agent-request-signature/v2",
+    "fields": ["signatureSuiteId", "keyVersion", "publicKey", "continuitySignature"],
+    "rule": "The hybrid Agent request signing key (palladin-ed25519-mldsa65-v1, keyVersion 2) with the Ed25519 continuity signature by signingPublicKey for subject pairingId. The start and every status poll are signed with X-Agent-Signature v2 by this key; the unversioned format is rejected. The approved Agent holds both keys. signingPublicKey (Ed25519) stays in contextFields; the hybrid key is bound to it by the continuity signature."
+  },
+  "contextFields": ["pairingId", "organizationId", "agentId", "apiKeyId", "signingPublicKey", "encryptionPublicKey"],
+  "envelopeFields": ["suite", "kemCiphertext", "nonce", "ciphertext"],
+  "encoding": "Each transcript field is UTF-8 preceded by its unsigned 32-bit big-endian byte length. UUIDs are lowercase 8-4-4-4-12 hexadecimal. No separators, terminators or padding.",
+  "transcript": "Encode protocol, all contextFields in listed order, then kemCiphertext. encryptionPublicKey is the complete 1216-byte X-Wing key and kemCiphertext the complete 1120-byte KEM ciphertext.",
+  "keyEstablishment": "The Agent registers its long-term X-Wing encryption key when it starts pairing. On approval the backend encapsulates once to that key with fresh randomness.",
+  "salt": "SHA-256(transcript)",
+  "ikm": "X-Wing shared secret (32 bytes)",
+  "info": "UTF-8 palladin/agent-pairing/v2/credential",
+  "key": "HKDF-SHA-256(ikm, salt, info, 32 bytes)",
+  "aead": "XChaCha20-Poly1305, random 24-byte nonce, transcript as AAD, UTF-8 credential plaintext",
+  "agentKeyIdentifier": "Standard base64 of the key-wrapper v1 fingerprint of encryptionPublicKey for recipientKeyKind 1 (agent-encryption) and suite palladin-xwing-v1. It is the X-Agent-Key header value and the Agent's public key hint; it commits to the complete X-Wing key.",
+  "errors": {
+    "shape": "Not an object or not exactly the listed fields",
+    "protocol": "suite differs from protocol, including any v1 envelope",
+    "public-key": "encryptionPublicKey is not exactly 1216 canonical bytes or fails the FIPS 203 encapsulation-key modulus check",
+    "kem-ciphertext": "kemCiphertext is not exactly 1120 canonical bytes",
+    "encoding": "Another binary field is not canonical base64 of its exact length",
+    "authentication": "AEAD verification failed",
+    "credential": "The plaintext is not valid UTF-8 starting with credentialPrefix or exceeds maximumCredentialBytes"
+  }
+}

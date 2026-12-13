@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-import { getCryptoProvider } from './provider/active-provider'
 import { fromBase64Url, toBase64 } from './encoding'
-import { buildCanonicalGrantEnvelope, buildCanonicalGrantEnvelopeV2 } from './grant-protocol'
+import { buildCanonicalGrantEnvelope, buildCanonicalGrantEnvelopeV2, buildCanonicalGrantEnvelopeV3 } from './grant-protocol'
 import { encodeDeliveryBoundGrantAad } from './canonical-aad'
-import { requireCryptoSuite } from './crypto-suite'
-import { deriveVaultSubkey } from './hkdf'
 import { wipe } from './sodium'
 import { toEnvelopeDescriptor } from './vault-envelope'
-import { generateRecipientKeyPair, openKey } from './key-wrapper/key-wrapper'
 import { KEY_WRAPPER_SUITE } from './key-wrapper/registry'
-import type { MemberSecretV1 } from './vault-plaintext'
+import type { MemberSecretV1 } from './current-vault-plaintext'
+import { getCryptoProvider } from './testing/legacy/provider/active-provider'
+import { requireCryptoSuite } from './testing/legacy/crypto-suite'
+import { deriveVaultSubkey } from './testing/legacy/hkdf'
+import { generateRecipientKeyPair, openKey } from './testing/legacy/bytes'
 
 const secret: MemberSecretV1 = {
   schema: 'palladin.member-secret.v1', memberLabel: 'Database', agentLabel: 'Database',
@@ -27,11 +27,11 @@ const secret: MemberSecretV1 = {
 }
 
 describe('canonical Grant protocol', () => {
-  it.each([1, 2])('binds the selected fields and caller-provided revision/key version (payload v%i)', async (version) => {
+  it.each([1, 2, 3])('binds the selected fields and caller-provided revision/key version (payload v%i)', async (version) => {
     const agent = await generateRecipientKeyPair()
     try {
-      const build = version === 2 ? buildCanonicalGrantEnvelopeV2 : buildCanonicalGrantEnvelope
-      const totpSource = { source: 'totp', secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', algorithm: 'SHA1', digits: 8, period: 30 } as const
+      const build = version === 3 ? buildCanonicalGrantEnvelopeV3 : version === 2 ? buildCanonicalGrantEnvelopeV2 : buildCanonicalGrantEnvelope
+      const totpSource = { source: 'totp', secret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', algorithm: 'SHA1', digits: 8, period: 30 } as const // gitleaks:allow (RFC 6238 Appendix B seed)
       const inputSecret: MemberSecretV1 = version === 1 ? secret : {
         ...secret, agentFieldAccess: { ...secret.agentFieldAccess, 'credential.totp': 'onGrantDerived' },
         content: { ...secret.content, totp: { secret: totpSource.secret, algorithm: totpSource.algorithm, digits: totpSource.digits, period: totpSource.period, issuer: null, account: null } },
@@ -81,7 +81,7 @@ describe('canonical Grant protocol', () => {
         expect(decoded).toEqual({
           schema: `palladin.grant-payload.v${version}`, entryType: 'credential', fields: [
             { id: 'credential.password', kind: 'concealed', mode: 'value', value: 'secret' },
-            ...(version === 2 ? [{ id: 'credential.totp', kind: 'totp', mode: 'derived', value: totpSource }] : []),
+            ...(version >= 2 ? [{ id: 'credential.totp', kind: 'totp', mode: 'derived', value: totpSource }] : []),
           ],
         })
         // The same ciphertext must not open under another scope or revision.

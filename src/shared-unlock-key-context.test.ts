@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import fixtures from './fixtures/shared-unlock-v2/key-context-fixtures.json'
+import fixtures from '../vectors/protocol/shared-unlock/v2/key-context-fixtures.json'
 import { toBase64Url } from './encoding'
 import { encodeSharedUnlockKeyContext, hashSharedUnlockKeyContext } from './shared-unlock-key-context'
 

@@ -1,21 +1,8 @@
 import { ml_kem768_x25519 as xwing } from '@noble/post-quantum/hybrid.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  computePairingSas,
-  createPairingRecipientSession,
-  DEVICE_PAIRING_SESSION_LIFETIME_SECONDS,
-  encodePairingOffer,
-  encodePairingQr,
-  generatePairingKeyPair,
-  openPairingEnvelope,
-  pairingRecipientKeyDigest,
-  PairingError,
-  parsePairingQr,
-  sealAccountSecretForPairing,
-  type PairingSession,
-} from './device-pairing'
+import { computePairingSas, createPairingRecipientSession, DEVICE_PAIRING_SESSION_LIFETIME_SECONDS, encodePairingOffer, encodePairingQr, generatePairingKeyPair, openPairingEnvelope, pairingRecipientKeyDigest, PairingError, parsePairingQr, sealAccountSecretForPairing, type PairingSession } from './device-pairing'
 import { fromBase64Url, toBase64Url } from './encoding'
-import v3 from './fixtures/identity-kdf-v3/vectors.json'
+import v3 from '../vectors/protocol/identity-kdf/v3/vectors.json'
 import { decodeHex, encodeHex } from './vault-v2-bytes'
 
 const vector = v3.devicePairing

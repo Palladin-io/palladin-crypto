@@ -1,0 +1,21 @@
+{
+  "status": "candidate",
+  "protocol": "palladin.shared-unlock.identity-proof.v2",
+  "supersedes": "palladin.shared-unlock.identity-proof.v1 (Ed25519, unreleased candidate, withdrawn 2026-12-07). Identity accepts only v2 proofs; a 32-byte Ed25519 proof key or a 64-byte signature fails closed.",
+  "signatureSuiteId": "palladin-ed25519-mldsa65-v1",
+  "keyKind": 9,
+  "keyKindName": "shared-unlock-proof-signing",
+  "keyVersion": 1,
+  "signatureContext": "PLDNV2SIG:SHARED-UNLOCK-PROOF:",
+  "purposes": ["consume", "commit"],
+  "fields": ["protocol", "signatureSuiteId", "purpose", "operationId", "challenge", "transcriptHash", "recipientProofPublicKey", "issuedAtMs", "expiresAtMs"],
+  "encoding": "ASCII(signatureContext) followed by the UTF-8 fields in listed order, each prefixed with its unsigned 32-bit big-endian byte length. UUID is lowercase D form; binary is canonical unpadded base64url; timestamps are unsigned decimal Unix milliseconds.",
+  "signature": "signature-suite v1 palladin-ed25519-mldsa65-v1 over the encoded message with context = signatureContext. Identity verifies with the stored proof key as the pinned publication (keyKind 9, keyVersion 1); the suite comes from this contract, never from the request.",
+  "challengeBytes": 32,
+  "transcriptHashBytes": 32,
+  "publicKeyBytes": 1984,
+  "signatureBytes": 3373,
+  "maximumLifetimeMs": 30000,
+  "authority": "Identity loads operationId, challenge, SHA-256 of the complete authorized MK transcript, recipient proof public key, issuance and expiry from its own persisted operation. Only the signature is untrusted proof input. Purpose is selected by the specific endpoint, never a request flag.",
+  "lifecycle": "Receiver generates a fresh RAM-only hybrid key pair (64-byte seed) before authorization; the source binds its public key through the verified browser handshake. Receiver signs consume once, then commit once for the exact same context, signing hedged. Server independently enforces one-time consume and commit atomically with current preference, link epoch, source session, membership and key context. A valid signature is not itself session authorization."
+}
