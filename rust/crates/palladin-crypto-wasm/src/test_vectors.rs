@@ -312,3 +312,49 @@ pub fn resign_test_agent_submission(
         .map(|submission| submission.to_string())
         .map_err(|code| error("AgentSubmissionCryptoError", code.code()))
 }
+
+fn connect_error(code: palladin_crypto::extension_connect::Code) -> JsError {
+    error("ExtensionConnectError", code)
+}
+
+/// Identity's `[grantKemCiphertext, grantCiphertext]` with explicit randomness, for fixtures.
+#[wasm_bindgen(js_name = extensionConnectSealGrantWithRandomness)]
+pub fn extension_connect_seal_grant_with_randomness(
+    context_json: &str,
+    recipient_public_key: &str,
+    grant_secret: &[u8],
+    randomness: &[u8],
+) -> Result<Vec<String>, JsError> {
+    let randomness = fixed::<64>(randomness, "X-Wing encapsulation randomness")?;
+    palladin_crypto::extension_connect::seal_grant_with_randomness(
+        &json(context_json),
+        recipient_public_key,
+        grant_secret,
+        &randomness,
+    )
+    .map(|(kem, ciphertext)| vec![kem, ciphertext])
+    .map_err(connect_error)
+}
+
+/// The panel's `offer.envelope` JSON with explicit randomness and byte keys, for fixtures.
+#[wasm_bindgen(js_name = extensionConnectSealMaterialWithRandomness)]
+pub fn extension_connect_seal_material_with_randomness(
+    authority_json: &str,
+    request_json: &str,
+    issued_json: &str,
+    master_key: &[u8],
+    account_secret: &[u8],
+    randomness: &[u8],
+) -> Result<String, JsError> {
+    let randomness = fixed::<64>(randomness, "X-Wing encapsulation randomness")?;
+    palladin_crypto::extension_connect::seal_material_with_randomness(
+        &json(authority_json),
+        &json(request_json),
+        &json(issued_json),
+        master_key,
+        account_secret,
+        &randomness,
+    )
+    .map(|envelope| envelope.to_string())
+    .map_err(connect_error)
+}

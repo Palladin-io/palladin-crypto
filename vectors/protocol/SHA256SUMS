@@ -9,6 +9,8 @@ b769046407c05f33da6070c3a65af590864d524c342f63d89b84badc2d04916b  ./agent-submis
 646f98bc2597f74321e8be6cc2ac82d0a25c1dfd7371751feca40b288f4bcfec  ./agent-submission/v2/fixture.json
 8ca7c259cc0ecd1ac23ad0b07d1b1849a8cad36f341609977df08344809c3c4c  ./client-signing-keys/v1/contract.json
 50015a348073656c69a2d9027bdc32da45f34ae849ab0f998bd157a4e3c08f94  ./client-signing-keys/v1/fixture.json
+ad4b5ba333dc9d671458d097ab04248cf18cfd009ed600e5b9d425ccb59071e8  ./extension-connect/v1/contract.json
+d32ecef01f751f3bba97cca5b579a81861e93c1c3f3a3afcb2fc82c5ef7c9d67  ./extension-connect/v1/vectors.json
 c5857820b09620c63b71d9605ad8c160f337fe38ff9a030ebffdb30b64a4651c  ./federated-signin/v2/contract.json
 e79fd744e222ec3149bf1e78cc59de6f7837038bebb425b6d2b91dec10a5a12a  ./federated-signin/v2/fixtures.json
 85aa48513ca9c8ee2ee7f05318bc42216be8ac5c8c52e86e12d81e51e8f408e7  ./grant-payload/v1/registry.json

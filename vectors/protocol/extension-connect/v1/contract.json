@@ -1,0 +1,239 @@
+{
+  "contract": "palladin-extension-connect",
+  "contractVersion": 1,
+  "protocol": "palladin.extension-connect.v1",
+  "suite": "XWING-HKDF-SHA256-XCHACHA20POLY1305",
+  "status": "accepted-implementation-pending",
+  "summary": "Automatic connection of a freshly installed, signed-out browser extension to the unlocked web panel in the same browser profile. The extension generates a one-time X-Wing key pair; the panel asks Identity for a one-time grant bound to that key; Identity seals the grant secret to the extension key; the panel seals the MasterKey and the Secret Key to the same key; the extension redeems the grant for its own device session. No click, password or second factor. The backend never receives the MasterKey, the Secret Key or the material envelope.",
+  "reuses": {
+    "recipientKey": "X-Wing (draft-connolly-cfrg-xwing-kem-10) key pair from a 32-byte CSPRNG seed, generated exactly like identity-kdf v3 devicePairing; 1216-byte public key",
+    "browserRoute": "Chromium externally_connectable Port authorized from browser-authored sender metadata, as in shared-unlock (docs/SHARED-UNLOCK-CONNECTIONS.md of the extension); a separate Port name and state machine",
+    "transcriptEncoding": "shared-unlock v2 length-prefixed field encoding",
+    "keyContext": "shared-unlock/v2/key-context.json (palladin.shared-unlock.key-context.v1) unchanged",
+    "session": "the receiver's own independent refresh lineage, issued like the shared-unlock commit and the QR sign-in claim, inheriting the source session's second-factor assurance",
+    "revocation": "existing POST api/auth/logout with the extension's own tokens; no new endpoint",
+    "secretKeyStorage": "identity-kdf v3 browserNonExtractableWrapper"
+  },
+  "scope": {
+    "platforms": "Chromium MV3 only. Firefox and Safari do not connect automatically and keep ordinary sign-in; their adapters are separate future work.",
+    "notCovered": [
+      "an extension that already holds a session or a stored account (multiple accounts: CVT-741)",
+      "shared unlock of an already signed-in extension (CVT-583)",
+      "connection across browsers, profiles or devices"
+    ]
+  },
+  "trustBoundary": {
+    "panelOrigin": "The extension's active connection configuration (build environment or extension-owned Settings) defines the only accepted panel origin. It must equal the browser-authored port.sender.origin; a message value is never authority.",
+    "extensionId": "The panel's build configuration (production Chrome Web Store ID ecejlpkceehnckgenjafoppffmbmmagf; other builds from their configuration) defines the only extension the panel connects to. chrome.runtime.connect routes only to that ID, so the panel never delivers material to another extension; the extension compares extensionId with chrome.runtime.id.",
+    "approvedResidualRisk": "Product-owner decision 2026-09-10: manually substituting an extension with the same ID or copying the browser profile is client compromise outside this protection.",
+    "noClickRationale": "A script that controls the unlocked panel document already holds the MasterKey and the Secret Key in memory, so an automatic answer does not widen the attack surface. Pages at other origins cannot open the route or pass the sender check. A different account signed in to the panel of the same browser profile is mitigated by the visible e-mail and the 'Not my account' disconnect."
+  },
+  "channel": {
+    "transport": "The unlocked panel's top-level document calls chrome.runtime.connect(configuredExtensionId, { name: \"palladin.extension-connect.v1\" }). The Chromium manifest already declares externally_connectable matches <all_urls> for shared unlock; routing grants no authority.",
+    "whyNotPostMessage": "window.postMessage cannot prove the extension ID to the panel and reaches every script in the page; a page cannot initiate towards an extension except through externally_connectable. The extension still initiates the transfer: the panel only offers a route and never sends material before the extension's request.",
+    "extensionAcceptsPortOnlyIf": [
+      "port.name equals palladin.extension-connect.v1",
+      "port.sender.id is absent (a web page, not another extension)",
+      "port.sender.origin equals the active configuration's panel origin exactly, including scheme and port",
+      "port.sender.frameId is 0, port.sender.tab is present and port.sender.documentLifecycle is active",
+      "port.sender.documentId is captured; before every dispatch and before installing the session the extension confirms through chrome.webNavigation.getFrame that the tab's top frame still has that documentId at that origin; navigation, bfcache or tab replacement retires the route"
+    ],
+    "panelOpensPortOnlyIf": "the panel is signed in and unlocked, the document is the top-level window at its own origin, not prerendering and not in bfcache, and the build configures an extension ID",
+    "panelTriggers": [
+      "transition to unlocked",
+      "pageshow and visibilitychange to visible",
+      "a wake hint",
+      "after a disconnect that was not preceded by unavailable or ack: reconnect after 1 s, doubling to at most 30 s"
+    ],
+    "panelLimits": "One open Port per document. After unavailable or ack the panel does not reconnect until its next transition to unlocked. A document creates at most 3 grants per unlock. Lock, logout, account or organization switch and pagehide close the Port and abandon any attempt.",
+    "wakeHint": {
+      "message": { "type": "palladin.extension-connect.wake.v1" },
+      "sender": "After the tutorial completes, and when 'Open panel' focuses an existing panel tab, the extension worker may run a fixed function in the top frame of each tab whose browser-reported URL origin equals the configured panel origin: window.postMessage(message, configuredPanelOrigin).",
+      "receiver": "The panel accepts only event.source === window, event.origin === its own origin and an object with exactly the field type equal to this value. It is only a trigger, rate-limited to one connection attempt per 2 seconds, and carries no data or authority.",
+      "permissionGate": "The extension must not add a manifest permission for the wake hint without a separate security review. Where the existing permissions cannot reach an already open tab, the panel triggers above still connect."
+    },
+    "extensionState": {
+      "eligible": "no session, no stored account and no Secret Key device wrapper entry, tutorial completed, not paused by an in-progress manual sign-in",
+      "notReady": "eligible except that the tutorial is not complete: keep the Port open without messages and send request when the tutorial completes",
+      "ineligible": "any other state, including a signed-in or locked account: send unavailable and disconnect",
+      "singleAttempt": "At most one request is outstanding across all Ports. Other eligible Ports stay silent until it ends; after success each of them receives unavailable."
+    }
+  },
+  "messages": {
+    "rule": "JSON objects with exactly the listed fields and values in the listed formats. A message of an unexpected type, at an unexpected stage, with a missing or unknown field or a noncanonical encoding ends the attempt and closes the Port. Port disconnect at any stage cancels the attempt; both sides wipe one-time keys and material.",
+    "hello": {
+      "direction": "panel-to-extension",
+      "fields": ["type", "protocol", "apiOrigin", "accountId"],
+      "rules": [
+        "first message on the Port, sent immediately after connect",
+        "protocol equals palladin.extension-connect.v1; apiOrigin is the panel's configured API origin; the extension sends unavailable if it differs from its own configured API origin (environment-mismatch)",
+        "accountId is an unauthenticated hint used only to skip an account the user declined with 'Not my account'; it is never a binding"
+      ]
+    },
+    "request": {
+      "direction": "extension-to-panel",
+      "fields": ["type", "connectNonce", "recipientPublicKey"],
+      "rules": [
+        "sent only in the eligible state after hello, at most once per Port",
+        "connectNonce: 32 CSPRNG bytes; recipientPublicKey: a fresh RAM-only X-Wing key generated for this request",
+        "the extension waits at most 30 seconds for offer, then wipes the key pair and disconnects"
+      ]
+    },
+    "unavailable": {
+      "direction": "extension-to-panel",
+      "fields": ["type"],
+      "rules": ["sent instead of request when the extension is ineligible, the environment differs, the hinted account was declined, or after another Port completed; the extension then disconnects"]
+    },
+    "offer": {
+      "direction": "panel-to-extension",
+      "fields": ["type", "envelope"],
+      "rules": ["sent exactly once per request, only while the panel is still unlocked; envelope has exactly the envelope fields"]
+    },
+    "ack": {
+      "direction": "extension-to-panel",
+      "fields": ["type", "connectNonce"],
+      "rules": [
+        "sent only after the extension installed its own session and keys",
+        "the panel shows the toast 'Extension connected' / 'Wtyczka połączona' once, only for the connectNonce of its outstanding request, then closes the Port",
+        "a lost ack never retries the transfer and never undoes the extension's session"
+      ]
+    }
+  },
+  "context": {
+    "fields": ["grantId", "accountId", "organizationId", "apiOrigin", "webOrigin", "extensionId", "connectNonce", "keyContextDigest", "issuedAtMs", "expiresAtMs"],
+    "formats": {
+      "grantId": "server-issued UUID, lowercase 8-4-4-4-12",
+      "accountId": "UUID of the panel session's user, lowercase",
+      "organizationId": "UUID of the panel session's organization, lowercase",
+      "apiOrigin": "exact serialized origin of the Identity API, at most 256 characters; HTTPS, or HTTP only for loopback",
+      "webOrigin": "exact serialized panel origin, same rules",
+      "extensionId": "Chromium extension ID: exactly 32 characters a-p",
+      "connectNonce": "32 bytes, canonical unpadded base64url",
+      "keyContextDigest": "SHA-256 of the shared-unlock key-context v1 descriptor of the account, 32 bytes, canonical unpadded base64url",
+      "issuedAtMs": "Identity issuance time, integer Unix milliseconds",
+      "expiresAtMs": "issuedAtMs + 60000"
+    }
+  },
+  "envelope": {
+    "fields": ["protocol", "suite", "context", "grantKemCiphertext", "grantCiphertext", "materialKemCiphertext", "materialCiphertext"],
+    "encoding": "Each transcript part is UTF-8 preceded by its unsigned 32-bit big-endian byte length. Integers are canonical unsigned decimal ASCII; binary values are canonical unpadded base64url strings. No separators or padding.",
+    "grant": {
+      "sealedBy": "Identity, at issuance, with fresh CSPRNG encapsulation randomness",
+      "transcript": "lp(protocol) || lp(suite) || lp(ASCII grant) || lp(each context field in listed order) || lp(recipientPublicKey) || lp(grantKemCiphertext)",
+      "key": "HKDF-SHA-256(ikm = X-Wing shared secret, salt = SHA-256(transcript), info = ASCII(palladin.extension-connect.v1/grant), length = 32)",
+      "aead": "XChaCha20-Poly1305-IETF, 24-byte all-zero nonce (single-use key), AAD = SHA-256(transcript)",
+      "plaintext": "grantSecret[32]",
+      "sizes": { "grantKemCiphertextBytes": 1120, "grantCiphertextBytes": 48 }
+    },
+    "material": {
+      "sealedBy": "the unlocked panel, after issuance, with fresh CSPRNG encapsulation randomness, inside the shared crypto core",
+      "transcript": "lp(protocol) || lp(suite) || lp(ASCII material) || lp(each context field in listed order) || lp(recipientPublicKey) || lp(grantKemCiphertext) || lp(grantCiphertext) || lp(materialKemCiphertext)",
+      "key": "HKDF-SHA-256(ikm = X-Wing shared secret, salt = SHA-256(transcript), info = ASCII(palladin.extension-connect.v1/material), length = 32)",
+      "aead": "XChaCha20-Poly1305-IETF, 24-byte all-zero nonce (single-use key), AAD = SHA-256(transcript)",
+      "plaintext": "masterKey[32] || accountSecret[32]",
+      "plaintextRules": [
+        "masterKey is the identity-kdf v2 MasterKey that wraps the account's current member private key",
+        "accountSecret is the identity-kdf v2 Account Secret (Secret Key)",
+        "no token, password, AuthCredential, AccountRoot, member private key, Vault key or grant secret belongs in this plaintext"
+      ],
+      "sizes": { "materialKemCiphertextBytes": 1120, "materialCiphertextBytes": 80 }
+    },
+    "domainSeparation": "The labels grant and material, the HKDF infos and the protocol string differ from shared-unlock, qr-sign-in, identity-kdf devicePairing and recoveryChallenge, so no envelope of another protocol and neither half of this envelope is accepted in place of another."
+  },
+  "proofOfPossession": {
+    "rule": "Identity seals grantSecret to the extension's X-Wing key and stores only SHA-256(grantSecret). Redeeming requires grantSecret, which only Identity and the holder of the recipient private key can know. The panel forwards the sealed grant without being able to open it, so an intercepted offer, request or panel memory does not let another client create a session.",
+    "whyNoSigningKey": "A separate hybrid signing key would add a signature-suite key kind and 5 KB per transfer without protecting against a further party: everyone who could learn grantSecret (Identity, the recipient) can already issue or hold the session."
+  },
+  "endpoints": [
+    {
+      "name": "issue",
+      "method": "POST",
+      "path": "api/browser/account/extension-connect/grants",
+      "boundary": "AuthSchemes(JWT bearer) of the panel session, plus the browser boundary of api/browser: exactly one Origin header equal to an allowed web origin and X-Palladin-Browser: 1, otherwise 403 before any state change",
+      "request": "{ apiOrigin, webOrigin, extensionId, connectNonce, recipientPublicKey }",
+      "requestRules": [
+        "webOrigin equals the Origin header, otherwise 403",
+        "recipientPublicKey is exactly 1216 bytes and passes the FIPS 203 ML-KEM encapsulation-key check, otherwise 400",
+        "connectNonce is exactly 32 bytes; extensionId and origins follow the context formats, otherwise 400",
+        "the JWT's session is an active, unrevoked refresh lineage of an active member; otherwise 401",
+        "the account is security version 2 with a palladin-xwing-v1 member key, otherwise 409 extension-connect-unavailable",
+        "rate limit per account: 10 grants per 10 minutes, otherwise 429"
+      ],
+      "response": "200, Cache-Control: no-store: { context, grantKemCiphertext, grantCiphertext }",
+      "rules": [
+        "Identity takes accountId and organizationId from the JWT, never from the request",
+        "the grant stores grantId, SHA-256(grantSecret), accountId, organizationId, the source refresh-session ID, SHA-256(recipientPublicKey), apiOrigin, webOrigin, extensionId, connectNonce, keyContextDigest, issuedAt, expiresAt and state issued",
+        "grantSecret and the X-Wing shared secret never leave Identity's memory unsealed and are never logged"
+      ]
+    },
+    {
+      "name": "redeem",
+      "method": "POST",
+      "path": "api/auth/extension-connect/grants/{grantId}/redeem",
+      "boundary": "AllowAnonymous: the grant secret, readable only with the recipient X-Wing private key, is the only authority; rate-limited per IP",
+      "request": "{ grantSecret }",
+      "responses": {
+        "200": "Cache-Control: no-store: { session, email, context, keyContext }; session is the normal { accessToken, refreshToken, userId, isOnboarded, emailVerified, waitlistDeveloperBenefitStartedAt, waitlistDeveloperBenefitEndsAt } in the body, as for api/auth/login",
+        "400": "missing grantSecret or not exactly 32 canonical bytes",
+        "401": "unknown grantId or SHA-256(grantSecret) differs (constant-time); the grant is unchanged and no state is revealed",
+        "410": "extension-connect-expired at or after expiresAt; extension-connect-consumed when already redeemed, including the loser of a concurrent redeem",
+        "409": "extension-connect-unavailable when the source session was revoked, the membership is no longer active or the current key-context digest differs from the grant's",
+        "429": "rate limit"
+      },
+      "rules": [
+        "the transition issued -> redeemed and the new refresh lineage commit atomically under optimistic concurrency; a grant creates at most one session",
+        "the new session is the extension's own lineage for the grant's account and organization; it inherits the source session's second-factor revision and verification time and never copies or rotates the panel's tokens",
+        "context is the stored grant context; keyContext is the current shared-unlock key-context v1 descriptor whose digest equals context.keyContextDigest; email is the account's current e-mail address",
+        "the response, logs, audit and analytics never contain grantSecret, the envelope or tokens other than this response's own session"
+      ]
+    },
+    {
+      "name": "revoke",
+      "method": "POST",
+      "path": "api/auth/logout",
+      "boundary": "existing endpoint, JWT bearer of the extension's own session",
+      "request": "{ refreshToken } of the extension's own session",
+      "rules": ["revokes only the extension's lineage; the panel session is unaffected, and the panel's logout or lock never revokes the extension session"]
+    }
+  ],
+  "panelRules": [
+    "answer automatically, without user interaction, only while unlocked and only on a Port it opened to its configured extension ID",
+    "validate request: exact fields, connectNonce 32 bytes, recipientPublicKey 1216 bytes",
+    "call issue with its own configured apiOrigin, window.location.origin as webOrigin and its configured extensionId; require that the returned context repeats apiOrigin, webOrigin, extensionId and connectNonce and that accountId and organizationId equal its own session; otherwise abandon. The panel cannot open the sealed grant and forwards it unchanged",
+    "seal the material inside the shared crypto core from its in-memory MasterKey handle and Secret Key; never send tokens, the refresh cookie, the grant secret or any other key",
+    "abandon on lock, logout, account or organization switch, pagehide or Port loss; an abandoned grant simply expires",
+    "the toast is the only panel surface; failures show nothing and never block the panel"
+  ],
+  "extensionRules": [
+    "accept the offer only in the eligible state on the route of its outstanding request",
+    "before any decryption require: exact envelope fields; protocol and suite equal this contract; context.apiOrigin and context.webOrigin equal its active configuration and webOrigin equals port.sender.origin; context.extensionId equals chrome.runtime.id; context.connectNonce equals its own; 0 < expiresAtMs - issuedAtMs <= 60000; context.accountId not declined; binary sizes exact",
+    "open the grant and then the material only with its own key pair and its own recipientPublicKey; any failure wipes the key pair and both plaintexts",
+    "redeem grantSecret over its own TLS request to the configured API",
+    "then require that the response context equals the envelope context field by field, session.userId equals context.accountId, keyContext.accountId equals context.accountId and the SHA-256 of keyContext equals context.keyContextDigest (binding); unwrap keyContext.encryptedPrivateKey with masterKey and require that the derived X-Wing public key equals keyContext.publicKey (member-key-mismatch)",
+    "on any failure after redeem, wipe all material and revoke the new session through api/auth/logout with its tokens",
+    "install the session, MasterKey and member private key in worker memory and the Secret Key in the identity-kdf v3 browser wrapper together through the existing session installer; recheck route, eligibility and cancellation synchronously before publishing",
+    "then send ack and show 'Connected as <email>' with 'Not my account'",
+    "'Not my account' revokes the extension's session through api/auth/logout, wipes keys, deletes the Secret Key wrapper entry of that account, persists the declined accountId as a value-free marker and returns to sign-in; automatic connection skips that account until a manual sign-in succeeds",
+    "the local clock is not an expiry authority; Identity enforces expiresAt"
+  ],
+  "errors": {
+    "shape": "a message or envelope is not exactly its listed fields, or a field is outside its format",
+    "protocol": "protocol or suite differs from this contract, including an envelope of another protocol",
+    "environment-mismatch": "apiOrigin differs from the extension's configured API origin",
+    "origin-mismatch": "webOrigin differs from the configured panel origin or from port.sender.origin",
+    "extension-id-mismatch": "extensionId differs from chrome.runtime.id",
+    "nonce-mismatch": "connectNonce differs from the outstanding request",
+    "lifetime": "expiresAtMs - issuedAtMs is not in 1..60000",
+    "declined-account": "context.accountId is the account the user declined",
+    "public-key": "recipientPublicKey is not exactly 1216 canonical bytes or fails the FIPS 203 encapsulation-key check",
+    "encoding": "another binary field is not canonical unpadded base64url of its exact length",
+    "authentication": "AEAD verification of the grant or the material failed",
+    "binding": "the Identity redeem response differs from the envelope context, the session account or the key-context digest",
+    "member-key-mismatch": "masterKey does not unwrap the authoritative member private key matching keyContext.publicKey",
+    "cancelled": "the Port, route, eligibility or worker state ended the attempt"
+  },
+  "events": {
+    "audit": "Identity may record identity.extension-connect.redeemed with grantId, the new session ID and extensionId; never grantSecret, keys, envelopes or tokens",
+    "analytics": "backend business outcome only, value-free, as be:identity:extension-connected; clients add no outcome event"
+  }
+}

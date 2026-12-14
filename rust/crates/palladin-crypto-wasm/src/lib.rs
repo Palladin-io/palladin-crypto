@@ -8,6 +8,7 @@
 mod asset;
 mod encoding;
 mod entry;
+mod extension_connect;
 mod generators;
 mod handle;
 mod identity;
