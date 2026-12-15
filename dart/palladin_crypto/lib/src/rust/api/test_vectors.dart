@@ -452,3 +452,29 @@ Uint8List encodeKdfContext({required String contextJson}) => RustLib
     .instance
     .api
     .crateApiTestVectorsEncodeKdfContext(contextJson: contextJson);
+
+/// `{ submission, agentSigningKey, agentSigningSecret }` of an Agent submission with a fresh
+/// Agent key; any content is sealed, without the contract rules, so tests can send content an
+/// approver must refuse.
+String buildTestAgentSubmission({
+  required String identityJson,
+  required String approverManifestJson,
+  required String contentJson,
+  String? label,
+  required int agentAccessEpoch,
+}) => RustLib.instance.api.crateApiTestVectorsBuildTestAgentSubmission(
+  identityJson: identityJson,
+  approverManifestJson: approverManifestJson,
+  contentJson: contentJson,
+  label: label,
+  agentAccessEpoch: agentAccessEpoch,
+);
+
+/// The submission signed again by the Agent key after a test edited its fields.
+String resignTestAgentSubmission({
+  required String submissionJson,
+  required List<int> agentSigningSecret,
+}) => RustLib.instance.api.crateApiTestVectorsResignTestAgentSubmission(
+  submissionJson: submissionJson,
+  agentSigningSecret: agentSigningSecret,
+);

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Dart (`palladin_crypto`, `palladin-crypto-frb`): the approver side of Agent Entry Submission,
+  as the wasm facade already exposes it: `assertSubmissionTransportShape`,
+  `openSubmissionAsApprover`, `verifyApproverManifest`, `verifyApproverManifestChain`,
+  `openOwnApproverKeys` (returns `OpenedApproverKeys` with `summary`, `takeMessagePrivateKey()`
+  and `takeSigningSecret()`), `computeApproverSetDigest`, `buildApproverKeySetChange` and
+  `buildFirstApproverKeySet`. Approver and Member private keys cross only as `SecretKeyHandle`s;
+  structured values cross as JSON. No new cryptography.
+- `package:palladin_crypto/test_vectors.dart`: `buildTestAgentSubmission` and
+  `resignTestAgentSubmission` for consumers' tests (host `test-vectors` build only).
+
 ## 0.20.0-rc.2
 
 ### Fixed

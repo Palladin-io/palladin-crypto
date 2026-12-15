@@ -20,6 +20,7 @@ export 'src/rust/api/primitives.dart';
 export 'src/rust/api/protocol.dart';
 export 'src/rust/api/script.dart';
 export 'src/rust/api/search.dart';
+export 'src/rust/api/submission.dart';
 export 'src/rust/api/transfer.dart';
 export 'src/rust/api/vault.dart';
 

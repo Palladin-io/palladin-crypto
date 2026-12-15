@@ -888,3 +888,57 @@ pub fn encode_kdf_context(context_json: String) -> CryptoResult<Vec<u8>> {
     #[cfg(not(feature = "test-vectors"))]
     unavailable()
 }
+
+/// `{ submission, agentSigningKey, agentSigningSecret }` of an Agent submission with a fresh
+/// Agent key; any content is sealed, without the contract rules, so tests can send content an
+/// approver must refuse.
+#[frb(sync)]
+pub fn build_test_agent_submission(
+    identity_json: String,
+    approver_manifest_json: String,
+    content_json: String,
+    label: Option<String>,
+    agent_access_epoch: u32,
+) -> CryptoResult<String> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let built = palladin_crypto::submission_test_vectors::build(
+            &json(&identity_json),
+            &json(&approver_manifest_json),
+            &json(&content_json),
+            label.as_deref(),
+            u64::from(agent_access_epoch),
+        )
+        .map_err(submission_error)?;
+        Ok(serde_json::json!({
+            "submission": built.submission,
+            "agentSigningKey": built.agent_signing_key,
+            "agentSigningSecret": palladin_crypto::encoding::to_base64_url(&built.agent_signing_secret),
+        })
+        .to_string())
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// The submission signed again by the Agent key after a test edited its fields.
+#[frb(sync)]
+pub fn resign_test_agent_submission(
+    submission_json: String,
+    agent_signing_secret: Vec<u8>,
+) -> CryptoResult<String> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let secret = Zeroizing::new(agent_signing_secret);
+        palladin_crypto::submission_test_vectors::resign(&json(&submission_json), &secret)
+            .map(|submission| submission.to_string())
+            .map_err(submission_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+#[cfg(feature = "test-vectors")]
+fn submission_error(code: palladin_crypto::SubmissionError) -> PalladinCryptoException {
+    PalladinCryptoException::new("AgentSubmissionCryptoError", code.code())
+}
