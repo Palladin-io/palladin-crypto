@@ -1,6 +1,6 @@
 {
   "name": "@palladin/crypto-testing",
-  "version": "0.20.0-rc.1",
+  "version": "0.20.0-rc.2",
   "description": "TEST ONLY. The Palladin crypto core built with caller-chosen nonces and randomness, to reproduce protocol fixtures in consumers' tests. Never a production dependency.",
   "license": "Apache-2.0",
   "author": "Patryk Roguszewski <patryk.roguszewski@palladin.io>",
