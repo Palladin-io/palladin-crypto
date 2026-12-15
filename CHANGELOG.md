@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.20.0-rc.1 — unreleased
+## 0.20.0-rc.2
+
+### Fixed
+
+- Release workflow skips an exact version that is already on npm, so a partly failed release can be re-run. rc.1 published only `@palladin/crypto`; rc.2 publishes both packages with the same content.
+
+## 0.20.0-rc.1
 
 ### Added
 
