@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.20.0-rc.1 — unreleased
+
+### Added
+
+- **Extension connect v1** (palladin-protocol `contracts/extension-connect/v1`): a freshly
+  installed browser extension connects to the unlocked web panel. The core implements the
+  `material` half and opens both halves; Identity seals the `grant` half itself.
+  - Panel: `sealExtensionConnectMaterial({ authority, request, issued, masterKey, accountSecret })`
+    takes the MasterKey as a `SecretKeyHandle`, checks the extension's request and that
+    Identity's context repeats the panel's own API origin, web origin, extension ID, account,
+    organization and the request nonce within 60 seconds, and returns the `offer` envelope.
+  - Extension: `createExtensionConnectRecipient()` keeps the one-time X-Wing seed in the core
+    and exposes the `request` message; `open(offer, expected)` checks every context binding
+    against the extension's own configuration, browser sender and nonce, consumes the seed and
+    returns the MasterKey as a handle, the Account Secret and the grant secret.
+    `verifyExtensionConnectRedeem(context, response, masterKey)` binds Identity's redeem
+    response and returns the member private key handle.
+  - `parseExtensionConnectMessage(type, message)` validates `hello`, `request`, `unavailable`
+    and `ack`; errors are `ExtensionConnectError` with the contract code.
+  - `@palladin/crypto-testing`: `sealExtensionConnectGrantWithRandomness`,
+    `sealExtensionConnectMaterialWithRandomness` and `openExtensionConnectOfferWithSeed`.
+
 ## 0.19.0-rc.1 — unreleased
 
 The TypeScript implementation is replaced by the Rust core (`rust/crates/palladin-crypto`)

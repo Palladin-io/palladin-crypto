@@ -14,6 +14,7 @@ import type {
 import type { AgentDiscoveryV1 } from './current-vault-plaintext'
 import { AgentSubmissionCryptoError, type AgentSubmissionErrorCode } from './approver-submission'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
+import { ExtensionConnectError, type ExtensionConnectErrorCode } from './extension-connect'
 
 // No import of the X-Wing suite modules: tests mock them and load this module from the mock.
 const keyWrapperError = (kind: string, detail: string): Error | undefined =>
@@ -291,3 +292,52 @@ export function buildAgentSubmission(input: BuildAgentSubmissionInput): TestAgen
 export function resignAgentSubmission(submission: Record<string, unknown>, agentSigningSecret: Uint8Array): Record<string, unknown> {
   return JSON.parse(call((vectors) => vectors.resignTestAgentSubmission(toCoreJson(submission), agentSigningSecret), submissionError)) as Record<string, unknown>
 }
+
+/** Identity's `[grantKemCiphertext, grantCiphertext]` of extension connect v1 under explicit X-Wing randomness. */
+export function sealExtensionConnectGrantWithRandomness(
+  context: unknown,
+  recipientPublicKey: string,
+  grantSecret: Uint8Array,
+  randomness: Uint8Array,
+): { grantKemCiphertext: string, grantCiphertext: string } {
+  const [grantKemCiphertext, grantCiphertext] = call((vectors) => vectors.extensionConnectSealGrantWithRandomness(
+    toCoreJson(context), recipientPublicKey, grantSecret, randomness), extensionConnectError)
+  return { grantKemCiphertext, grantCiphertext }
+}
+
+/** The panel's extension connect `offer.envelope` from byte keys under explicit X-Wing randomness. */
+export function sealExtensionConnectMaterialWithRandomness(
+  input: { authority: unknown, request: unknown, issued: unknown, masterKey: Uint8Array, accountSecret: Uint8Array },
+  randomness: Uint8Array,
+): unknown {
+  return JSON.parse(call((vectors) => vectors.extensionConnectSealMaterialWithRandomness(
+    toCoreJson(input.authority), toCoreJson(input.request), toCoreJson(input.issued),
+    input.masterKey, input.accountSecret, randomness), extensionConnectError))
+}
+
+/** Opens an extension connect `offer` with a fixed recipient seed and connect nonce; keys as bytes. */
+export function openExtensionConnectOfferWithSeed(
+  seed: Uint8Array,
+  connectNonce: string,
+  offer: unknown,
+  expected: unknown,
+): { context: unknown, grantSecret: string, masterKey: Uint8Array, accountSecret: Uint8Array } {
+  return call((vectors) => {
+    const keys = vectors.ExtensionConnectRecipientKeys.fromSeed(seed, connectNonce)
+    try {
+      const opened = keys.open(toCoreJson(offer), toCoreJson(expected))
+      const masterKey = opened.takeMasterKey()
+      try {
+        return { context: JSON.parse(opened.contextJson), grantSecret: opened.grantSecret, masterKey: masterKey.exportBytes(), accountSecret: opened.accountSecret }
+      } finally {
+        masterKey.free()
+        opened.free()
+      }
+    } finally {
+      keys.free()
+    }
+  }, extensionConnectError)
+}
+
+const extensionConnectError = (kind: string, detail: string): Error | undefined =>
+  kind === 'ExtensionConnectError' ? new ExtensionConnectError(detail as ExtensionConnectErrorCode) : undefined

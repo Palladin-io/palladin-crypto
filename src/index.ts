@@ -192,6 +192,30 @@ export type {
   InjectSessionReady,
 } from './inject-provider-channel'
 export * from './shared-unlock'
+// --- Extension connect (extension-connect v1) ---
+export {
+  EXTENSION_CONNECT_PROTOCOL,
+  EXTENSION_CONNECT_SUITE,
+  EXTENSION_CONNECT_LIFETIME_MS,
+  ExtensionConnectError,
+  parseExtensionConnectMessage,
+  sealExtensionConnectMaterial,
+  createExtensionConnectRecipient,
+  verifyExtensionConnectRedeem,
+} from './extension-connect'
+export type {
+  ExtensionConnectErrorCode,
+  ExtensionConnectContext,
+  ExtensionConnectEnvelope,
+  ExtensionConnectRequest,
+  ExtensionConnectIssueResponse,
+  ExtensionConnectMessageType,
+  ExtensionConnectPanelAuthority,
+  SealExtensionConnectMaterialInput,
+  ExtensionConnectExpected,
+  ExtensionConnectOpened,
+  ExtensionConnectRecipient,
+} from './extension-connect'
 export * from './envelope'
 export * from './portable-sha256'
 export * from './vault-envelope'

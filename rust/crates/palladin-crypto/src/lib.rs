@@ -12,6 +12,7 @@ pub mod device_pairing;
 pub mod encoding;
 pub mod entry_share;
 mod envelope;
+pub mod extension_connect;
 pub mod generators;
 mod grant;
 pub mod grant_producer;
