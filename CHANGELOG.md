@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.0-rc.1
+
+### Added
+
+- Entry type `passkey` in MemberSecret, MemberIndex and AgentDiscovery (`docs/passkeys.md`).
+  MemberIndex carries the account in `username` and the rpId in `urlDomain`; AgentDiscovery offers
+  only `inject`. Releases before this one read such an Entry as `unsupported`. GrantPayload v1-v3,
+  Script references, FULL-grant delivery and `palladin.entry-share.v1` refuse it, and
+  `onGrantValue` is never valid for it.
+- `createPasskey`, `signPasskeyAssertion`, `selectPasskeyAlgorithm`, `normalizePasskeyPrivateKey`
+  and `PasskeyError`; in Dart `passkeyCreate`, `passkeySign`, `passkeySelectAlgorithm` and
+  `passkeyNormalizePrivateKey`. WebAuthn registration and assertion with ML-DSA-65 (-49, preferred
+  whenever the service lists it) or ES256 (-7). Checking the origin and the rpId against it is the
+  caller's duty.
+- `@palladin/crypto-testing` and `package:palladin_crypto/test_vectors.dart`: the same operations
+  with a fixed credential ID, key and ML-DSA randomness.
+- Shared vectors `vectors/local/passkey-v1`.
+
+### Changed
+
+- The `entryType` of the GrantPayload types is `GrantEntryTypeName`, which has no `passkey`.
+- The Rust core depends on `p256` (RustCrypto).
+
 ## 0.20.0-rc.4
 
 ### Added

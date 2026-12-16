@@ -1,10 +1,11 @@
 //! Schemas of the canonical Vault plaintext contract (zod-equivalent, strict objects).
 
 use serde_json::{Map, Value, json};
+use zeroize::Zeroizing;
 
 use crate::js_value::defined;
 
-use super::js::{is_nfc, js_length, js_sort, js_trim, safe_integer};
+use super::js::{canonical, is_nfc, js_length, js_sort, js_trim, safe_integer};
 use super::{PlaintextError, sign_in};
 
 pub const AGENT_FIELD_ACCESS: [&str; 5] = [
@@ -14,7 +15,9 @@ pub const AGENT_FIELD_ACCESS: [&str; 5] = [
     "onGrantDerived",
     "onGrantRuntime",
 ];
-const ENTRY_TYPES: [&str; 4] = ["key", "credential", "script", "creditCard"];
+const ENTRY_TYPES: [&str; 5] = ["key", "credential", "script", "creditCard", "passkey"];
+/// A passkey is used by its holder, never read: no GrantPayload version carries one.
+const GRANT_ENTRY_TYPES: [&str; 4] = ["key", "credential", "script", "creditCard"];
 /// What a read reports for an Entry type added after this core was released.
 pub const UNSUPPORTED_ENTRY_TYPE: &str = "unsupported";
 const TOTP_ALGORITHMS: [&str; 3] = ["SHA1", "SHA256", "SHA512"];
@@ -507,8 +510,60 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
             nullable(&object["notes"], value_any)?;
             custom_fields(&object["customFields"])
         }
+        "passkey" => passkey_content(value),
         _ => fail(),
     }
+}
+
+const MAX_FIDO2_EXTENSIONS_BYTES: usize = 16 * 1024;
+
+fn base64_url(value: &Value, min: usize, max: usize) -> Checked {
+    let length = crate::encoding::from_base64_url(string(value)?, Some(max))
+        .map_err(|_| PlaintextError::Schema)?
+        .len();
+    ensure(length >= min)
+}
+
+pub(crate) fn passkey_content(value: &Value) -> Checked {
+    let object = strict(
+        value,
+        &[
+            "credentialId",
+            "rpId",
+            "rpName",
+            "userHandle",
+            "username",
+            "userDisplayName",
+            "algorithm",
+            "privateKey",
+            "createdAt",
+            "notes",
+            "customFields",
+        ],
+        &["fido2Extensions"],
+    )?;
+    base64_url(&object["credentialId"], 16, 1023)?;
+    ensure(
+        object["rpId"]
+            .as_str()
+            .is_some_and(crate::passkey::is_rp_id),
+    )?;
+    nullable(&object["rpName"], |name| value_text(name, 0, 256))?;
+    nullable(&object["userHandle"], |handle| base64_url(handle, 1, 64))?;
+    value_any(&object["username"])?;
+    nullable(&object["userDisplayName"], value_any)?;
+    ensure(crate::passkey::has_valid_private_key(value))?;
+    if let Some(extensions) = defined(object.get("fido2Extensions")) {
+        ensure(extensions.is_object())?;
+        json_value(extensions)?;
+        let encoded = Zeroizing::new(canonical(extensions)?);
+        ensure(encoded.len() <= MAX_FIDO2_EXTENSIONS_BYTES)?;
+    }
+    nullable(&object["createdAt"], |instant| {
+        ensure(instant.as_str().is_some_and(crate::submission::is_instant))
+    })?;
+    nullable(&object["notes"], value_any)?;
+    custom_fields(&object["customFields"])
 }
 
 pub(super) fn validate_member_secret(value: &mut Value) -> Checked {
@@ -592,7 +647,7 @@ fn builtin_fields(entry_type: &str) -> &'static [&'static str] {
             "script.refs",
             "notes",
         ],
-        _ => &[
+        "creditCard" => &[
             "memberLabel",
             "agentLabel",
             "description",
@@ -606,16 +661,38 @@ fn builtin_fields(entry_type: &str) -> &'static [&'static str] {
             "creditCard.billingAddress",
             "notes",
         ],
+        "passkey" => &[
+            "memberLabel",
+            "agentLabel",
+            "description",
+            "icon",
+            "color",
+            "entryType",
+            "passkey.credentialId",
+            "passkey.rpId",
+            "passkey.rpName",
+            "passkey.userHandle",
+            "passkey.username",
+            "passkey.userDisplayName",
+            "passkey.algorithm",
+            "passkey.privateKey",
+            "passkey.createdAt",
+            "notes",
+        ],
+        _ => &[],
     }
 }
 
-fn allowed_builtin_access(field: &str) -> Option<&'static [&'static str]> {
+fn allowed_builtin_access(entry_type: &str, field: &str) -> Option<&'static [&'static str]> {
     Some(match field {
-        "memberLabel" | "icon" | "color" | "creditCard.cvv" => &["never"],
+        "memberLabel" | "icon" | "color" | "creditCard.cvv" | "passkey.fido2Extensions" => {
+            &["never"]
+        }
         "agentLabel" | "entryType" | "description" => &["never", "discovery"],
         "key.value" | "key.url" | "credential.password" | "credential.url" => {
             &["never", "onGrantValue"]
         }
+        "notes" if entry_type == "passkey" => &["never", "onGrantRuntime"],
         "notes" => &["never", "onGrantValue", "onGrantRuntime"],
         "credential.username" | "credential.urlDomain" => &["never", "discovery", "onGrantValue"],
         "credential.totp" => &["never", "onGrantDerived"],
@@ -625,7 +702,15 @@ fn allowed_builtin_access(field: &str) -> Option<&'static [&'static str]> {
         | "creditCard.cardNumber"
         | "creditCard.expiryMonth"
         | "creditCard.expiryYear"
-        | "creditCard.billingAddress" => &["never", "onGrantRuntime"],
+        | "creditCard.billingAddress"
+        | "passkey.credentialId"
+        | "passkey.rpName"
+        | "passkey.userHandle"
+        | "passkey.userDisplayName"
+        | "passkey.algorithm"
+        | "passkey.privateKey"
+        | "passkey.createdAt" => &["never", "onGrantRuntime"],
+        "passkey.rpId" | "passkey.username" => &["never", "discovery", "onGrantRuntime"],
         _ => return None,
     })
 }
@@ -647,6 +732,9 @@ fn assert_policy(secret: &Value) -> Checked {
         .collect();
     if entry_type == "creditCard" && defined(content.get("cvv")).is_some() {
         required.push("creditCard.cvv".into());
+    }
+    if entry_type == "passkey" && defined(content.get("fido2Extensions")).is_some() {
+        required.push("passkey.fido2Extensions".into());
     }
     if entry_type == "key" && content["url"].is_string() {
         required.push("key.url".into());
@@ -706,7 +794,7 @@ fn assert_policy(secret: &Value) -> Checked {
                 sign_in::SIGN_IN_FIELD_TYPE => sign_in::allowed_access(entry_type, custom),
                 "totp" => &["never", "onGrantDerived"],
                 "text" | "multiline" | "concealed"
-                    if matches!(entry_type, "script" | "creditCard") =>
+                    if matches!(entry_type, "script" | "creditCard" | "passkey") =>
                 {
                     &["never", "onGrantRuntime"]
                 }
@@ -716,7 +804,7 @@ fn assert_policy(secret: &Value) -> Checked {
                 "text" | "multiline" => &["never", "discovery", "onGrantValue"],
                 _ => &["never"],
             }),
-            None => allowed_builtin_access(field),
+            None => allowed_builtin_access(entry_type, field),
         };
         if !allowed.is_some_and(|allowed| mode.as_str().is_some_and(|mode| allowed.contains(&mode)))
         {
@@ -857,11 +945,11 @@ fn agent_discovery_shape(value: &mut Value) -> Checked {
 }
 
 /// `grantPayloadSchema` (or its v2 and v3 extensions) without the registered-field rules; only
-/// v3 fields may carry a `label`.
+/// v3 fields may carry a `label`. Refuses a passkey.
 pub(super) fn validate_grant_payload_shape(value: &Value, schema: &str) -> Checked {
     let object = strict(value, &["schema", "entryType", "fields"], &[])?;
     literal(&object["schema"], schema)?;
-    one_of(&object["entryType"], &ENTRY_TYPES)?;
+    one_of(&object["entryType"], &GRANT_ENTRY_TYPES)?;
     let optional: &[&str] = if schema == "palladin.grant-payload.v3" {
         &["label"]
     } else {

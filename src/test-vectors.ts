@@ -11,9 +11,10 @@ import { decodeOpenedScriptPackage } from './script-execution-opened'
 import type {
   OpenedScriptExecutionPackageV1, ScriptExecutionEncryptedPackageV1, ScriptExecutionPackageExpectedContextV1,
 } from './script-execution'
-import type { ReadAgentDiscoveryV1 } from './current-vault-plaintext'
+import type { MemberSecretV1, ReadAgentDiscoveryV1 } from './current-vault-plaintext'
 import type { CanonicalEntryEnvelopes, EntryCryptoCoordinates } from './entry-protocol'
 import { AgentSubmissionCryptoError, type AgentSubmissionErrorCode } from './approver-submission'
+import { decodeCreatedPasskey, decodePasskeyAssertion, passkeyError, type CreatedPasskey, type CreatePasskeyInput, type PasskeyAssertion } from './passkey'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { ExtensionConnectError, type ExtensionConnectErrorCode } from './extension-connect'
 
@@ -357,3 +358,18 @@ export function openExtensionConnectOfferWithSeed(
 
 const extensionConnectError = (kind: string, detail: string): Error | undefined =>
   kind === 'ExtensionConnectError' ? new ExtensionConnectError(detail as ExtensionConnectErrorCode) : undefined
+
+/** `createPasskey` with a fixed 32-byte credential ID and PKCS#8 key. */
+export function createPasskeyWithRandomness(input: CreatePasskeyInput, credentialId: Uint8Array, privateKey: Uint8Array): CreatedPasskey {
+  return decodeCreatedPasskey(call((vectors) => vectors.passkeyCreateWithRandomness(toCoreJson(input), credentialId, privateKey), passkeyError), fromBase64Url)
+}
+
+/** `signPasskeyAssertion` with fixed ML-DSA randomness; 32 zero bytes is the FIPS 204 deterministic variant. */
+export function signPasskeyAssertionWithRandomness(
+  secret: MemberSecretV1,
+  expectedRpId: string,
+  clientDataHash: Uint8Array,
+  randomness: Uint8Array,
+): PasskeyAssertion {
+  return decodePasskeyAssertion(call((vectors) => vectors.passkeySignWithRandomness(toCoreJson(secret), expectedRpId, clientDataHash, randomness), passkeyError), fromBase64Url)
+}

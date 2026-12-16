@@ -8,11 +8,11 @@ use zeroize::Zeroizing;
 
 use super::error::{CryptoResult, PalladinCryptoException};
 
-fn json(text: &str) -> Value {
+pub(super) fn json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or(Value::Null)
 }
 
-fn plaintext_error(error_value: PlaintextError) -> PalladinCryptoException {
+pub(super) fn plaintext_error(error_value: PlaintextError) -> PalladinCryptoException {
     let kind = match &error_value {
         PlaintextError::Schema => "PlaintextSchemaError",
         PlaintextError::InvalidJson | PlaintextError::DuplicateProperty(_) => "SyntaxError",

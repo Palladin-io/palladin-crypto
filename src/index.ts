@@ -312,6 +312,20 @@ export type {
 } from './shared-unlock-identity-proof'
 export * from './shared-unlock-key-context'
 
+export {
+  PasskeyError,
+  createPasskey,
+  normalizePasskeyPrivateKey,
+  selectPasskeyAlgorithm,
+  signPasskeyAssertion,
+} from './passkey'
+export type {
+  CreatePasskeyInput,
+  CreatedPasskey,
+  PasskeyAlgorithm,
+  PasskeyAssertion,
+  PasskeyErrorCode,
+} from './passkey'
 export * from './entry-share'
 export * from './entry-share-selection'
 export * from './entry-share-link'

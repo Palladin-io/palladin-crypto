@@ -470,6 +470,30 @@ String buildTestAgentSubmission({
   agentAccessEpoch: agentAccessEpoch,
 );
 
+/// `passkeyCreate` with a fixed credential ID and PKCS#8 key.
+String passkeyCreateForVectors({
+  required String inputJson,
+  required List<int> credentialId,
+  required List<int> privateKey,
+}) => RustLib.instance.api.crateApiTestVectorsPasskeyCreateForVectors(
+  inputJson: inputJson,
+  credentialId: credentialId,
+  privateKey: privateKey,
+);
+
+/// `passkeySign` with fixed ML-DSA randomness; 32 zero bytes is the FIPS 204 deterministic variant.
+String passkeySignForVectors({
+  required String secretJson,
+  required String expectedRpId,
+  required List<int> clientDataHash,
+  required List<int> randomness,
+}) => RustLib.instance.api.crateApiTestVectorsPasskeySignForVectors(
+  secretJson: secretJson,
+  expectedRpId: expectedRpId,
+  clientDataHash: clientDataHash,
+  randomness: randomness,
+);
+
 /// The submission signed again by the Agent key after a test edited its fields.
 String resignTestAgentSubmission({
   required String submissionJson,

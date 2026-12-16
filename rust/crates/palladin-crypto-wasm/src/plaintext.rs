@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 use crate::error;
 use crate::protocol::json;
 
-fn plaintext_error(error_value: PlaintextError) -> JsError {
+pub(crate) fn plaintext_error(error_value: PlaintextError) -> JsError {
     error(error_value.js_kind(), error_value)
 }
 

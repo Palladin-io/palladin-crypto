@@ -21,6 +21,7 @@ The iOS and Android builds of `palladin_crypto` link
 | `arrayvec` | `0.7.9` | MIT OR Apache-2.0 | `769f80b5bcb4`, `92c666480f81` |
 | `atomic` | `0.5.3` | Apache-2.0/MIT | `769f80b5bcb4`, `8d1f81ea4e87` |
 | `backtrace` | `0.3.77` | MIT OR Apache-2.0 | `769f80b5bcb4`, `84e1bbfebd74` |
+| `base16ct` | `1.0.0` | Apache-2.0 OR MIT | `59013a5c8d3a`, `37ddaab5dc31` |
 | `base64` | `0.22.1` | MIT OR Apache-2.0 | `769f80b5bcb4`, `6a8da4c78c72` |
 | `base64ct` | `1.8.3` | Apache-2.0 OR MIT | `59013a5c8d3a`, `79697635de72` |
 | `bip39` | `2.2.2` | CC0-1.0 | `6d489af62926` |
@@ -35,11 +36,14 @@ The iOS and Android builds of `palladin_crypto` link
 | `chacha20poly1305` | `0.10.1` | Apache-2.0 OR MIT | `59013a5c8d3a`, `e90ad0f8f6fe` |
 | `cipher` | `0.4.4` | MIT OR Apache-2.0 | `59013a5c8d3a`, `92f01fc7ca90` |
 | `cmov` | `0.5.4` | Apache-2.0 OR MIT | `58d1e17ffe51`, `a1aa15c3898d` |
+| `const-oid` | `0.10.3` | Apache-2.0 OR MIT | `59013a5c8d3a`, `ea753cf1e3ec` |
 | `const-oid` | `0.9.6` | Apache-2.0 OR MIT | `59013a5c8d3a`, `045a1c4f9aa0` |
+| `cpubits` | `0.1.1` | MIT OR Apache-2.0 | `59013a5c8d3a`, `34a493355890` |
 | `cpufeatures` | `0.2.17` | MIT OR Apache-2.0 | `59013a5c8d3a`, `6334e52844d6` |
 | `cpufeatures` | `0.3.1` | MIT OR Apache-2.0 | `59013a5c8d3a`, `ea753cf1e3ec` |
 | `crypto_box` | `0.9.1` | Apache-2.0 OR MIT | `59013a5c8d3a`, `6b118915d98a` |
 | `crypto_secretbox` | `0.1.1` | Apache-2.0 OR MIT | `59013a5c8d3a`, `282b5e566e85` |
+| `crypto-bigint` | `0.7.12` | Apache-2.0 OR MIT | `59013a5c8d3a`, `d9479c49b689` |
 | `crypto-common` | `0.1.7` | MIT OR Apache-2.0 | `59013a5c8d3a`, `692b1604961d` |
 | `crypto-common` | `0.2.2` | MIT OR Apache-2.0 | `59013a5c8d3a`, `dec912e37f88` |
 | `ctutils` | `0.4.9` | Apache-2.0 OR MIT | `58d1e17ffe51`, `44924708b169` |
@@ -49,13 +53,17 @@ The iOS and Android builds of `palladin_crypto` link
 | `dashmap` | `5.5.3` | MIT | `3ce3cce00b62` |
 | `delegate-attr` | `0.3.1` | MIT | `f28e674504e9` |
 | `der` | `0.7.10` | Apache-2.0 OR MIT | `59013a5c8d3a`, `6b118915d98a` |
+| `der` | `0.8.3` | Apache-2.0 OR MIT | `59013a5c8d3a`, `ea753cf1e3ec` |
 | `deranged` | `0.5.9` | MIT OR Apache-2.0 | `06c9885a0128`, `1b66e3be6894` |
 | `digest` | `0.10.7` | MIT OR Apache-2.0 | `59013a5c8d3a`, `9c5127ab88e8` |
 | `digest` | `0.11.3` | MIT OR Apache-2.0 | `59013a5c8d3a`, `c8d7f4fd612a` |
 | `displaydoc` | `0.2.7` | MIT OR Apache-2.0 | `769f80b5bcb4`, `30fefc3a7d6a` |
+| `ecdsa` | `0.17.1` | Apache-2.0 OR MIT | `590ef014e22b`, `44280199f723` |
 | `ed25519-dalek` | `2.2.0` | BSD-3-Clause | `d2778eb7f5d0` |
 | `ed25519` | `2.2.3` | Apache-2.0 OR MIT | `590ef014e22b`, `7d9f551458e8` |
+| `elliptic-curve` | `0.14.3` | Apache-2.0 OR MIT | `59013a5c8d3a`, `167a0e9bab10` |
 | `env_filter` | `0.1.4` | MIT OR Apache-2.0 | `c5accbbd8546`, `4498464c2864` |
+| `ff` | `0.14.0` | MIT/Apache-2.0 | `769f80b5bcb4`, `a241ea2c0d63` |
 | `flutter_rust_bridge_macros` | `2.13.0` | MIT | none shipped |
 | `flutter_rust_bridge` | `2.13.0` | MIT | none shipped |
 | `form_urlencoded` | `1.2.3` | MIT OR Apache-2.0 | `769f80b5bcb4`, `33ed9a8ecf55` |
@@ -72,11 +80,13 @@ The iOS and Android builds of `palladin_crypto` link
 | `getrandom` | `0.2.17` | MIT OR Apache-2.0 | `2f7ce0f0ada1`, `478d530cbce7` |
 | `getrandom` | `0.4.4` | MIT OR Apache-2.0 | `2f7ce0f0ada1`, `94b1870d380c` |
 | `gimli` | `0.34.0` | MIT OR Apache-2.0 | `769f80b5bcb4`, `033a9383ff21` |
+| `group` | `0.14.0` | MIT/Apache-2.0 | `769f80b5bcb4`, `30fefc3a7d6a` |
 | `hashbrown` | `0.14.5` | MIT OR Apache-2.0 | `769f80b5bcb4`, `ae9791f02f2b` |
 | `hex-conservative` | `0.2.3` | CC0-1.0 | `6d489af62926` |
 | `hex` | `0.4.3` | MIT OR Apache-2.0 | `c5accbbd8546`, `9dde4a6ad496` |
 | `hkdf` | `0.12.4` | MIT OR Apache-2.0 | `59013a5c8d3a`, `2ab57d98da83` |
 | `hmac` | `0.12.1` | MIT OR Apache-2.0 | `59013a5c8d3a`, `9c5127ab88e8` |
+| `hmac` | `0.13.0` | MIT OR Apache-2.0 | `59013a5c8d3a`, `9c5127ab88e8` |
 | `hybrid-array` | `0.4.15` | MIT OR Apache-2.0 | `59013a5c8d3a`, `a1aa15c3898d` |
 | `icu_collections` | `2.4.0` | Unicode-3.0 | `cde87abe221f` |
 | `icu_locale_core` | `2.4.0` | Unicode-3.0 | `cde87abe221f` |
@@ -106,19 +116,24 @@ The iOS and Android builds of `palladin_crypto` link
 | `miniz_oxide` | `0.9.1` | MIT OR Zlib OR Apache-2.0 | `7427abc63036`, `0cec06e0e55f`, `ac9859ce4e9a`, `eac3911cc3d4` |
 | `num_cpus` | `1.17.0` | MIT OR Apache-2.0 | `769f80b5bcb4`, `8502803cebb3` |
 | `num-conv` | `0.2.2` | MIT OR Apache-2.0 | `0cec06e0e55f`, `4d83b119f786` |
+| `num-traits` | `0.2.19` | MIT OR Apache-2.0 | `769f80b5bcb4`, `14435fbcd271` |
 | `object` | `0.40.0` | Apache-2.0 OR MIT | `769f80b5bcb4`, `3526044d67fd` |
 | `once_cell` | `1.21.4` | MIT OR Apache-2.0 | `769f80b5bcb4`, `30fefc3a7d6a` |
 | `opaque-debug` | `0.3.1` | MIT OR Apache-2.0 | `59013a5c8d3a`, `7873dbb4b866` |
 | `oslog` | `0.2.0` | MIT | `b544f92694ba` |
+| `p256` | `0.14.0` | Apache-2.0 OR MIT | `59013a5c8d3a`, `167a0e9bab10` |
 | `parking_lot_core` | `0.9.12` | MIT OR Apache-2.0 | `769f80b5bcb4`, `8d1f81ea4e87` |
 | `password-hash` | `0.5.0` | MIT OR Apache-2.0 | `59013a5c8d3a`, `8a87674755ce` |
 | `percent-encoding` | `2.3.2` | MIT OR Apache-2.0 | `769f80b5bcb4`, `7a8093fb4a93` |
 | `pin-project-lite` | `0.2.19` | Apache-2.0 OR MIT | `0cec06e0e55f`, `30fefc3a7d6a` |
 | `pkcs8` | `0.10.2` | Apache-2.0 OR MIT | `59013a5c8d3a`, `6b118915d98a` |
+| `pkcs8` | `0.11.0` | Apache-2.0 OR MIT | `59013a5c8d3a`, `ea753cf1e3ec` |
 | `poly1305` | `0.8.0` | Apache-2.0 OR MIT | `59013a5c8d3a`, `e827371937a1` |
 | `portable-atomic` | `1.15.0` | Apache-2.0 OR MIT | `0cec06e0e55f`, `30fefc3a7d6a` |
 | `potential_utf` | `0.1.6` | Unicode-3.0 | `cde87abe221f` |
 | `powerfmt` | `0.2.1` | MIT OR Apache-2.0 | `583e9c5fd9a9`, `6e972f314e81` |
+| `primefield` | `0.14.0` | Apache-2.0 OR MIT | `59013a5c8d3a`, `d61ccc906880` |
+| `primeorder` | `0.14.0` | Apache-2.0 OR MIT | `59013a5c8d3a`, `8a87674755ce` |
 | `proc-macro2` | `1.0.107` | MIT OR Apache-2.0 | `95bd3988beee`, `30fefc3a7d6a` |
 | `quote` | `1.0.47` | MIT OR Apache-2.0 | `95bd3988beee`, `30fefc3a7d6a` |
 | `rand_core` | `0.10.1` | MIT OR Apache-2.0 | `60fd4b5e1281`, `704f0e5f1c84` |
@@ -127,10 +142,12 @@ The iOS and Android builds of `palladin_crypto` link
 | `regex-automata` | `0.4.19` | MIT OR Apache-2.0 | `769f80b5bcb4`, `14435fbcd271` |
 | `regex-syntax` | `0.8.12` | MIT OR Apache-2.0 | `769f80b5bcb4`, `14435fbcd271` |
 | `regex` | `1.13.2` | MIT OR Apache-2.0 | `769f80b5bcb4`, `14435fbcd271` |
+| `rfc6979` | `0.6.0` | Apache-2.0 OR MIT | `590ef014e22b`, `44280199f723` |
 | `rustc-demangle` | `0.1.28` | MIT/Apache-2.0 | `769f80b5bcb4`, `84e1bbfebd74` |
 | `ryu-js` | `0.2.2` | Apache-2.0 OR BSL-1.0 | `43070e2d4e53`, `8d8291caf1ce` |
 | `salsa20` | `0.10.2` | MIT OR Apache-2.0 | `59013a5c8d3a`, `279d3c68e611` |
 | `scopeguard` | `1.2.0` | MIT OR Apache-2.0 | `769f80b5bcb4`, `1a6aa2616e74` |
+| `sec1` | `0.8.1` | Apache-2.0 OR MIT | `59013a5c8d3a`, `d9479c49b689` |
 | `secrecy` | `0.10.3` | Apache-2.0 OR MIT | `58d1e17ffe51`, `08c5a3f03d65` |
 | `serde_core` | `1.0.229` | MIT OR Apache-2.0 | `95bd3988beee`, `30fefc3a7d6a` |
 | `serde_derive` | `1.0.229` | MIT OR Apache-2.0 | `95bd3988beee`, `30fefc3a7d6a` |
@@ -139,12 +156,15 @@ The iOS and Android builds of `palladin_crypto` link
 | `serde` | `1.0.229` | MIT OR Apache-2.0 | `95bd3988beee`, `30fefc3a7d6a` |
 | `sha1` | `0.10.7` | MIT OR Apache-2.0 | `59013a5c8d3a`, `4031faf6212e` |
 | `sha2` | `0.10.9` | MIT OR Apache-2.0 | `59013a5c8d3a`, `4031faf6212e` |
+| `sha2` | `0.11.3` | MIT OR Apache-2.0 | `59013a5c8d3a`, `535a6aa345e8` |
 | `sha3` | `0.12.0` | MIT OR Apache-2.0 | `59013a5c8d3a`, `a1d3615ce599` |
 | `shake` | `0.1.0` | MIT OR Apache-2.0 | `59013a5c8d3a`, `fab426eeec7a` |
 | `signature` | `2.2.0` | Apache-2.0 OR MIT | `59013a5c8d3a`, `7d9f551458e8` |
+| `signature` | `3.0.0` | Apache-2.0 OR MIT | `59013a5c8d3a`, `44280199f723` |
 | `slab` | `0.4.12` | MIT | `12c7116c4425` |
 | `smallvec` | `1.16.6` | MIT OR Apache-2.0 | `769f80b5bcb4`, `7f194ae45c25` |
 | `spki` | `0.7.3` | Apache-2.0 OR MIT | `59013a5c8d3a`, `07ce2f16212b` |
+| `spki` | `0.8.1` | Apache-2.0 OR MIT | `59013a5c8d3a`, `d9479c49b689` |
 | `sponge-cursor` | `0.1.0` | MIT OR Apache-2.0 | `59013a5c8d3a`, `fab426eeec7a` |
 | `stable_deref_trait` | `1.2.1` | MIT OR Apache-2.0 | `769f80b5bcb4`, `5e05b024f653` |
 | `subtle` | `2.6.1` | BSD-3-Clause | `24fa06d8eae3` |
@@ -166,6 +186,7 @@ The iOS and Android builds of `palladin_crypto` link
 | `utf_types` | `1.0.0` | Apache-2.0 OR MIT | `58d1e17ffe51`, `7dc2f6402447` |
 | `utf8_iter` | `1.1.0` | Apache-2.0 OR MIT | `58d1e17ffe51`, `7dc2f6402447` |
 | `uuid` | `1.29.3` | Apache-2.0 OR MIT | `769f80b5bcb4`, `11cd7e6caed4` |
+| `wnaf` | `0.14.1` | Apache-2.0 OR MIT | `59013a5c8d3a`, `076425e3ad4d` |
 | `writeable` | `0.6.4` | Unicode-3.0 | `cde87abe221f` |
 | `x25519-dalek` | `2.0.1` | BSD-3-Clause | `f7183775eea5` |
 | `yoke-derive` | `0.8.4` | Unicode-3.0 | `cde87abe221f` |
@@ -445,6 +466,37 @@ Applies to: deranged 0.5.9
        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
        See the License for the specific language governing permissions and
        limitations under the License.
+
+## Notice `076425e3ad4d`
+
+Applies to: wnaf 0.14.1
+
+    Copyright (c) 2026 RustCrypto Developers
+    Copyright (c) 2018-2025 `group` crate developers
+
+    Permission is hereby granted, free of charge, to any
+    person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the
+    Software without restriction, including without
+    limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software
+    is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice
+    shall be included in all copies or substantial portions
+    of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+    SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
 
 ## Notice `07ce2f16212b`
 
@@ -831,7 +883,7 @@ Applies to: slab 0.4.12
 
 ## Notice `14435fbcd271`
 
-Applies to: log 0.4.35, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, threadpool 1.8.1
+Applies to: log 0.4.35, num-traits 0.2.19, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, threadpool 1.8.1
 
     Copyright (c) 2014 The Rust Project Developers
 
@@ -884,6 +936,36 @@ Applies to: aho-corasick 1.1.5, byteorder 1.5.1, memchr 2.8.4
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
     THE SOFTWARE.
+
+## Notice `167a0e9bab10`
+
+Applies to: elliptic-curve 0.14.3, p256 0.14.0
+
+    Copyright (c) 2020-2026 RustCrypto Developers
+
+    Permission is hereby granted, free of charge, to any
+    person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the
+    Software without restriction, including without
+    limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software
+    is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice
+    shall be included in all copies or substantial portions
+    of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+    SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
 
 ## Notice `1a6aa2616e74`
 
@@ -1324,7 +1406,7 @@ Applies to: getrandom 0.2.17, getrandom 0.4.4
 
 ## Notice `30fefc3a7d6a`
 
-Applies to: adler2 2.0.1, anyhow 1.0.105, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, pin-project-lite 0.2.19, portable-atomic 1.15.0, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23
+Applies to: adler2 2.0.1, anyhow 1.0.105, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, group 0.14.0, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, pin-project-lite 0.2.19, portable-atomic 1.15.0, proc-macro2 1.0.107, quote 1.0.47, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, zmij 1.0.23
 
     Permission is hereby granted, free of charge, to any
     person obtaining a copy of this software and associated
@@ -1355,6 +1437,36 @@ Applies to: adler2 2.0.1, anyhow 1.0.105, curve25519-dalek-derive 0.1.1, display
 Applies to: form_urlencoded 1.2.3
 
     Copyright (c) 2013-2016 The rust-url developers
+
+    Permission is hereby granted, free of charge, to any
+    person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the
+    Software without restriction, including without
+    limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software
+    is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice
+    shall be included in all copies or substantial portions
+    of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+    SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+
+## Notice `34a493355890`
+
+Applies to: cpubits 0.1.1
+
+    Copyright (c) 2023-2026 The RustCrypto Project Developers
 
     Permission is hereby granted, free of charge, to any
     person obtaining a copy of this software and associated
@@ -1453,6 +1565,37 @@ Applies to: unicode-ident 1.0.27
     not be used in advertising or otherwise to promote the sale, use or other
     dealings in these Data Files or Software without prior written
     authorization of the copyright holder.
+
+## Notice `37ddaab5dc31`
+
+Applies to: base16ct 1.0.0
+
+    Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com)
+    Copyright (c) 2022-2025 The RustCrypto Project Developers
+
+    Permission is hereby granted, free of charge, to any
+    person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the
+    Software without restriction, including without
+    limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software
+    is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice
+    shall be included in all copies or substantial portions
+    of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+    SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
 
 ## Notice `3a036676ec8c`
 
@@ -2168,6 +2311,36 @@ Applies to: allo-isolate 0.1.27, ryu-js 0.2.2
        See the License for the specific language governing permissions and
        limitations under the License.
 
+## Notice `44280199f723`
+
+Applies to: ecdsa 0.17.1, rfc6979 0.6.0, signature 3.0.0
+
+    Copyright (c) 2018-2026 RustCrypto Developers
+
+    Permission is hereby granted, free of charge, to any
+    person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the
+    Software without restriction, including without
+    limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software
+    is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice
+    shall be included in all copies or substantial portions
+    of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+    SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+
 ## Notice `44924708b169`
 
 Applies to: ctutils 0.4.9
@@ -2482,6 +2655,39 @@ Applies to: typenum 1.20.1
     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
     See the License for the specific language governing permissions and
     limitations under the License.
+
+## Notice `535a6aa345e8`
+
+Applies to: sha2 0.11.3
+
+    Copyright (c) 2016-2026 The RustCrypto Project Developers
+    Copyright (c) 2016 Artyom Pavlov
+    Copyright (c) 2009-2013 Mozilla Foundation
+    Copyright (c) 2006-2009 Graydon Hoare
+
+    Permission is hereby granted, free of charge, to any
+    person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the
+    Software without restriction, including without
+    limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software
+    is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice
+    shall be included in all copies or substantial portions
+    of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+    SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
 
 ## Notice `583e9c5fd9a9`
 
@@ -2899,7 +3105,7 @@ Applies to: cmov 0.5.4, ctutils 0.4.9, secrecy 0.10.3, utf8_iter 1.1.0, utf_type
 
 ## Notice `59013a5c8d3a`
 
-Applies to: aead 0.5.2, argon2 0.5.3, base64ct 1.8.3, blake2 0.10.6, block-buffer 0.10.4, block-buffer 0.12.2, chacha20 0.10.2, chacha20 0.9.1, chacha20poly1305 0.10.1, cipher 0.4.4, const-oid 0.9.6, cpufeatures 0.2.17, cpufeatures 0.3.1, crypto-common 0.1.7, crypto-common 0.2.2, crypto_box 0.9.1, crypto_secretbox 0.1.1, der 0.7.10, digest 0.10.7, digest 0.11.3, hkdf 0.12.4, hmac 0.12.1, hybrid-array 0.4.15, inout 0.1.4, keccak 0.2.2, md-5 0.10.6, opaque-debug 0.3.1, password-hash 0.5.0, pkcs8 0.10.2, poly1305 0.8.0, salsa20 0.10.2, sha1 0.10.7, sha2 0.10.9, sha3 0.12.0, shake 0.1.0, signature 2.2.0, spki 0.7.3, sponge-cursor 0.1.0, universal-hash 0.5.1
+Applies to: aead 0.5.2, argon2 0.5.3, base16ct 1.0.0, base64ct 1.8.3, blake2 0.10.6, block-buffer 0.10.4, block-buffer 0.12.2, chacha20 0.10.2, chacha20 0.9.1, chacha20poly1305 0.10.1, cipher 0.4.4, const-oid 0.10.3, const-oid 0.9.6, cpubits 0.1.1, cpufeatures 0.2.17, cpufeatures 0.3.1, crypto-bigint 0.7.12, crypto-common 0.1.7, crypto-common 0.2.2, crypto_box 0.9.1, crypto_secretbox 0.1.1, der 0.7.10, der 0.8.3, digest 0.10.7, digest 0.11.3, elliptic-curve 0.14.3, hkdf 0.12.4, hmac 0.12.1, hmac 0.13.0, hybrid-array 0.4.15, inout 0.1.4, keccak 0.2.2, md-5 0.10.6, opaque-debug 0.3.1, p256 0.14.0, password-hash 0.5.0, pkcs8 0.10.2, pkcs8 0.11.0, poly1305 0.8.0, primefield 0.14.0, primeorder 0.14.0, salsa20 0.10.2, sec1 0.8.1, sha1 0.10.7, sha2 0.10.9, sha2 0.11.3, sha3 0.12.0, shake 0.1.0, signature 2.2.0, signature 3.0.0, spki 0.7.3, spki 0.8.1, sponge-cursor 0.1.0, universal-hash 0.5.1, wnaf 0.14.1
 
                                   Apache License
                             Version 2.0, January 2004
@@ -3105,7 +3311,7 @@ Applies to: aead 0.5.2, argon2 0.5.3, base64ct 1.8.3, blake2 0.10.6, block-buffe
 
 ## Notice `590ef014e22b`
 
-Applies to: ed25519 2.2.3
+Applies to: ecdsa 0.17.1, ed25519 2.2.3, rfc6979 0.6.0
 
                                   Apache License
                             Version 2.0, January 2004
@@ -4109,7 +4315,7 @@ Applies to: miniz_oxide 0.9.1
 
 ## Notice `769f80b5bcb4`
 
-Applies to: addr2line 0.27.1, arrayvec 0.7.9, atomic 0.5.3, backtrace 0.3.77, base64 0.22.1, cfg-if 1.0.5, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, form_urlencoded 1.2.3, gimli 0.34.0, hashbrown 0.14.5, idna 1.1.0, idna_adapter 1.2.2, lazy_static 1.5.1, lock_api 0.4.14, log 0.4.35, num_cpus 1.17.0, object 0.40.0, once_cell 1.21.4, parking_lot_core 0.9.12, percent-encoding 2.3.2, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, rustc-demangle 0.1.28, scopeguard 1.2.0, smallvec 1.16.6, stable_deref_trait 1.2.1, threadpool 1.8.1, url 2.5.9, uuid 1.29.3
+Applies to: addr2line 0.27.1, arrayvec 0.7.9, atomic 0.5.3, backtrace 0.3.77, base64 0.22.1, cfg-if 1.0.5, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, ff 0.14.0, form_urlencoded 1.2.3, gimli 0.34.0, group 0.14.0, hashbrown 0.14.5, idna 1.1.0, idna_adapter 1.2.2, lazy_static 1.5.1, lock_api 0.4.14, log 0.4.35, num-traits 0.2.19, num_cpus 1.17.0, object 0.40.0, once_cell 1.21.4, parking_lot_core 0.9.12, percent-encoding 2.3.2, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, rustc-demangle 0.1.28, scopeguard 1.2.0, smallvec 1.16.6, stable_deref_trait 1.2.1, threadpool 1.8.1, url 2.5.9, uuid 1.29.3
 
                                   Apache License
                             Version 2.0, January 2004
@@ -4760,7 +4966,7 @@ Applies to: typenum 1.20.1
 
 ## Notice `8a87674755ce`
 
-Applies to: password-hash 0.5.0
+Applies to: password-hash 0.5.0, primeorder 0.14.0
 
     Copyright (c) 2020-2023 RustCrypto Developers
 
@@ -5326,7 +5532,7 @@ Applies to: serde_jcs 0.2.0
 
 ## Notice `9c5127ab88e8`
 
-Applies to: digest 0.10.7, hmac 0.12.1
+Applies to: digest 0.10.7, hmac 0.12.1, hmac 0.13.0
 
     Copyright (c) 2017 Artyom Pavlov
 
@@ -5489,6 +5695,32 @@ Applies to: adler2 2.0.1
     WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
     AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
     OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## Notice `a241ea2c0d63`
+
+Applies to: ff 0.14.0
+
+    The MIT License (MIT)
+
+    Copyright (c) 2017 Sean Bowe
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
 
 ## Notice `a6fbdfb3129d`
 
@@ -6792,6 +7024,66 @@ Applies to: ed25519-dalek 2.2.0
     NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
     SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+## Notice `d61ccc906880`
+
+Applies to: primefield 0.14.0
+
+    Copyright (c) 2024-2026 RustCrypto Developers
+
+    Permission is hereby granted, free of charge, to any
+    person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the
+    Software without restriction, including without
+    limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software
+    is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice
+    shall be included in all copies or substantial portions
+    of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+    SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+
+## Notice `d9479c49b689`
+
+Applies to: crypto-bigint 0.7.12, sec1 0.8.1, spki 0.8.1
+
+    Copyright (c) 2021-2026 The RustCrypto Project Developers
+
+    Permission is hereby granted, free of charge, to any
+    person obtaining a copy of this software and associated
+    documentation files (the "Software"), to deal in the
+    Software without restriction, including without
+    limitation the rights to use, copy, modify, merge,
+    publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software
+    is furnished to do so, subject to the following
+    conditions:
+
+    The above copyright notice and this permission notice
+    shall be included in all copies or substantial portions
+    of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+    SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+
 ## Notice `db11fec99467`
 
 Applies to: typenum 1.20.1
@@ -6890,7 +7182,7 @@ Applies to: chacha20poly1305 0.10.1
 
 ## Notice `ea753cf1e3ec`
 
-Applies to: cpufeatures 0.3.1
+Applies to: const-oid 0.10.3, cpufeatures 0.3.1, der 0.8.3, pkcs8 0.11.0
 
     Copyright (c) 2020-2026 The RustCrypto Project Developers
 

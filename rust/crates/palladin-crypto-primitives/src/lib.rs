@@ -12,6 +12,7 @@ extern crate std;
 pub mod aead;
 pub mod argon2id;
 pub mod ed25519;
+pub mod es256;
 pub mod hash;
 pub mod kdf;
 pub mod rng;

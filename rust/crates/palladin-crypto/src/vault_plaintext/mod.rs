@@ -10,6 +10,7 @@ pub(crate) mod js;
 
 pub use js::reject_unpaired_surrogates;
 pub(crate) use schema::is_zod_uuid;
+pub(crate) use schema::passkey_content as validate_passkey_content;
 pub(crate) mod schema;
 mod sign_in;
 
@@ -404,6 +405,8 @@ fn raw_field_value<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> 
                     "expiryYear",
                     "billingAddress",
                 ],
+                // Only what Agent Discovery may show; no projection reads the other fields.
+                "passkey" => &["rpId", "username"],
                 _ => &[],
             };
             allowed
@@ -429,7 +432,12 @@ pub fn project_member_index(secret: &MemberSecret) -> Result<VaultJson, Plaintex
         .map(|field| json!({ "id": field["id"], "label": field["label"], "value": field["value"] }))
         .collect();
     let mut custom_index = Sensitive(Value::Array(custom_index));
-    let credential = entry_type(secret) == "credential";
+    let (username, url_domain) = match entry_type(secret) {
+        "credential" => ("username", "urlDomain"),
+        "passkey" => ("username", "rpId"),
+        _ => ("", ""),
+    };
+    let site = |field: &str| content(secret).get(field).cloned().unwrap_or(Value::Null);
     let mut index = Sensitive(json!({
         "schema": "palladin.member-index.v1",
         "entryType": secret.field("entryType"),
@@ -437,8 +445,8 @@ pub fn project_member_index(secret: &MemberSecret) -> Result<VaultJson, Plaintex
         "description": secret.field("description"),
         "icon": secret.field("icon"),
         "color": secret.field("color"),
-        "username": if credential { content(secret)["username"].clone() } else { Value::Null },
-        "urlDomain": if credential { content(secret)["urlDomain"].clone() } else { Value::Null },
+        "username": site(username),
+        "urlDomain": site(url_domain),
         "customIndex": custom_index.take(),
     }));
     validate_member_index(&mut index.0)?;
@@ -482,7 +490,7 @@ pub fn project_agent_discovery(secret: &MemberSecret) -> Result<Option<VaultJson
     });
     let capabilities = match entry_type(secret) {
         "script" => json!(["exec"]),
-        "creditCard" => json!(["inject"]),
+        "creditCard" | "passkey" => json!(["inject"]),
         _ => json!(["get", "exec", "inject"]),
     };
     let mut discovery = Map::new();
@@ -554,6 +562,11 @@ fn project_payload(
     if !allow_discovery_runtime && entry_type == "creditCard" {
         return Err(PlaintextError::Rule(
             "Entry type creditCard is not registered in GrantPayload v1",
+        ));
+    }
+    if entry_type == "passkey" {
+        return Err(PlaintextError::Rule(
+            "Entry type passkey is not registered in any GrantPayload",
         ));
     }
     let mut distinct = field_ids.to_vec();
@@ -682,7 +695,8 @@ fn derived_totp(value: &Value, now_ms: f64) -> Result<Value, PlaintextError> {
 
 fn is_registered_grant_policy_field(entry_type: &str, id: &str) -> bool {
     if id.starts_with("custom:") {
-        return entry_type != "creditCard" && schema::is_canonical_custom_field_id(id);
+        return matches!(entry_type, "key" | "credential" | "script")
+            && schema::is_canonical_custom_field_id(id);
     }
     match entry_type {
         "key" => matches!(id, "key.value" | "key.url" | "notes"),
@@ -954,15 +968,20 @@ impl Zeroize for VaultJson {
 
 /// Writers normalize structural text (labels, names, descriptions, TOTP issuer/account) to NFC;
 /// readers still require it. Secret and other values are never normalized, as NFC would change
-/// the bytes a website, script or person receives.
+/// the bytes a website, script or person receives. A passkey's private key is the exception: it
+/// is stored in its one canonical PKCS#8 encoding.
 fn normalize_member_secret_text(secret: &mut Value) {
     for field in ["memberLabel", "agentLabel", "description"] {
         normalize_text(secret.get_mut(field));
     }
     normalize_glyph(secret.get_mut("icon"));
+    let passkey = secret["entryType"] == "passkey";
     let Some(content) = secret.get_mut("content") else {
         return;
     };
+    if passkey {
+        crate::passkey::canonicalize_private_key(content);
+    }
     normalize_totp_labels(content.get_mut("totp"));
     if let Some(Value::Array(fields)) = content.get_mut("customFields") {
         for field in fields {

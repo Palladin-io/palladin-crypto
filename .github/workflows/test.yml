@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         id: set_up_node_js
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install the pinned Rust toolchain and wasm32 target

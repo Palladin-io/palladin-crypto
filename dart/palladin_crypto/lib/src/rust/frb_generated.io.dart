@@ -9,6 +9,7 @@ import 'api/entry_share.dart';
 import 'api/error.dart';
 import 'api/handle.dart';
 import 'api/identity.dart';
+import 'api/passkey.dart';
 import 'api/plaintext.dart';
 import 'api/primitives.dart';
 import 'api/protocol.dart';
@@ -220,10 +221,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
   KeyPairBytes dco_decode_key_pair_bytes(dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_i_32_loose(dynamic raw);
+
+  @protected
+  Int32List dco_decode_list_prim_i_32_strict(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
@@ -262,6 +272,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PalladinCryptoException dco_decode_palladin_crypto_exception(dynamic raw);
+
+  @protected
+  PasskeyPrivateKey dco_decode_passkey_private_key(dynamic raw);
 
   @protected
   PreparedEntryShareBytes dco_decode_prepared_entry_share_bytes(dynamic raw);
@@ -465,10 +478,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
   KeyPairBytes sse_decode_key_pair_bytes(SseDeserializer deserializer);
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<int> sse_decode_list_prim_i_32_loose(SseDeserializer deserializer);
+
+  @protected
+  Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer);
 
   @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
@@ -517,6 +539,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PasskeyPrivateKey sse_decode_passkey_private_key(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PreparedEntryShareBytes sse_decode_prepared_entry_share_bytes(
     SseDeserializer deserializer,
   );
@@ -559,9 +586,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   VaultEnvelopeCiphertext sse_decode_vault_envelope_ciphertext(
     SseDeserializer deserializer,
   );
-
-  @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
   void
@@ -755,10 +779,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_key_pair_bytes(KeyPairBytes self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_prim_i_32_loose(
+    List<int> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_i_32_strict(
+    Int32List self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
@@ -819,6 +858,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_passkey_private_key(
+    PasskeyPrivateKey self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_prepared_entry_share_bytes(
     PreparedEntryShareBytes self,
     SseSerializer serializer,
@@ -874,9 +919,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     VaultEnvelopeCiphertext self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
 }
 
 // Section: wire_class

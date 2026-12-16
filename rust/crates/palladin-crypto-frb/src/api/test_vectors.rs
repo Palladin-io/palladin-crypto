@@ -921,6 +921,54 @@ pub fn build_test_agent_submission(
     unavailable()
 }
 
+/// `passkeyCreate` with a fixed credential ID and PKCS#8 key.
+#[frb(sync)]
+pub fn passkey_create_for_vectors(
+    input_json: String,
+    credential_id: Vec<u8>,
+    private_key: Vec<u8>,
+) -> CryptoResult<String> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let credential_id = fixed::<32>(credential_id, "credential ID")?;
+        palladin_crypto::passkey::create_credential_with_randomness(
+            &json(&input_json),
+            &credential_id,
+            &private_key,
+        )
+        .map(|created| created.as_value().to_string())
+        .map_err(super::passkey::passkey_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
+/// `passkeySign` with fixed ML-DSA randomness; 32 zero bytes is the FIPS 204 deterministic variant.
+#[frb(sync)]
+pub fn passkey_sign_for_vectors(
+    secret_json: String,
+    expected_rp_id: String,
+    client_data_hash: Vec<u8>,
+    randomness: Vec<u8>,
+) -> CryptoResult<String> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let randomness = fixed::<32>(randomness, "ML-DSA randomness")?;
+        let secret = palladin_crypto::vault_plaintext::checked_member_secret(&json(&secret_json))
+            .map_err(super::plaintext::plaintext_error)?;
+        palladin_crypto::passkey::sign_assertion_with_randomness(
+            &secret,
+            &expected_rp_id,
+            &client_data_hash,
+            &randomness,
+        )
+        .map(|assertion| assertion.to_string())
+        .map_err(super::passkey::passkey_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
 /// The submission signed again by the Agent key after a test edited its fields.
 #[frb(sync)]
 pub fn resign_test_agent_submission(

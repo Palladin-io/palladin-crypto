@@ -76,6 +76,25 @@ fn matches_rustcrypto_byte_for_byte() {
 }
 
 #[test]
+#[allow(deprecated)] // `to_expanded` is how the reference exposes the FIPS 204 private key encoding.
+fn recognizes_only_the_expanded_key_of_its_seed() {
+    let seed = Stream(1).bytes(32);
+    let key = SigningKey::from_seed(&seed).unwrap();
+    let mut expanded =
+        ml_dsa::SigningKey::<MlDsa65>::from_seed(&B32::try_from(seed.as_slice()).unwrap())
+            .expanded_key()
+            .to_expanded()
+            .to_vec();
+    assert!(key.matches_expanded(&expanded));
+    assert!(!key.matches_expanded(&expanded[1..]));
+    for index in (0..expanded.len()).step_by(97) {
+        expanded[index] ^= 0x80;
+        assert!(!key.matches_expanded(&expanded), "{index}");
+        expanded[index] ^= 0x80;
+    }
+}
+
+#[test]
 fn interoperates_with_recorded_aws_lc_signatures() {
     let path = format!(
         "{}/../../../vectors/mldsa65-aws-lc.json",
