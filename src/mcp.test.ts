@@ -80,9 +80,9 @@ function operation({ purpose, context, approved, issuer: expectedIssuer = issuer
 const STAGE_ERRORS: Record<string, RegExp> = {
   shape: /^(Invalid MCP input package|cryptographic (input does not match its declared profile|suite is not supported))$/,
   signature: /^cryptographic authentication failed$/,
-  context: /^cryptographic envelope descriptor is invalid$/,
+  context: /^(Invalid MCP input envelope|cryptographic envelope descriptor is invalid)$/,
   size: /^cryptographic input has an invalid length$/,
-  decrypt: /^cryptographic authentication failed$/,
+  decrypt: /^cryptographic (authentication failed|input has an invalid length)$/,
   payload: /^cryptographic input (does not match its declared profile|has an invalid encoding)$/,
   reference: /^cryptographic authentication failed$/,
   approval: /^cryptographic authentication failed$/,

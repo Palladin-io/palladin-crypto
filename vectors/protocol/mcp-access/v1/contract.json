@@ -1,40 +1,14 @@
 {
   "contract": "palladin-mcp-access",
   "contractVersion": 1,
-  "status": "accepted-implementation-pending",
+  "status": "active",
   "protocolVersion": 2,
   "canonicalJson": "RFC8785",
   "summary": "The MCP server Entry: encrypted token state, tool catalog, tool policy, catalog proposal and member grant scope, and the Vault-signed McpAccess package that gives one Agent one MCP server.",
-  "visibility": {
-    "classes": ["server", "agentWithDiscovery", "agentWithMcpAccessOrFull", "vaultMember"],
-    "rows": [
-      { "data": "existence of the MCP Entry, revisions, ciphertext sizes", "server": true, "agentWithDiscovery": true, "agentWithMcpAccessOrFull": true, "vaultMember": true },
-      { "data": "link from the MCP Entry to keyEntryId", "server": true, "agentWithDiscovery": false, "agentWithMcpAccessOrFull": true, "vaultMember": true },
-      { "data": "connection state, refresh times, autoApproveToolChanges, agentsCanReconnect, scopeKind, grant limits", "server": true, "agentWithDiscovery": false, "agentWithMcpAccessOrFull": true, "vaultMember": true },
-      { "data": "toolRef, catalogRef, and the count, time and outcome of calls", "server": true, "agentWithDiscovery": false, "agentWithMcpAccessOrFull": true, "vaultMember": true },
-      { "data": "Entry name, host, authKind", "server": false, "agentWithDiscovery": true, "agentWithMcpAccessOrFull": true, "vaultMember": true },
-      { "data": "catalog: tool names, descriptions, schemas, annotations", "server": false, "agentWithDiscovery": true, "agentWithMcpAccessOrFull": true, "vaultMember": true },
-      { "data": "member classifications; the audit of a manual change stores from and to next to toolRef, without the tool name", "server": "audited changes only", "agentWithDiscovery": false, "agentWithMcpAccessOrFull": true, "vaultMember": true },
-      { "data": "tools of a selected scope", "server": false, "agentWithDiscovery": false, "agentWithMcpAccessOrFull": "its own grant only", "vaultMember": true },
-      { "data": "full URL, headers, OAuth configuration, API key, tokens", "server": false, "agentWithDiscovery": false, "agentWithMcpAccessOrFull": true, "vaultMember": true },
-      { "data": "tool arguments and results", "server": false, "agentWithDiscovery": false, "agentWithMcpAccessOrFull": "locally", "vaultMember": false }
-    ],
-    "backendPlaintextVisibility": [],
-    "hostDisclosure": "A member client may ask the backend for a website icon by bare hostname. That request must not carry entryId or say that the host is an MCP server. An Agent submission discloses entryType 5."
-  },
   "enums": {
     "EntryType": { "id": 5, "name": "mcp", "reserved": [{ "id": 4, "name": "passkey" }] },
-    "GrantType": { "id": 4, "name": "mcpAccess" },
-    "GrantMethods": { "id": 8, "name": "call", "fullGrantSet": 15, "mcpAccessRequiresExactly": 8 },
-    "GrantDeliveryPolicy": { "id": 3, "name": "callOnly" },
+    "GrantMethods": { "id": 8, "name": "call" },
     "AgentSubmissionEntryType": { "id": 5, "name": "mcp" },
-    "McpConnectionState": [{ "id": 1, "name": "connected" }, { "id": 2, "name": "reconnectRecommended" }, { "id": 3, "name": "reconnectRequired" }],
-    "McpConnectionReason": [{ "id": 1, "name": "grantEnded" }, { "id": 2, "name": "invalidGrant" }, { "id": 3, "name": "credentialRejected" }, { "id": 4, "name": "neverConnected" }, { "id": 5, "name": "configurationChanged" }, { "id": 6, "name": "memberAccessRemoved" }],
-    "McpScopeKind": [{ "id": 1, "name": "all" }, { "id": 2, "name": "readOnly" }, { "id": 3, "name": "readWrite" }, { "id": 4, "name": "selected" }],
-    "McpRuntimeKind": [{ "id": 1, "name": "cli" }, { "id": 2, "name": "enclave" }],
-    "McpToolCallOutcome": [{ "id": 1, "name": "called" }, { "id": 2, "name": "failed" }, { "id": 3, "name": "denied" }],
-    "NotificationType": [{ "id": 13, "name": "mcp_catalog_pending" }, { "id": 14, "name": "mcp_reconnect_required" }, { "id": 15, "name": "mcp_reconnected" }],
-    "wireEncoding": "the camelCase member name; envelope descriptor purposes are the camelCase purpose name in HTTP and the numeric id in the AAD",
     "unknownValues": "reject"
   },
   "suites": {
@@ -122,6 +96,15 @@
   "plaintext": {
     "rules": "RFC 8785, closed objects, lowercase UUIDs, u64 as decimal strings, unpadded base64url with one encoding per value; secret values byte for byte without normalization",
     "reader": "every decrypted plaintext of purposes 11 to 15, of a package and of a submission v3 is read in one way: valid UTF-8 without a byte order mark, no unpaired surrogate in a value or a key, and exactly the RFC 8785 bytes of its value, so a repeated key, a space, another number form or a number outside IEEE 754 is refused",
+    "values": {
+      "uuid": "RFC 9562 text in lowercase; the version digit is 1 to 8 and the variant digit 8, 9, a or b",
+      "revision": "every revision is a u64 from 1 to 18446744073709551615 as a decimal string without a leading zero",
+      "version": "every version and epoch is a JSON integer from 1 to 4294967295",
+      "count": "skippedToolCount is a JSON integer from 0 to 4294967295",
+      "nonEmpty": "every text member this contract names has at least one character, except notes, auth.prefix, an extraHeaders value and the title and description of a tool",
+      "headerValue": "extraHeaders value, auth.prefix, the API key and accessToken: no control character except the tab U+0009, so U+0000 to U+0008, U+000A to U+001F and U+007F to U+009F are refused. Other characters are allowed, also outside ASCII",
+      "scopeToken": "RFC 6749: one or more of U+0021, U+0023 to U+005B and U+005D to U+007E"
+    },
     "documentDepth": 127,
     "instants": "RFC 3339 in UTC in one form, YYYY-MM-DDTHH:MM:SS[.f]Z: an existing calendar day, hours 00 to 23, minutes and seconds 00 to 59, f with 1 to 6 digits and no trailing zero. 24:00:00 and a leap second (60) are refused",
     "structuralText": "the members of textUtf16Units, URLs, hosts, scopes and the discovery description are in NFC; every text of an MCP server is kept as sent",
@@ -132,13 +115,14 @@
       "requiredFields": ["server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId", "notes", "customFields"],
       "server": { "requiredFields": ["url", "host"], "urlUtf8Bytes": 2048, "hostBytes": 253, "urlRefusedCodePoints": ["0000-0020", "0023", "007F-00A0", "1680", "2000-200A", "2028", "2029", "202F", "205F", "3000", "FEFF"], "url": "absolute https in NFC, without userinfo, fragment or any code point of urlRefusedCodePoints", "host": "the ASCII host the URL standard (WHATWG) gives for url, at most hostBytes. The host passes the UTS 46 processing of that standard, with CheckBidi and CheckJoiners, so an xn-- label that does not decode is refused. Not an IP literal, localhost, .local or .internal. The stored host equals it exactly" },
       "auth": {
-        "oauth": { "requiredFields": ["kind", "issuer", "resource", "scopes", "preRegisteredClient", "subject", "accountLabel"], "scopes": "sorted and unique", "preRegisteredClient": "null or { clientId, clientSecret, tokenEndpointAuthMethod }" },
+        "oauth": { "requiredFields": ["kind", "issuer", "resource", "scopes", "preRegisteredClient", "subject", "accountLabel"], "scopes": "values.scopeToken, strictly ascending; may be an empty array", "preRegisteredClient": "null or { clientId, clientSecret, tokenEndpointAuthMethod }" },
         "header": { "requiredFields": ["kind", "headerName", "prefix", "keyEntryId"], "keyEntryId": "a key Entry of the same Vault" }
       },
-      "extraHeaders": { "maximum": 16, "name": "RFC 9110 token, unique without regard to case", "forbiddenNames": ["Host", "Accept", "Cookie", "Connection", "Transfer-Encoding", "Origin"], "forbiddenPrefixes": ["Content-", "Mcp-"], "forbiddenWithOauth": ["Authorization"], "forbiddenWithHeaderAuth": "auth.headerName", "alsoForAuthHeaderName": "the same forbidden names and prefixes; Authorization is allowed", "comparison": "ASCII case-insensitive" },
+      "extraHeaders": { "members": "{ name, value }, in any order", "maximum": 16, "name": "RFC 9110 token, unique without regard to case", "forbiddenNames": ["Host", "Accept", "Cookie", "Connection", "Transfer-Encoding", "Origin"], "forbiddenPrefixes": ["Content-", "Mcp-"], "forbiddenWithOauth": ["Authorization"], "forbiddenWithHeaderAuth": "auth.headerName", "alsoForAuthHeaderName": "the same forbidden names and prefixes; Authorization is allowed", "comparison": "ASCII case-insensitive" },
       "stateKey": ["version", "value"],
       "catalogKey": ["value"],
       "policyKey": ["value"],
+      "notes": "null or a text, which may be empty",
       "agentFieldAccess": { "mcp.host": ["never", "discovery"], "mcp.authKind": ["never", "discovery"], "mcp.catalogKey": ["never", "discovery"], "mcp.connection": ["never", "onGrantRuntime"], "notes": ["never"], "description": ["never", "discovery"], "custom fields": ["never"], "rule": "the three discovery fields follow discoverable; no MCP field is grantable through GrantPayload" }
     },
     "memberIndex": { "entryType": "mcp", "urlDomain": "server.host", "username": null },
@@ -164,6 +148,8 @@
       "requiredFields": ["schema", "catalogRef", "protocolVersion", "tools", "skippedToolCount", "removedTools"],
       "toolFields": ["name", "title", "description", "inputSchema", "outputSchema", "annotations", "toolDigest", "reduced", "change"],
       "order": "strictly ascending UTF-8 bytes of name",
+      "change": "null, or { kind, at }: kind is added or changed, at is an instant",
+      "removedTools": "[{ name, at }] in any order; name follows namePattern, at is an instant",
       "maximumTools": 1000,
       "maximumRemovedTools": 500,
       "namePattern": "^[A-Za-z0-9_.-]{1,128}$",
@@ -191,7 +177,7 @@
         "failure": "mcp-catalog-too-large; a runtime then offers no tool of the server, also in automatic mode"
       }
     },
-    "toolPolicy": { "schema": "palladin.mcp-tool-policy.v1", "requiredFields": ["schema", "autoApproveToolChanges", "agentsCanReconnect", "approvedCatalogRef", "approvedToolsDigest", "classifications"], "approvedCatalogRef, approvedToolsDigest": "both required when autoApproveToolChanges is false, both null otherwise", "access": ["read", "write", "destructive"], "order": "strictly ascending UTF-8 bytes of tool" },
+    "toolPolicy": { "schema": "palladin.mcp-tool-policy.v1", "requiredFields": ["schema", "autoApproveToolChanges", "agentsCanReconnect", "approvedCatalogRef", "approvedToolsDigest", "classifications"], "approvedCatalogRef, approvedToolsDigest": "both required when autoApproveToolChanges is false, both null otherwise", "classifications": "[{ tool, access }], strictly ascending UTF-8 bytes of tool; tool follows catalog.namePattern", "access": ["read", "write", "destructive"] },
     "grantScope": { "schema": "palladin.mcp-grant-scope.v1", "kind": ["all", "readOnly", "readWrite", "selected"], "maximumTools": 1000, "tools": "1 to maximumTools, strictly ascending UTF-8 bytes, present only for selected" },
     "accessReason": {
       "requiredFields": ["reason", "mcpScope"],
@@ -217,21 +203,11 @@
     "payload": { "schema": "palladin.mcp-access-payload.v1", "requiredFields": ["schema", "binding", "scope", "server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId"], "bindingFields": ["organizationId", "vaultId", "mcpEntryId", "mcpRevision", "grantId", "agentId", "agentAccessEpoch", "packageRevision", "scopes"], "headerAuth": "adds secret, the key.value of the revision named in scopes", "mutableGrantLifecycleInsideCiphertext": "forbidden" },
     "signature": { "signedBytes": "PLDNV2SIG:MCP-ACCESS-PACKAGE: || u16be(2) || RFC8785(package without producerSignature)", "key": "pinned Vault signing key publication, key kind 3; signature and fingerprint as in contracts/signature-suite/v1" },
     "verificationOrder": ["shape", "signature", "fields equal the request context", "package DEK", "payload", "binding and scopeKind equal the transport"],
-    "nextRevision": "every package is sealed from the current MemberSecret, Key and member grant scope with a new DEK: the first at packageRevision 1, each next one at the current packageRevision + 1, also after a signing key rotation. The previous package is never read and never signed again",
-    "failure": "invalid-package"
+    "nextRevision": "every package is sealed from the current MemberSecret, Key and member grant scope with a new DEK: the first at packageRevision 1, each next one at the current packageRevision + 1, also after a signing key rotation. The previous package is never read and never signed again"
   },
   "classification": {
     "order": ["member classification", "readOnlyHint true is read", "destructiveHint true is destructive", "destructiveHint false is write", "readOnlyHint false is destructive", "otherwise unknown"],
     "invalidInput": "annotations that do not parse or are not an object, and a member classification other than read, write or destructive, are errors and not unknown",
     "scopes": { "all": ["read", "write", "destructive", "unknown"], "readOnly": ["read"], "readWrite": ["read", "write", "unknown"], "selected": "exact case-sensitive names" }
-  },
-  "eventCodes": {
-    "denied": ["outside-scope", "catalog-approval-pending", "secret-in-arguments"],
-    "failed": ["upstream-unauthorized", "upstream-error", "upstream-timeout", "upstream-unreachable", "upstream-redirect-rejected", "upstream-response-too-large", "upstream-input-required", "protected-literal-detected", "tool-error", "interrupted"],
-    "localOnly": ["not-granted", "grant-exhausted", "mcp-reconnect-required", "palladin-unreachable", "palladin-rate-limited", "audit-queue-unavailable", "invalid-package"]
-  },
-  "reconnectFailureCodes": ["sign-in-failed", "sign-in-timeout", "provider-error", "mcp-pkce-unsupported", "mcp-resource-mismatch", "mcp-issuer-mismatch", "mcp-scope-exceeded", "mcp-account-mismatch", "mcp-account-unverifiable", "mcp-sign-in-entry-unavailable"],
-  "reconnectRequiredFields": { "invalidGrant": ["reason", "stateRevision", "leaseToken"], "credentialRejected": ["reason", "keyRevision"], "otherFields": "reject" },
-  "refreshLease": { "holder": "one process, not an Agent or a member", "renewal": "the current leaseToken extends the lease with the same token, also after expiry while nobody has taken it over; a stale token is ignored; renewals are accepted for 10 minutes from the first issue", "reconnectPurpose": "an Agent gets and renews it only with agentsCanReconnect and its own attempt of the last 15 minutes; a member takes over an Agent lease first issued more than 60 seconds ago" },
-  "limits": { "enforcedBy": "the backend and the runtime; the reference in test/ has no clock and does not check these values", "refreshLeaseSeconds": 60, "refreshLeaseRenewalSeconds": 600, "reconnectAttemptSeconds": 900, "reconnectionAttemptSeconds": 1500, "proposalReplacementSeconds": 600, "recheckAfterSeconds": 300, "offlineSeconds": 3600, "eventsPerBatch": 200, "eventAgeDays": 30, "eventFutureSkewSeconds": 300 }
+  }
 }

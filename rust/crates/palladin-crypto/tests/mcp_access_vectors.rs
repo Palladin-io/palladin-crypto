@@ -7,8 +7,8 @@ use palladin_crypto::mcp_access::{self, ExpectedMcpAccessContext, McpAccessPacka
 use palladin_crypto::mcp_objects::{
     ApprovedCatalog, ExpectedTokenState, McpDocument, McpEntryScope, McpObjectContext,
     McpObjectEnvelope, McpReferences, McpToolAccess, approved_tools_digest, open_approved_catalog,
-    open_object, open_token_state, reduce_catalog, scope_includes, server_origin, tool_access,
-    tool_changed,
+    open_object, open_token_state, reduce_catalog, scope_includes, seal_object, server_origin,
+    tool_access, tool_changed,
 };
 use palladin_crypto::mcp_tool_list::list_tools;
 use palladin_crypto::{
@@ -104,7 +104,9 @@ fn server_origin_of(content: &Value) -> String {
 fn open_vector(fixture: &Value, vector: &Value) -> Result<McpDocument, CryptoError> {
     let key = object_key(fixture, &vector["purpose"]);
     let context = object_context(&vector["purpose"], &vector["context"]);
-    let envelope: McpObjectEnvelope = serde_json::from_value(vector["envelope"].clone()).unwrap();
+    // The envelope is a closed object, so its type already refuses an unknown member.
+    let envelope: McpObjectEnvelope = serde_json::from_value(vector["envelope"].clone())
+        .map_err(|_| CryptoError::InvalidDescriptor)?;
     if vector["purpose"] == "mcpTokenState" {
         let issuer = vector
             .get("issuer")
@@ -178,7 +180,11 @@ fn every_object_opens_for_its_own_context_only() {
         let expected = match vector["stage"].as_str().unwrap() {
             "context" => error == CryptoError::InvalidDescriptor,
             "size" => error == CryptoError::InvalidLength,
-            "decrypt" => error == CryptoError::AuthenticationFailed,
+            // A ciphertext that is too short is refused before it is decrypted.
+            "decrypt" => matches!(
+                error,
+                CryptoError::AuthenticationFailed | CryptoError::InvalidLength
+            ),
             // The error of a failed decryption too, so prove that the document itself opens and
             // only the approval refuses it.
             "approval" => {
@@ -281,6 +287,69 @@ fn entries_project_and_invalid_content_fails() {
             "{}",
             negative["name"]
         );
+    }
+}
+
+/// One small change per rule: accepted at its edge, refused beyond it. Every writer runs the same
+/// checks as its reader; `differential/mcp-access.diff.test.ts` runs these cases through the readers.
+#[test]
+fn every_rule_case_is_decided_as_the_contract_says() {
+    let fixture = fixture();
+    let rules: Value = serde_json::from_slice(include_bytes!(
+        "../../../../vectors/protocol/mcp-access/v1/rule-cases.json"
+    ))
+    .unwrap();
+    let context = json!({
+        "organizationId": fixture["ids"]["organizationId"], "vaultId": fixture["ids"]["vaultId"],
+        "entryId": fixture["ids"]["entryId"], "grantId": fixture["ids"]["grantId"],
+        "revision": "1", "keyVersion": 1,
+    });
+    let mut wrong = Vec::new();
+    for case in items(&rules, "/cases") {
+        let base = &rules["bases"][case["base"].as_str().unwrap()];
+        let mut document = base["document"].clone();
+        for change in items(case, "/changes") {
+            apply(&mut document, change);
+        }
+        let kind = base["kind"].as_str().unwrap();
+        let accepted = match kind {
+            "memberSecret" => vault_plaintext::encode_member_secret(&document).is_ok(),
+            "agentDiscovery" => vault_plaintext::encode_agent_discovery(&document).is_ok(),
+            "listedTools" => reduce_catalog(&document, 1_000_000).is_ok(),
+            "accessReason" | "submissionContent" => continue,
+            _ => {
+                let key = object_key(&fixture, &base["kind"]);
+                let context = object_context(&base["kind"], &context);
+                seal_object(&key, &context, document).is_ok()
+            }
+        };
+        if case["accepted"] != accepted {
+            wrong.push(case["name"].as_str().unwrap().to_owned());
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// Sets the member at `path`, or removes it when the change has no value.
+fn apply(document: &mut Value, change: &Value) {
+    let (last, parents) = change["path"].as_array().unwrap().split_last().unwrap();
+    let parent = parents
+        .iter()
+        .fold(document, |node, key| match key.as_u64() {
+            Some(index) => &mut node[usize::try_from(index).unwrap()],
+            None => &mut node[key.as_str().unwrap()],
+        });
+    match (change.get("value"), last.as_u64()) {
+        (Some(value), Some(index)) => {
+            parent[usize::try_from(index).unwrap()] = value.clone();
+        }
+        (Some(value), None) => parent[last.as_str().unwrap()] = value.clone(),
+        (None, _) => {
+            parent
+                .as_object_mut()
+                .unwrap()
+                .remove(last.as_str().unwrap());
+        }
     }
 }
 
@@ -716,10 +785,15 @@ fn packages_open_for_the_granted_agent_only() {
                 CryptoError::InvalidProfile | CryptoError::UnsupportedSuite
             ),
             // Both stages return one error, so the signature is checked on its own.
-            "signature" | "decrypt" => {
+            "signature" => {
                 error == CryptoError::AuthenticationFailed
-                    && producer_signature_verifies(&fixture, vector, &package)
-                        == (stage == "decrypt")
+                    && !producer_signature_verifies(&fixture, vector, &package)
+            }
+            "decrypt" => {
+                matches!(
+                    error,
+                    CryptoError::AuthenticationFailed | CryptoError::InvalidLength
+                ) && producer_signature_verifies(&fixture, vector, &package)
             }
             "context" => error == CryptoError::InvalidDescriptor,
             "size" => error == CryptoError::InvalidLength,

@@ -20,9 +20,15 @@ List<Map<String, dynamic>> vectors(dynamic list) =>
 /// The core's error per vector stage. A wrong reference, a missing approval and a failed
 /// decryption share one error; the Rust vector tests tell them apart.
 const stageErrors = {
-  'context': ['cryptographic envelope descriptor is invalid'],
+  'context': [
+    'cryptographic envelope descriptor is invalid',
+    'Invalid MCP input envelope',
+  ],
   'size': ['cryptographic input has an invalid length'],
-  'decrypt': ['cryptographic authentication failed'],
+  'decrypt': [
+    'cryptographic authentication failed',
+    'cryptographic input has an invalid length',
+  ],
   'reference': ['cryptographic authentication failed'],
   'approval': ['cryptographic authentication failed'],
   'payload': [

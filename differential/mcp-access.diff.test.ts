@@ -17,6 +17,7 @@ import { buildAgentSubmission, openMcpAccessPackageAsAgent, sealMcpAccessReason 
 import { importKey } from '../src/testing/legacy/bytes'
 import { fingerprint32ByteKey, SIGNING_KEY_KIND } from '../src/signing-key-fingerprint'
 import { generateAgentMessageKeyPair, sealVaultDerivedKey } from '../src/vault-keys'
+import ruleCases from '../vectors/protocol/mcp-access/v1/rule-cases.json'
 import fixture from '../vectors/protocol/mcp-access/v1/fixture.json'
 import submissionContract from '../vectors/protocol/agent-submission/v1/contract.json'
 import submissions from '../vectors/protocol/agent-submission/v3/fixture.json'
@@ -430,6 +431,7 @@ describe('MCP: the core keeps the limits of the contract', async () => {
       return openSubmissionAsApprover(built.submission, { ...submission.identity, agentSigningKey: built.agentSigningKey, approverKeys: submission.keys })
     },
     tool: (tool) => openCatalog([{ ...tool, change: null, toolDigest: '' }]),
+    catalogTools: (tools) => openCatalog(tools.map((tool: object) => ({ ...tool, toolDigest: '' }))),
     listedTool: ({ name, annotations }) => listed([`{"result":{"tools":[${JSON.stringify({ name, annotations })}]}}`]),
     removedTools: (value) => openCatalog([], value),
     responses: listed,
@@ -439,10 +441,36 @@ describe('MCP: the core keeps the limits of the contract', async () => {
       try { coreObjects[purpose].open(sealBytes(purpose, new Uint8Array(bytes).fill(0x78))) } catch (error) { if (!/has an invalid encoding|does not match its declared profile/.test((error as Error).message)) throw error }
     },
   }
+  const changed = (document: Json, changes: { path: Path, value?: unknown }[]) => {
+    const result = clone(document)
+    for (const { path, value } of changes) {
+      const parent = at(result, path.slice(0, -1))
+      if (value === undefined) delete parent[path.at(-1)!]
+      else parent[path.at(-1)!] = clone(value)
+    }
+    return result
+  }
+  const ruleReaders: typeof readers = {
+    ...readers,
+    memberSecret: (value) => parseMemberSecret(utf8(JSON.stringify(value))),
+    listedTools: (value) => core.reduceMcpCatalog(value, 1_000_000),
+  }
+  it('decides every rule case as the contract says', async () => {
+    const wrong: string[] = []
+    for (const { name, base, changes, accepted } of ruleCases.cases as { name: string, base: keyof typeof ruleCases.bases, changes: { path: Path, value?: unknown }[], accepted: boolean }[]) {
+      const { kind, document } = ruleCases.bases[base]
+      const read = ruleReaders[kind] ?? ((value: unknown) => coreObjects[kind].open(sealBytes(kind, utf8(reference.canonical(value)))))
+      const result = await (async () => read(changed(document as Json, changes), kind))().then(() => true, () => false)
+      if (result !== accepted) wrong.push(name)
+    }
+    expect(wrong).toEqual([])
+  })
+
   // No whole document reaches these two: another limit always applies first.
   const unreachable = ['json', 'accessReasonWithoutByteLimit']
-  const cases = Object.entries(limitCases as Record<string, (limit: number) => { kind: string, purpose: string, value: unknown }>)
-    .map(([path, at]) => ({ path, at, limit: path.split('.').reduce<any>((node, part) => Array.isArray(node) ? node.find(({ name }) => name === part) : node[part], reference.contract) as number }))
+  type DocumentAt = (limit: number) => { kind: string, purpose: string, value: unknown }
+  const cases = Object.entries(limitCases as Record<string, DocumentAt | DocumentAt[]>)
+    .flatMap(([path, documents]) => [documents].flat().map((documentAt) => [path, documentAt] as const)).map(([path, at]) => ({ path, at, limit: path.split('.').reduce<any>((node, part) => Array.isArray(node) ? node.find(({ name }) => name === part) : node[part], reference.contract) as number }))
     .filter(({ at, limit }) => !unreachable.includes(at(limit).kind))
 
   it.each(cases)('$path: $limit', async ({ at, limit }) => {

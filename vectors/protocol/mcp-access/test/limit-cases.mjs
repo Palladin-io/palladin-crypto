@@ -17,12 +17,15 @@ const page = (entry, rest = '') => `{"result":{"tools":[${entry}]${rest}}}`
 const list = (value) => ({ kind: 'responses', value })
 const responseOf = (bytes) => { const [start, end] = page('', ',"x":"@"').split('@'); return start + 'x'.repeat(bytes - start.length - end.length) + end }
 const names = (count) => Array.from({ length: count }, (_, index) => `t${String(index).padStart(4, '0')}`)
+const at = '2026-12-16T12:00:00Z'
+/** Stored tools without their keyed digests, which the reader of this kind adds. */
+const catalog = (count) => ({ kind: 'catalogTools', value: names(count).map((name) => ({ ...tool({ name }), reduced: null, change: null })) })
 const reason = (length) => ({ reason: 'x'.repeat(length), mcpScope: { kind: 'all' } })
 
 /**
  * The document at `limit` must be accepted and the one at `limit + 1` refused, for every limit the
  * contract declares. A document is data, so any implementation can be tried against the contract
- * itself: two that agree can still both be wrong.
+ * itself: two that agree can still both be wrong. A limit that binds several documents has a list.
  */
 export const limitCases = {
   'keys.McpStateKey.bytes': key('stateKey'),
@@ -46,8 +49,12 @@ export const limitCases = {
   'plaintext.listing.maximumResponses': (count) => list([...Array(count - 1).fill(page('', ',"nextCursor":"2"')), page('')]),
   'plaintext.listing.toolBytes': (bytes) => list([page(`{"name":"a","description":"${'x'.repeat(bytes - 5)}"}`)]),
   'plaintext.listing.readableDepth': (levels) => list([page(`{"name":"a","inputSchema":${JSON.stringify(nested(levels))}}`)]),
-  'plaintext.catalog.maximumTools': (count) => list([page(names(count).map((name) => `{"name":"${name}"}`).join(','))]),
-  'plaintext.catalog.maximumRemovedTools': (count) => ({ kind: 'removedTools', value: names(count).map((name) => ({ name, at: '2026-12-16T12:00:00Z' })) }),
+  'plaintext.catalog.maximumTools': [
+    (count) => list([page(names(count).map((name) => `{"name":"${name}"}`).join(','))]),
+    catalog,
+    (count) => { const value = clone(proposal); value.catalog.tools = names(count).map((name) => ({ ...tool({ name }), reduced: null })); return { kind: 'submissionContent', value } },
+  ],
+  'plaintext.catalog.maximumRemovedTools': (count) => ({ kind: 'removedTools', value: names(count).map((name) => ({ name, at })) }),
   'plaintext.catalog.titleUtf8Bytes': (bytes) => stored({ title: 'x'.repeat(bytes) }),
   'plaintext.catalog.descriptionUtf8Bytes': (bytes) => stored({ description: 'x'.repeat(bytes) }),
   'plaintext.catalog.annotationsBytes': (bytes) => ({ kind: 'listedTool', value: tool({ annotations: { a: 'x'.repeat(bytes - canonical({ a: '' }).length) } }) }),

@@ -389,7 +389,7 @@ const documentChecks = {
 }
 
 /** One document or a part of it, for the limit tests. */
-export const checkDocument = (kind, value) => ({ ...documentChecks, removedTools: checkRemovedTools, tool: submissionTool })[kind](value, {})
+export const checkDocument = (kind, value, references) => ({ ...documentChecks, removedTools: checkRemovedTools, tool: submissionTool })[kind](value, { references })
 
 /** The plaintext of an access request. `sizes: false` leaves out the byte limit of the whole plaintext. */
 export function checkAccessReason(value, { sizes = true } = {}) {
@@ -588,9 +588,10 @@ export function signPackage(value, signer) {
     vaultSigningKeyFingerprint: fingerprint(signer.publication),
     signatureSuiteId: signer.publication.signatureSuiteId,
   }
-  const producerSignature = signatures.sign(signer.publication.signatureSuiteId, signer.privateKey, contract.domains.packageSignature, transcript(unsigned), { mldsaRandomness: new Uint8Array(32) })
-  return { ...unsigned, producerSignature }
+  return { ...unsigned, producerSignature: producerSignature(unsigned, signer) }
 }
+export const producerSignature = (value, signer) =>
+  signatures.sign(signer.publication.signatureSuiteId, signer.privateKey, contract.domains.packageSignature, transcript(value), { mldsaRandomness: new Uint8Array(32) })
 
 export const recipientKey = (seed, keyVersion) => {
   const publicKey = xwingV1.publicKeyFromPrivateKey(seed)
