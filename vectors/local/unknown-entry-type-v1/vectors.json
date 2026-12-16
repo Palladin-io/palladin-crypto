@@ -1,0 +1,170 @@
+{
+  "description": "Reads of Entry types this core does not know. Synthetic data. expected=null means the read fails; every plaintext also fails to encode.",
+  "cases": [
+    {
+      "id": "member-index-unknown-type",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"futureType\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": {
+        "schema": "palladin.member-index.v1",
+        "entryType": "unsupported",
+        "memberLabel": "Future entry",
+        "description": null,
+        "icon": {
+          "kind": "glyph",
+          "value": "key"
+        },
+        "color": null,
+        "username": "alice",
+        "urlDomain": "example.com",
+        "customIndex": []
+      }
+    },
+    {
+      "id": "member-index-longest-type-name",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": {
+        "schema": "palladin.member-index.v1",
+        "entryType": "unsupported",
+        "memberLabel": "Future entry",
+        "description": null,
+        "icon": {
+          "kind": "glyph",
+          "value": "key"
+        },
+        "color": null,
+        "username": "alice",
+        "urlDomain": "example.com",
+        "customIndex": []
+      }
+    },
+    {
+      "id": "agent-discovery-unknown-type",
+      "kind": "agentDiscovery",
+      "plaintext": "{\"agentLabel\":\"Future entry\",\"capabilities\":[\"inject\"],\"entryType\":\"futureType\",\"fields\":[{\"id\":\"description\",\"value\":\"Synthetic\"}],\"schema\":\"palladin.agent-discovery.v1\"}",
+      "expected": {
+        "schema": "palladin.agent-discovery.v1",
+        "entryType": "unsupported",
+        "agentLabel": "Future entry",
+        "capabilities": [
+          "inject"
+        ],
+        "fields": [
+          {
+            "id": "description",
+            "value": "Synthetic"
+          }
+        ]
+      }
+    },
+    {
+      "id": "member-index-unknown-field",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"credentialId\":\"AA\",\"customIndex\":[],\"description\":null,\"entryType\":\"futureType\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-missing-field",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"futureType\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-other-schema",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"futureType\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v2\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-type-empty",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-type-too-long",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-type-uppercase-start",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"FutureType\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-type-punctuation",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"future-type\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-type-whitespace",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"future type\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-type-non-ascii",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"futureTypé\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-type-number",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":4,\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-type-null",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":null,\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "member-index-reserved-type-name",
+      "kind": "memberIndex",
+      "plaintext": "{\"color\":null,\"customIndex\":[],\"description\":null,\"entryType\":\"unsupported\",\"icon\":{\"kind\":\"glyph\",\"value\":\"key\"},\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-index.v1\",\"urlDomain\":\"example.com\",\"username\":\"alice\"}",
+      "expected": null
+    },
+    {
+      "id": "agent-discovery-unknown-field",
+      "kind": "agentDiscovery",
+      "plaintext": "{\"agentLabel\":\"Future entry\",\"capabilities\":[\"inject\"],\"entryType\":\"futureType\",\"extra\":1,\"fields\":[{\"id\":\"description\",\"value\":\"Synthetic\"}],\"schema\":\"palladin.agent-discovery.v1\"}",
+      "expected": null
+    },
+    {
+      "id": "agent-discovery-reserved-type-name",
+      "kind": "agentDiscovery",
+      "plaintext": "{\"agentLabel\":\"Future entry\",\"capabilities\":[\"inject\"],\"entryType\":\"unsupported\",\"fields\":[{\"id\":\"description\",\"value\":\"Synthetic\"}],\"schema\":\"palladin.agent-discovery.v1\"}",
+      "expected": null
+    },
+    {
+      "id": "member-secret-unknown-type",
+      "kind": "memberSecret",
+      "plaintext": "{\"agentFieldAccess\":{},\"agentLabel\":null,\"color\":null,\"content\":{},\"description\":null,\"discoverable\":false,\"entryType\":\"futureType\",\"icon\":null,\"memberLabel\":\"Future entry\",\"schema\":\"palladin.member-secret.v1\"}",
+      "expected": null
+    },
+    {
+      "id": "grant-payload-v1-unknown-type",
+      "kind": "grantPayload",
+      "plaintext": "{\"entryType\":\"futureType\",\"fields\":[],\"schema\":\"palladin.grant-payload.v1\"}",
+      "expected": null
+    },
+    {
+      "id": "grant-payload-v2-unknown-type",
+      "kind": "grantPayloadV2",
+      "plaintext": "{\"entryType\":\"futureType\",\"fields\":[],\"schema\":\"palladin.grant-payload.v2\"}",
+      "expected": null
+    },
+    {
+      "id": "grant-payload-v3-unknown-type",
+      "kind": "grantPayloadV3",
+      "plaintext": "{\"entryType\":\"futureType\",\"fields\":[],\"schema\":\"palladin.grant-payload.v3\"}",
+      "expected": null
+    }
+  ]
+}

@@ -275,6 +275,24 @@ pub fn open_agent_discovery_envelope(
         .map_err(core_error)
 }
 
+/// The Entry key, MemberIndex and MemberSecret envelopes of caller-chosen plaintext bytes.
+#[wasm_bindgen(js_name = sealEntryPlaintexts)]
+pub fn seal_entry_plaintexts(
+    coordinates_json: &str,
+    member_index: &[u8],
+    member_secret: &[u8],
+    vault_key: &[u8],
+) -> Result<String, JsError> {
+    vault_entry::seal_entry_plaintexts_for_tests(
+        &json(coordinates_json),
+        member_index,
+        member_secret,
+        vault_key,
+    )
+    .map(|envelopes| envelopes.to_string())
+    .map_err(core_error)
+}
+
 /// `{ submission, agentSigningKey, agentSigningSecret }` of an Agent submission for tests; any
 /// content is sealed, without the contract rules.
 #[wasm_bindgen(js_name = buildTestAgentSubmission)]

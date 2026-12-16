@@ -15,6 +15,8 @@ pub const AGENT_FIELD_ACCESS: [&str; 5] = [
     "onGrantRuntime",
 ];
 const ENTRY_TYPES: [&str; 4] = ["key", "credential", "script", "creditCard"];
+/// What a read reports for an Entry type added after this core was released.
+pub const UNSUPPORTED_ENTRY_TYPE: &str = "unsupported";
 const TOTP_ALGORITHMS: [&str; 3] = ["SHA1", "SHA256", "SHA512"];
 
 type Checked = Result<(), PlaintextError>;
@@ -745,7 +747,38 @@ pub(super) fn validate_member_vault_metadata(value: &mut Value) -> Checked {
     one_of(&object["grantMode"], &["full", "granular"])
 }
 
+fn known_entry_type(value: &Value) -> Checked {
+    one_of(&value["entryType"], &ENTRY_TYPES)
+}
+
+/// Replaces the name of an unknown Entry type with [`UNSUPPORTED_ENTRY_TYPE`], which no encoder
+/// accepts, so a client can list the Entry but never write it back.
+fn mark_unsupported_entry_type(value: &mut Value) -> Checked {
+    if known_entry_type(value).is_ok() {
+        return Ok(());
+    }
+    let name = string(&value["entryType"])?;
+    ensure(
+        name.len() <= 64
+            && name.starts_with(|first: char| first.is_ascii_lowercase())
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            && name != UNSUPPORTED_ENTRY_TYPE,
+    )?;
+    value["entryType"] = json!(UNSUPPORTED_ENTRY_TYPE);
+    Ok(())
+}
+
 pub(super) fn validate_member_index(value: &mut Value) -> Checked {
+    member_index_shape(value)?;
+    known_entry_type(value)
+}
+
+pub(super) fn validate_read_member_index(value: &mut Value) -> Checked {
+    member_index_shape(value)?;
+    mark_unsupported_entry_type(value)
+}
+
+fn member_index_shape(value: &mut Value) -> Checked {
     let object = strict_mut(
         value,
         &[
@@ -762,7 +795,6 @@ pub(super) fn validate_member_index(value: &mut Value) -> Checked {
         &[],
     )?;
     literal(&object["schema"], "palladin.member-index.v1")?;
-    one_of(&object["entryType"], &ENTRY_TYPES)?;
     nfc_any(&object["memberLabel"])?;
     nullable(&object["description"], nfc_any)?;
     icon(object.get_mut("icon").ok_or(PlaintextError::Schema)?)?;
@@ -784,6 +816,16 @@ pub(super) fn validate_member_index(value: &mut Value) -> Checked {
 }
 
 pub(super) fn validate_agent_discovery(value: &mut Value) -> Checked {
+    agent_discovery_shape(value)?;
+    known_entry_type(value)
+}
+
+pub(super) fn validate_read_agent_discovery(value: &mut Value) -> Checked {
+    agent_discovery_shape(value)?;
+    mark_unsupported_entry_type(value)
+}
+
+fn agent_discovery_shape(value: &mut Value) -> Checked {
     let object = strict_mut(
         value,
         &[
@@ -796,7 +838,6 @@ pub(super) fn validate_agent_discovery(value: &mut Value) -> Checked {
         &["execution"],
     )?;
     literal(&object["schema"], "palladin.agent-discovery.v1")?;
-    one_of(&object["entryType"], &ENTRY_TYPES)?;
     nfc(&object["agentLabel"], 1, usize::MAX)?;
     array(&object["capabilities"])?
         .iter()

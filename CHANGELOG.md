@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.20.0-rc.4
+
+### Added
+
+- `resealUnsupportedEntryForDeletion(coordinates, current, vaultKey)`: the `deleted` revision of an
+  Entry whose type reads as `unsupported`. The core seals the current MemberIndex and MemberSecret
+  again byte for byte under a fresh Entry DEK, so a newer client can restore them unchanged. The
+  plaintext is never returned and a known type is refused. Mobile needs no counterpart: it already
+  handles Entry plaintext as bytes through the Dart binding.
+- `@palladin/crypto-testing`: `sealEntryPlaintexts` for consumers' tests with future Entry types.
+
+### Changed
+
+- `parseMemberIndex`, `openMemberIndex`, `parseAgentDiscovery` and the Dart `plaintextParse`
+  report an Entry type added after this release as `entryType: 'unsupported'` instead of failing,
+  so one newer Entry no longer breaks a client's list. The types `ReadMemberIndexV1` and
+  `ReadAgentDiscoveryV1` make consumers handle it. The name must be 1-64 ASCII letters or digits
+  starting with a lowercase letter; every other schema, signature and binding check is unchanged.
+  MemberSecret and GrantPayload of an unknown type still do not open, and no encoder accepts an
+  unknown type or `unsupported`.
+
 ## 0.20.0-rc.3
 
 ### Added

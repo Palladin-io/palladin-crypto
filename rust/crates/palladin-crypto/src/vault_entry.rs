@@ -20,6 +20,7 @@ const ENTRY_DEK_BY_VK: f64 = 8.0;
 const MEMBER_INDEX: u64 = 5;
 const MEMBER_SECRET: u64 = 6;
 const AGENT_DISCOVERY: u64 = 7;
+const DELETE_OPERATION: u64 = 5;
 
 fn error(message: impl Into<String>) -> JsError {
     JsError {
@@ -530,6 +531,83 @@ pub fn reseal_current_canonical_entry(
     )
 }
 
+/// Moves an Entry whose type this core does not know to Recently Deleted: the current MemberIndex
+/// and MemberSecret are sealed again byte for byte under a fresh Entry DEK, so a newer client can
+/// restore them unchanged. `current` is `{ entryKey, memberIndex, memberSecret, revision,
+/// memberIndexRevision }`; its envelopes must carry the scope of `coordinates`. The plaintext is
+/// neither interpreted nor returned, and a known type is refused.
+pub fn reseal_unsupported_entry_for_deletion(
+    coordinates: &Value,
+    current: &Value,
+    vault_key: &[u8],
+) -> Result<Value, JsError> {
+    let open = |envelope: &str, revision: &str, purpose: u64| {
+        let mut expected = coordinates.clone();
+        expected["revision"] = current.get(revision).cloned().unwrap_or(Value::Null);
+        open_entry_envelope(
+            &current["entryKey"],
+            &current[envelope],
+            vault_key,
+            &expected,
+            purpose,
+            GenerationRule::Equal,
+            "Entry envelopes do not share the same key coordinates",
+        )
+    };
+    if !coordinates.is_object() {
+        return Err(type_error("Entry coordinates must be an object"));
+    }
+    let index_bytes = open("memberIndex", "memberIndexRevision", MEMBER_INDEX)?;
+    let index = vault_plaintext::parse_member_index(&index_bytes).map_err(plaintext_error)?;
+    if index.as_value()["entryType"] != vault_plaintext::UNSUPPORTED_ENTRY_TYPE {
+        return Err(error(
+            "Only an Entry of an unsupported type can be resealed unread",
+        ));
+    }
+    let secret_bytes = open("memberSecret", "revision", MEMBER_SECRET)?;
+    let entry_dek = palladin_crypto_primitives::rng::array::<32>()
+        .map_err(|_| error("randomness unavailable"))?;
+    seal_entry_plaintexts(
+        coordinates,
+        &index_bytes,
+        &secret_bytes,
+        entry_dek.as_slice(),
+        vault_key,
+        &json!(DELETE_OPERATION),
+    )
+    .map(Value::Object)
+}
+
+/// Seals caller-chosen plaintext bytes, so consumers' tests can hold an Entry of a future type.
+#[cfg(feature = "test-vectors")]
+pub fn seal_entry_plaintexts_for_tests(
+    coordinates: &Value,
+    index_bytes: &[u8],
+    secret_bytes: &[u8],
+    vault_key: &[u8],
+) -> Result<Value, JsError> {
+    let entry_dek = palladin_crypto_primitives::rng::array::<32>()
+        .map_err(|_| error("randomness unavailable"))?;
+    seal_entry_plaintexts(
+        coordinates,
+        index_bytes,
+        secret_bytes,
+        entry_dek.as_slice(),
+        vault_key,
+        &json!(1),
+    )
+    .map(Value::Object)
+}
+
+/// `coordinates[field]`, or the Entry revision when the caller gave none.
+fn revision_of(coordinates: &Value, field: &str) -> Value {
+    defined(coordinates.get(field))
+        .filter(|value| !value.is_null())
+        .or_else(|| coordinates.get("revision"))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
 fn seal_canonical_entry_under(
     coordinates: &Value,
     secret: &MemberSecret,
@@ -540,69 +618,24 @@ fn seal_canonical_entry_under(
 ) -> Result<Value, JsError> {
     let index = vault_plaintext::project_member_index(secret).map_err(plaintext_error)?;
     let discovery = vault_plaintext::project_agent_discovery(secret).map_err(plaintext_error)?;
-    let revision = coordinates.get("revision").cloned().unwrap_or(Value::Null);
-    let pick = |field: &str| {
-        defined(coordinates.get(field))
-            .filter(|value| !value.is_null())
-            .cloned()
-            .unwrap_or_else(|| revision.clone())
-    };
-    let entry_key_version = defined(coordinates.get("entryKeyVersion"))
-        .filter(|value| !value.is_null())
-        .cloned()
-        .unwrap_or(json!(1));
-    let vault_key_version = coordinates
-        .get("vaultKeyVersion")
-        .cloned()
-        .unwrap_or(Value::Null);
-    let key_descriptor = entry_descriptor(
-        coordinates,
-        &pick("entryKeyRevision"),
-        8,
-        &entry_key_version,
-        json!({ "wrappingVaultKeyVersion": vault_key_version }),
-    );
-    let index_descriptor = entry_descriptor(
-        coordinates,
-        &pick("memberIndexRevision"),
-        MEMBER_INDEX,
-        &entry_key_version,
-        json!({}),
-    );
-    let secret_descriptor = entry_descriptor(
-        coordinates,
-        &revision,
-        MEMBER_SECRET,
-        &entry_key_version,
-        json!({ "operation": operation }),
-    );
     let discovery_descriptor = entry_descriptor(
         coordinates,
-        &pick("agentDiscoveryRevision"),
+        &revision_of(coordinates, "agentDiscoveryRevision"),
         AGENT_DISCOVERY,
         coordinates.get("vdkVersion").unwrap_or(&Value::Null),
         json!({}),
     );
-    let entry_wrap_key = derived(vault_key, &key_descriptor)?;
-    let index_key = derived(entry_dek, &index_descriptor)?;
-    let secret_key_bytes = derived(entry_dek, &secret_descriptor)?;
     let discovery_key = derived(vault_discovery_key, &discovery_descriptor)?;
     let secret_bytes =
         vault_plaintext::encode_member_secret(secret.as_value()).map_err(plaintext_error)?;
     let index_bytes = index.to_canonical_bytes().map_err(plaintext_error)?;
-    let entry_key = seal_vault_envelope(
-        &key_descriptor,
-        entry_dek,
-        entry_wrap_key.as_slice(),
-        Some(&json!({ "wrappingVkVersion": vault_key_version })),
-    )?;
-    let member_index =
-        seal_vault_envelope(&index_descriptor, &index_bytes, index_key.as_slice(), None)?;
-    let member_secret = seal_vault_envelope(
-        &secret_descriptor,
+    let mut envelopes = seal_entry_plaintexts(
+        coordinates,
+        &index_bytes,
         &secret_bytes,
-        secret_key_bytes.as_slice(),
-        Some(&json!({ "operation": operation })),
+        entry_dek,
+        vault_key,
+        operation,
     )?;
     let agent_discovery = match discovery {
         Some(discovery) => {
@@ -616,9 +649,75 @@ fn seal_canonical_entry_under(
         }
         None => Value::Null,
     };
-    Ok(
-        json!({ "entryKey": entry_key, "memberIndex": member_index, "memberSecret": member_secret, "agentDiscovery": agent_discovery }),
-    )
+    envelopes.insert("agentDiscovery".into(), agent_discovery);
+    Ok(Value::Object(envelopes))
+}
+
+/// The Entry DEK under the Vault key, and the MemberIndex and MemberSecret bytes under that DEK.
+fn seal_entry_plaintexts(
+    coordinates: &Value,
+    index_bytes: &[u8],
+    secret_bytes: &[u8],
+    entry_dek: &[u8],
+    vault_key: &[u8],
+    operation: &Value,
+) -> Result<Map<String, Value>, JsError> {
+    let entry_key_version = defined(coordinates.get("entryKeyVersion"))
+        .filter(|value| !value.is_null())
+        .cloned()
+        .unwrap_or(json!(1));
+    let vault_key_version = coordinates
+        .get("vaultKeyVersion")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let key_descriptor = entry_descriptor(
+        coordinates,
+        &revision_of(coordinates, "entryKeyRevision"),
+        8,
+        &entry_key_version,
+        json!({ "wrappingVaultKeyVersion": vault_key_version }),
+    );
+    let index_descriptor = entry_descriptor(
+        coordinates,
+        &revision_of(coordinates, "memberIndexRevision"),
+        MEMBER_INDEX,
+        &entry_key_version,
+        json!({}),
+    );
+    let secret_descriptor = entry_descriptor(
+        coordinates,
+        &revision_of(coordinates, "revision"),
+        MEMBER_SECRET,
+        &entry_key_version,
+        json!({ "operation": operation }),
+    );
+    let entry_wrap_key = derived(vault_key, &key_descriptor)?;
+    let index_key = derived(entry_dek, &index_descriptor)?;
+    let secret_key_bytes = derived(entry_dek, &secret_descriptor)?;
+    let mut envelopes = Map::new();
+    envelopes.insert(
+        "entryKey".into(),
+        seal_vault_envelope(
+            &key_descriptor,
+            entry_dek,
+            entry_wrap_key.as_slice(),
+            Some(&json!({ "wrappingVkVersion": vault_key_version })),
+        )?,
+    );
+    envelopes.insert(
+        "memberIndex".into(),
+        seal_vault_envelope(&index_descriptor, index_bytes, index_key.as_slice(), None)?,
+    );
+    envelopes.insert(
+        "memberSecret".into(),
+        seal_vault_envelope(
+            &secret_descriptor,
+            secret_bytes,
+            secret_key_bytes.as_slice(),
+            Some(&json!({ "operation": operation })),
+        )?,
+    );
+    Ok(envelopes)
 }
 
 /// `String(value)` of a caller value (numbers in JavaScript form).

@@ -1,5 +1,5 @@
 import * as currentPlaintext from './current-vault-plaintext'
-import { plaintextError, type MemberIndexV1 } from './current-vault-plaintext'
+import { plaintextError, type ReadMemberIndexV1 } from './current-vault-plaintext'
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
 import { keyHandleError, withKey, type SecretKeyHandle } from './key-handle'
@@ -73,6 +73,26 @@ export async function resealCurrentCanonicalEntry(
     ), entryError))))) as CanonicalEntryEnvelopes
 }
 
+export interface CurrentEntryEnvelopes extends Omit<CanonicalEntryEnvelopes, 'agentDiscovery'> {
+  revision: string
+  memberIndexRevision: string
+}
+
+/**
+ * The `deleted` revision of an Entry whose MemberIndex reads as `unsupported`: the core seals the
+ * current plaintext again byte for byte under a fresh Entry DEK, so a newer client can restore it.
+ * The plaintext is never returned; a known Entry type is refused.
+ */
+export async function resealUnsupportedEntryForDeletion(
+  coordinates: EntryCryptoCoordinates,
+  current: CurrentEntryEnvelopes,
+  vaultKey: SecretKeyHandle,
+): Promise<Omit<CanonicalEntryEnvelopes, 'agentDiscovery'>> {
+  return JSON.parse(withKey(vaultKey, (key) => call((core) => core.resealUnsupportedEntryForDeletion(
+    toCoreJson(coordinates), toCoreJson(current), key,
+  ), entryError))) as Omit<CanonicalEntryEnvelopes, 'agentDiscovery'>
+}
+
 /** Same writer as {@link sealCurrentCanonicalEntry}; there is one MemberSecret model. */
 export const sealCanonicalEntry = sealCurrentCanonicalEntry
 
@@ -90,10 +110,10 @@ export async function openMemberIndex(
   envelope: VaultEnvelopeContract<EmptyBinding>,
   vaultKey: SecretKeyHandle,
   expected: ExpectedEntryEnvelopeCoordinates,
-): Promise<MemberIndexV1> {
+): Promise<ReadMemberIndexV1> {
   return JSON.parse(withKey(vaultKey, (key) => call((core) => core.openMemberIndex(
     toCoreJson(entryKey), toCoreJson(envelope), key, toCoreJson(expected),
-  ), entryError))) as MemberIndexV1
+  ), entryError))) as ReadMemberIndexV1
 }
 
 export async function openCurrentMemberSecret(
