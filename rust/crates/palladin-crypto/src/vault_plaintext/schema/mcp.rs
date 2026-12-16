@@ -22,7 +22,7 @@ const MAX_ANNOTATIONS_BYTES: usize = 4096;
 pub(crate) const MAX_DEPTH: usize = 64;
 /// The parser stops at 128 levels of a document. A listed tool crosses a facade inside three, so
 /// a deeper member counts as unreadable for every client.
-const READABLE_DEPTH: usize = 124;
+pub(crate) const READABLE_DEPTH: usize = 124;
 /// Ends every shortened text.
 pub(crate) const ELLIPSIS: char = '…';
 /// Agent runtimes up to 0.0.24 refuse a longer discovery value.

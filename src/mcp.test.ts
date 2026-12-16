@@ -180,6 +180,14 @@ describe('MCP references and tool scope', () => {
     for (const tool of reduced) expect(mcpToolChanged(tool, listed.tools.find(({ name }) => name === tool.name)!)).toBe(false)
   })
 
+  it('skips a tool of any depth and stays usable', () => {
+    const nested = '['.repeat(130_000) + ']'.repeat(130_000)
+    for (let round = 0; round < 5; round += 1) {
+      const { tools, skippedToolCount } = listMcpTools([`{"result":{"tools":[{"name":"deep","inputSchema":{"a":${nested}}},{"name":"good"}]}}`])
+      expect([tools.map(({ name }) => name), skippedToolCount]).toEqual([['good'], 1])
+    }
+  })
+
   it('keeps every catalog it reduced sealable', () => {
     const schema = `${'{"a":'.repeat(123)}{}${'}'.repeat(123)}`
     const { catalogKey } = handles()

@@ -99,6 +99,31 @@ fn text(raw: &str) -> Option<String> {
     serde_json::from_str(raw).ok()
 }
 
+/// How many objects and arrays a valid JSON text nests, measured on the text itself so that the
+/// limit holds before anything is parsed.
+fn levels(text: &str) -> usize {
+    let (mut depth, mut deepest) = (0_usize, 0);
+    let mut bytes = text.bytes();
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'"' => {
+                while let Some(byte) = bytes.next().filter(|byte| *byte != b'"') {
+                    if byte == b'\\' {
+                        bytes.next();
+                    }
+                }
+            }
+            b'{' | b'[' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
+}
+
 /// The six definition members of one entry, or `None` when the entry must be skipped.
 fn definition(entry: &RawObject<'_>) -> Option<Value> {
     let bytes: usize = schema::DEFINITION_FIELDS
@@ -113,6 +138,7 @@ fn definition(entry: &RawObject<'_>) -> Option<Value> {
     for field in schema::DEFINITION_FIELDS {
         let mut values = entry.values(field);
         let value = match values.next() {
+            Some(text) if levels(text) > schema::READABLE_DEPTH => return None,
             Some(text) => parse_json(text.as_bytes()).ok()?,
             None => Value::Null,
         };

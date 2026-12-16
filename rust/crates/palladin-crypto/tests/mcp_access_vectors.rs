@@ -433,6 +433,28 @@ fn every_client_lists_the_same_tools() {
     }
 }
 
+#[test]
+fn a_tool_of_any_depth_is_skipped_or_read() {
+    let list = |value: &str| {
+        let message = format!(
+            r#"{{"result":{{"tools":[{{"name":"a","inputSchema":{{"a":{value}}}}},{{"name":"b","_meta":{value}}}]}}}}"#
+        );
+        list_tools(&[message]).unwrap()
+    };
+    for (open, close) in [("[", "]"), (r#"{"a":"#, "}")] {
+        // The deepest text a tool of 256 KiB can hold.
+        for levels in [130_000 / open.len(), 200] {
+            let nested = format!("{}0{}", open.repeat(levels), close.repeat(levels));
+            let listed = list(&nested);
+            assert_eq!(listed["skippedToolCount"], 1);
+            assert_eq!(listed["tools"][0]["name"], "b");
+        }
+    }
+    // Brackets inside a text, also after an escaped quote, are not levels.
+    let text = format!(r#""\"{}\\""#, "[{".repeat(500));
+    assert_eq!(list(&text)["skippedToolCount"], 0);
+}
+
 /// `resetConnection` keeps the state key. An old signed package and the current state both open
 /// on their own, so only the origin keeps the tokens from the old host.
 #[test]
