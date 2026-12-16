@@ -1,20 +1,20 @@
 //! JSON forms of the MCP operations, shared by the wasm and Dart facades. Context fields carry
 //! the name of the value the caller must supply (`stateRevision`, `baseCatalogRevision`, …).
 
-use serde_json::Value;
+use serde_json::{Value, value::RawValue};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::canonical_aad::JsError;
 use crate::key_handle::{KeyHandleError, KeyKind, SecretKey};
-use crate::mcp_access::{McpAccessPackage, revision};
+use crate::mcp_access::revision;
 use crate::mcp_access_producer::{
-    McpAccessGrant, McpKeyEntry, SealMcpAccessInput, VaultSigner, refresh_package, resign_package,
-    seal_package,
+    McpAccessGrant, McpKeyEntry, SealMcpAccessInput, VaultSigner, refresh_package, seal_package,
 };
 use crate::mcp_objects::{
-    self, McpDocument, McpEntryScope, McpObjectContext, McpReferences, McpToolAccess, decode_key,
-    open_object, open_token_state, reduce_catalog, scope_includes, seal_object, tool_access,
+    self, ApprovedCatalog, McpDocument, McpEntryScope, McpObjectContext, McpReferences,
+    McpToolAccess, decode_key, open_approved_catalog, open_object, open_token_state,
+    reduce_catalog, scope_includes, seal_object, tool_access,
 };
 use crate::vault_plaintext::js::zeroize_json;
 use crate::vault_plaintext::schema::is_canonical_uuid;
@@ -140,6 +140,8 @@ pub fn seal(
 }
 
 /// `context.issuer` is required for a token state: the issuer of the opened MemberSecret.
+/// `context.approved` (`catalogRef`, `toolsDigest` of the opened policy) is for a catalog in
+/// approval mode; an incomplete one is an error, never a skipped check.
 pub fn open(
     kind: &str,
     key: &SecretKey,
@@ -154,6 +156,13 @@ pub fn open(
             .as_str()
             .ok_or_else(|| input_error("issuer"))?;
         open_token_state(key, &expected, &envelope, issuer)
+    } else if let Some(approved) = context.get("approved") {
+        let field = |name: &str| approved[name].as_str().ok_or_else(|| input_error(name));
+        let approved = ApprovedCatalog {
+            catalog_ref: field("catalogRef")?,
+            tools_digest: field("toolsDigest")?,
+        };
+        open_approved_catalog(key, &expected, &envelope, approved)
     } else {
         open_object(key, &expected, &envelope)
     }
@@ -193,10 +202,10 @@ pub fn tool_ref(catalog_key: &SecretKey, scope: &Value, name: &str) -> Result<St
 pub fn tool_digest(
     catalog_key: &SecretKey,
     scope: &Value,
-    definition_digest: &str,
+    tool: &Value,
 ) -> Result<String, JsError> {
     references(catalog_key, scope)?
-        .tool_digest(definition_digest)
+        .tool_digest(tool)
         .map_err(core_error)
 }
 
@@ -210,10 +219,26 @@ pub fn catalog_ref(
         .map_err(core_error)
 }
 
+pub fn approved_tools_digest(tools: &Value) -> Result<String, JsError> {
+    mcp_objects::approved_tools_digest(tools).map_err(core_error)
+}
+
+pub fn tool_changed(stored: &Value, definition: &Value) -> Result<bool, JsError> {
+    mcp_objects::tool_changed(stored, definition).map_err(core_error)
+}
+
+/// [`reduce_catalog`] of the JSON text an MCP server sent. Each tool is parsed on its own, so one
+/// that no parser here can read (too deep, or broken text) is skipped and never blocks the rest.
 /// `max_bytes` is signed, so a caller whose other fields already exceed the limit gets an error.
-pub fn reduce(definitions: &Value, max_bytes: i64) -> Result<String, JsError> {
+pub fn reduce(definitions: &str, max_bytes: i64) -> Result<String, JsError> {
     let maximum = usize::try_from(max_bytes).map_err(|_| input_error("maxBytes"))?;
-    reduce_catalog(definitions, maximum)
+    let definitions: Vec<&RawValue> =
+        serde_json::from_str(definitions).map_err(|_| input_error("definitions"))?;
+    let readable = definitions
+        .into_iter()
+        .filter_map(|definition| serde_json::from_str::<Value>(definition.get()).ok())
+        .collect();
+    reduce_catalog(&readable, maximum)
         .map(|tools| tools.to_string())
         .map_err(core_error)
 }
@@ -222,12 +247,17 @@ fn access(name: &str) -> Result<McpToolAccess, JsError> {
     McpToolAccess::from_name(name).ok_or_else(|| input_error("access"))
 }
 
+/// Takes the JSON text, because a facade would turn text that does not parse into null.
 pub fn access_of_tool(
-    annotations: &Value,
+    annotations: &str,
     classification: Option<&str>,
 ) -> Result<&'static str, JsError> {
+    let annotations: Value =
+        serde_json::from_str(annotations).map_err(|_| input_error("annotations"))?;
     let classification = classification.map(access).transpose()?;
-    Ok(tool_access(annotations, classification).name())
+    tool_access(&annotations, classification)
+        .map(McpToolAccess::name)
+        .map_err(core_error)
 }
 
 pub fn scope_covers(scope: &Value, tool: &str, access_name: &str) -> Result<bool, JsError> {
@@ -243,7 +273,7 @@ pub struct PackageSecrets<'a> {
     pub vault_signing_key: &'a SecretKey,
 }
 
-/// Seals the first package of a grant, or with `previous` its next revision.
+/// Seals a package at `input.packageRevision`, or with `previous` the revision after it.
 pub fn seal_access_package(
     input: &Value,
     secrets: PackageSecrets<'_>,
@@ -283,7 +313,7 @@ pub fn seal_access_package(
     let publication = typed(&input["vaultSigningPublication"], "vaultSigningPublication")?;
     let signer = signer(&publication, secrets.vault_signing_key)?;
     let package = match previous {
-        None => seal_package(&seal_input, &signer),
+        None => seal_package(&seal_input, &signer, u64_field(input, "packageRevision")?),
         Some(previous) => refresh_package(&typed(previous, "previous")?, &seal_input, &signer),
     };
     to_json(&package.map_err(core_error)?)
@@ -299,19 +329,6 @@ fn signer<'a>(
             .require(&[KeyKind::SigningPrivateKey])
             .map_err(handle_error)?,
     })
-}
-
-pub fn resign_access_package(
-    package: &Value,
-    previous_publication: &Value,
-    publication: &Value,
-    vault_signing_key: &SecretKey,
-) -> Result<String, JsError> {
-    let package: McpAccessPackage = typed(package, "package")?;
-    let previous = typed(previous_publication, "previousVaultSigningPublication")?;
-    let publication = typed(publication, "vaultSigningPublication")?;
-    let signer = signer(&publication, vault_signing_key)?;
-    to_json(&resign_package(&package, &previous, &signer).map_err(core_error)?)
 }
 
 /// The Agent's side of a package and of an access reason, for consumers' tests.

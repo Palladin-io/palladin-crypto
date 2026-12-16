@@ -59,7 +59,10 @@ void main() {
           'stateKeyVersion': context['keyVersion'],
           'issuer': vector['issuer'] ?? content['auth']['issuer'],
         },
-        'mcpCatalog' => {'catalogRevision': revision},
+        'mcpCatalog' => {
+          'catalogRevision': revision,
+          if (vector['approved'] != null) 'approved': vector['approved'],
+        },
         'mcpToolPolicy' => {
           'policyRevision': revision,
           'stateKeyVersion': context['keyVersion'],
@@ -146,7 +149,7 @@ void main() {
         mcpToolDigest(
           catalogKey: catalogKey,
           scopeJson: scope,
-          definitionDigest: vector['definitionDigest'] as String,
+          toolJson: jsonEncode(vector['tool']),
         ),
         vector['toolDigest'],
       );
@@ -170,6 +173,35 @@ void main() {
         vector['access'],
       );
     }
+    for (final vector in vectors(fixture['classificationNegative'])) {
+      expect(
+        () => mcpToolAccess(
+          annotationsJson: vector['annotations'] as String,
+          classification: vector['classification'] as String?,
+        ),
+        throwsCrypto(),
+        reason: vector['name'] as String,
+      );
+    }
+    for (final vector in vectors(fixture['changeCases'])) {
+      expect(
+        mcpToolChanged(
+          storedJson: jsonEncode(vector['stored']),
+          definitionJson: jsonEncode(vector['definition']),
+        ),
+        vector['changed'],
+        reason: vector['name'] as String,
+      );
+    }
+    final approved = vectors(
+      fixture['objects']['positive'],
+    ).firstWhere((vector) => vector['name'] == 'approved-catalog');
+    expect(
+      mcpApprovedToolsDigest(
+        toolsJson: jsonEncode(approved['document']['tools']),
+      ),
+      approved['approved']['toolsDigest'],
+    );
     for (final vector in vectors(fixture['scopeCases'])) {
       expect(
         mcpScopeIncludes(
@@ -188,9 +220,10 @@ void main() {
       maxBytes: maxBytes,
     );
     final reductions = fixture['reductions'];
+    final inputs = reductions['inputs'] as Map<String, dynamic>;
     for (final vector in vectors(reductions['positive'])) {
       expect(
-        jsonDecode(reduce(vector['definitions'], vector['maxBytes'] as int)),
+        jsonDecode(reduce(inputs[vector['input']], vector['maxBytes'] as int)),
         vector['tools'],
         reason: vector['name'] as String,
       );
@@ -198,7 +231,7 @@ void main() {
     for (final vector in vectors(reductions['negative'])) {
       final code = vector['code'] as String;
       expect(
-        () => reduce(vector['definitions'], vector['maxBytes'] as int),
+        () => reduce(inputs[vector['input']], vector['maxBytes'] as int),
         throwsCrypto(code == 'payload' ? null : code),
         reason: vector['name'] as String,
       );
@@ -219,6 +252,7 @@ void main() {
       'vaultId': ids['vaultId'],
       'entryId': ids['entryId'],
       'mcpRevision': '3',
+      'packageRevision': '1',
       'keyEntry': {'entryId': ids['keyEntryId'], 'entryRevision': '5'},
       'grantId': ids['grantId'],
       'agentId': ids['agentId'],
@@ -232,16 +266,17 @@ void main() {
       Map<String, dynamic> request, {
       bool withKey = true,
       String? previous,
+      String signer = 'current',
     }) => mcpSealAccessPackage(
       inputJson: jsonEncode(request),
       memberSecret: utf8.encode(jsonEncode(secrets['header'])),
       keyMemberSecret: withKey ? utf8.encode(jsonEncode(secrets['key'])) : null,
       recipientPublicKey: b64url(agent['publicKey'] as String),
-      vaultSigningPrivateKey: signingKey('current'),
+      vaultSigningPrivateKey: signingKey(signer),
       previousJson: previous,
     );
 
-    test('seals, refreshes and signs again for the same grant', () {
+    test('seals, refreshes and seals anew after a key rotation', () {
       final sealed = jsonDecode(seal(input));
       final vector = vectors(
         fixture['packages']['positive'],
@@ -262,21 +297,18 @@ void main() {
       expect(refreshed['packageRevision'], '2');
       expect(refreshed['scopeKind'], 'readOnly');
 
-      String resign(String previousKey) => mcpResignAccessPackage(
-        packageJson: jsonEncode(sealed),
-        previousPublicationJson: jsonEncode(
-          vaultSigning[previousKey]['publication'],
-        ),
-        publicationJson: jsonEncode(vaultSigning['rotated']['publication']),
-        vaultSigningPrivateKey: signingKey('rotated'),
-      );
-      final resigned = jsonDecode(resign('current'));
-      expect(resigned['vaultSigningKeyVersion'], 4);
+      final rotated = {
+        ...input,
+        'packageRevision': '8',
+        'vaultSigningPublication': vaultSigning['rotated']['publication'],
+      };
       expect(
-        resigned['encodedPackageCiphertext'],
-        sealed['encodedPackageCiphertext'],
+        () => seal(rotated, previous: jsonEncode(sealed), signer: 'rotated'),
+        throwsCrypto('cryptographic authentication failed'),
       );
-      expect(() => resign('rotated'), throwsCrypto());
+      final anew = jsonDecode(seal(rotated, signer: 'rotated'));
+      expect(anew['packageRevision'], '8');
+      expect(anew['vaultSigningKeyVersion'], 4);
     });
 
     test('refuses a missing Key Entry and names a needed migration', () {

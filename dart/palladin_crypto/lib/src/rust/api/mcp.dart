@@ -23,7 +23,8 @@ String mcpSealObject({
 );
 
 /// Opens an object for exactly the coordinates in `context_json`, which come from authenticated
-/// state and never from the envelope. A token state also needs `issuer`.
+/// state and never from the envelope. A token state also needs `issuer`, and a catalog in
+/// approval mode `approved: { catalogRef, toolsDigest }` from the opened policy.
 String mcpOpenObject({
   required String kind,
   required SecretKeyHandle key,
@@ -56,15 +57,31 @@ String mcpToolRef({
   name: name,
 );
 
-/// Of the `definitionDigest` that `mcp_reduce_catalog` returns or a submission carries.
+/// `tool_json` is a tool that `mcp_reduce_catalog` returned or an opened submission holds.
 String mcpToolDigest({
   required SecretKeyHandle catalogKey,
   required String scopeJson,
-  required String definitionDigest,
+  required String toolJson,
 }) => RustLib.instance.api.crateApiMcpMcpToolDigest(
   catalogKey: catalogKey,
   scopeJson: scopeJson,
-  definitionDigest: definitionDigest,
+  toolJson: toolJson,
+);
+
+/// `approvedToolsDigest` of a tool policy, from the catalog tools the member sees.
+String mcpApprovedToolsDigest({required String toolsJson}) => RustLib
+    .instance
+    .api
+    .crateApiMcpMcpApprovedToolsDigest(toolsJson: toolsJson);
+
+/// Whether a stored tool differs from the full definition the server sends now, or showed a
+/// shortened text the server never sent.
+bool mcpToolChanged({
+  required String storedJson,
+  required String definitionJson,
+}) => RustLib.instance.api.crateApiMcpMcpToolChanged(
+  storedJson: storedJson,
+  definitionJson: definitionJson,
 );
 
 /// The catalog reduction every producer uses: the tools of `definitions_json` (the full
@@ -88,7 +105,8 @@ String mcpCatalogRef({
   toolsJson: toolsJson,
 );
 
-/// `read`, `write`, `destructive` or `unknown`.
+/// `read`, `write`, `destructive` or `unknown`. Annotations that do not parse and `unknown` as
+/// the member's classification are errors.
 String mcpToolAccess({
   required String annotationsJson,
   String? classification,
@@ -107,7 +125,9 @@ bool mcpScopeIncludes({
   access: access,
 );
 
-/// Seals the first McpAccess package of a grant, or with `previous_json` its next revision.
+/// Seals an McpAccess package at `packageRevision`: 1 for a new grant, the current one + 1 after
+/// a Vault signing key rotation. With `previous_json` it verifies that package with
+/// `vaultSigningPublication` and seals the revision after it.
 String mcpSealAccessPackage({
   required String inputJson,
   required List<int> memberSecret,
@@ -122,19 +142,6 @@ String mcpSealAccessPackage({
   recipientPublicKey: recipientPublicKey,
   vaultSigningPrivateKey: vaultSigningPrivateKey,
   previousJson: previousJson,
-);
-
-/// Signs a package again after a Vault signing key rotation, without opening it.
-String mcpResignAccessPackage({
-  required String packageJson,
-  required String previousPublicationJson,
-  required String publicationJson,
-  required SecretKeyHandle vaultSigningPrivateKey,
-}) => RustLib.instance.api.crateApiMcpMcpResignAccessPackage(
-  packageJson: packageJson,
-  previousPublicationJson: previousPublicationJson,
-  publicationJson: publicationJson,
-  vaultSigningPrivateKey: vaultSigningPrivateKey,
 );
 
 /// The `{ reason, mcpScope }` of an MCP access request, with every check of the reason contract.

@@ -5,12 +5,15 @@
 use palladin_crypto::key_handle::KeyKind;
 use palladin_crypto::mcp_access::{self, ExpectedMcpAccessContext, McpAccessPackage};
 use palladin_crypto::mcp_objects::{
-    McpDocument, McpEntryScope, McpObjectContext, McpObjectEnvelope, McpReferences, McpToolAccess,
-    open_object, open_token_state, reduce_catalog, scope_includes, tool_access,
+    ApprovedCatalog, McpDocument, McpEntryScope, McpObjectContext, McpObjectEnvelope,
+    McpReferences, McpToolAccess, approved_tools_digest, open_approved_catalog, open_object,
+    open_token_state, reduce_catalog, scope_includes, tool_access, tool_changed,
 };
 use palladin_crypto::{
-    AgentEncryptionKeys, CryptoError, EncryptionIdentity, RecipientKeyKind, SignatureProfile,
-    SigningKeyPublication, WrapperSuite, vault_plaintext, verify_vault_producer_signature,
+    AgentEncryptionKeys, CryptoError, EncodedSuitePayload, EncryptionIdentity, EnvelopeBinding,
+    EnvelopeDescriptor, EnvelopePurpose, EnvelopeScope, PROTOCOL_VERSION, RecipientKeyKind,
+    SignatureProfile, SigningKeyPublication, VAULT_XCHACHA_V1, WrapperSuite, XChaChaVaultSuite,
+    vault_plaintext, verify_vault_producer_signature,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -90,18 +93,50 @@ fn open_vector(fixture: &Value, vector: &Value) -> Result<McpDocument, CryptoErr
             .get("issuer")
             .unwrap_or(&fixture["entry"]["memberSecrets"]["oauth"]["content"]["auth"]["issuer"]);
         open_token_state(&key, &context, &envelope, issuer.as_str().unwrap())
+    } else if let Some(approved) = vector.get("approved") {
+        let approved = ApprovedCatalog {
+            catalog_ref: approved["catalogRef"].as_str().unwrap(),
+            tools_digest: approved["toolsDigest"].as_str().unwrap(),
+        };
+        open_approved_catalog(&key, &context, &envelope, approved)
     } else {
         open_object(&key, &context, &envelope)
     }
 }
 
-/// Documents of a valid shape whose references do not match. They share the error of a failed
-/// decryption, so no other `payload` vector may return it.
-const KEYED_REFERENCE_VECTORS: [&str; 3] = [
-    "catalog-ref-of-other-tools",
-    "digest-of-another-definition",
-    "reduction-flag-missing",
-];
+/// Opens the payload with the primitives only, without any check of the document.
+fn decrypts(fixture: &Value, vector: &Value) -> bool {
+    let descriptor = EnvelopeDescriptor {
+        protocol_version: PROTOCOL_VERSION,
+        crypto_suite_id: VAULT_XCHACHA_V1.to_owned(),
+        purpose: EnvelopePurpose::McpCatalog,
+        scope: EnvelopeScope {
+            organization_id: id(&vector["context"]["organizationId"]).into_bytes(),
+            vault_id: id(&vector["context"]["vaultId"]).into_bytes(),
+            entry_id: Some(id(&vector["context"]["entryId"]).into_bytes()),
+            grant_or_request_id: None,
+            agent_id: None,
+            member_id: None,
+        },
+        resource_revision: revision(&vector["context"]["revision"]),
+        key_version: 1,
+        member_key_generation: None,
+        binding: EnvelopeBinding::None,
+    };
+    let key = XChaChaVaultSuite::derive_key(&object_key(fixture, &vector["purpose"]), &descriptor)
+        .unwrap();
+    let payload = palladin_crypto::encoding::from_base64_url(
+        vector["envelope"]["encodedSuitePayload"].as_str().unwrap(),
+        None,
+    )
+    .unwrap();
+    XChaChaVaultSuite::open(
+        &key,
+        &EncodedSuitePayload::from_bytes(payload).unwrap(),
+        &descriptor.canonical_aad().unwrap(),
+    )
+    .is_ok()
+}
 
 #[test]
 fn every_object_opens_for_its_own_context_only() {
@@ -121,9 +156,15 @@ fn every_object_opens_for_its_own_context_only() {
         let expected = match vector["stage"].as_str().unwrap() {
             "context" => error == CryptoError::InvalidDescriptor,
             "decrypt" => error == CryptoError::AuthenticationFailed,
-            "payload" if KEYED_REFERENCE_VECTORS.contains(&vector["name"].as_str().unwrap()) => {
+            // The error of a failed decryption too, so prove that the document itself opens and
+            // only the approval refuses it.
+            "approval" => {
+                let mut unapproved = vector.clone();
+                unapproved.as_object_mut().unwrap().remove("approved");
                 error == CryptoError::AuthenticationFailed
+                    && open_vector(&fixture, &unapproved).is_ok()
             }
+            "reference" => error == CryptoError::AuthenticationFailed && decrypts(&fixture, vector),
             "payload" => matches!(
                 error,
                 CryptoError::InvalidProfile | CryptoError::InvalidEncoding
@@ -258,32 +299,51 @@ fn references_match_for_every_definition() {
         assert_eq!(references.tool_ref(name).unwrap(), vector["toolRef"]);
     }
     for vector in items(&fixture, "/references/toolDigests") {
-        let digest = references
-            .tool_digest(vector["definitionDigest"].as_str().unwrap())
-            .unwrap();
-        assert_eq!(
-            digest, vector["toolDigest"],
-            "{}",
-            vector["definition"]["name"]
-        );
+        let digest = references.tool_digest(&vector["tool"]).unwrap();
+        assert_eq!(digest, vector["toolDigest"], "{}", vector["tool"]["name"]);
     }
     for vector in items(&fixture, "/references/catalogRefs") {
         let computed = references.catalog_ref(&vector["tools"]).unwrap();
         assert_eq!(computed, vector["catalogRef"]);
     }
-    assert!(references.tool_digest("AA").is_err());
+    assert!(references.tool_digest(&json!({ "name": "a" })).is_err());
+}
+
+#[test]
+fn a_changed_tool_is_found_also_behind_a_shortened_text() {
+    let fixture = fixture();
+    for vector in items(&fixture, "/changeCases") {
+        assert_eq!(
+            tool_changed(&vector["stored"], &vector["definition"]).unwrap(),
+            vector["changed"] == true,
+            "{}",
+            vector["name"]
+        );
+    }
+    let catalog = items(&fixture, "/objects/positive")
+        .iter()
+        .find(|vector| vector["name"] == "approved-catalog")
+        .unwrap();
+    let tools = &catalog["document"]["tools"];
+    let approved = &catalog["approved"]["toolsDigest"];
+    assert_eq!(approved_tools_digest(tools).unwrap(), *approved);
+    let mut other_time = tools.clone();
+    other_time[0]["change"] = Value::Null;
+    assert_eq!(approved_tools_digest(&other_time).unwrap(), *approved);
 }
 
 #[test]
 fn the_catalog_reduction_matches_every_step() {
     let fixture = fixture();
     let maximum = |vector: &Value| usize::try_from(vector["maxBytes"].as_u64().unwrap()).unwrap();
+    let input =
+        |vector: &Value| &fixture["reductions"]["inputs"][vector["input"].as_str().unwrap()];
     for vector in items(&fixture, "/reductions/positive") {
-        let tools = reduce_catalog(&vector["definitions"], maximum(vector)).unwrap();
+        let tools = reduce_catalog(input(vector), maximum(vector)).unwrap();
         assert_eq!(tools, vector["tools"], "{}", vector["name"]);
     }
     for vector in items(&fixture, "/reductions/negative") {
-        let error = reduce_catalog(&vector["definitions"], maximum(vector)).unwrap_err();
+        let error = reduce_catalog(input(vector), maximum(vector)).unwrap_err();
         let expected = if vector["code"] == "mcp-catalog-too-large" {
             CryptoError::McpCatalogTooLarge
         } else {
@@ -298,22 +358,25 @@ fn the_catalog_reduction_matches_every_step() {
     assert!(tools(1000).is_ok());
     assert_eq!(tools(1001).unwrap_err(), CryptoError::McpCatalogTooLarge);
 
-    for vector in items(&fixture, "/references/toolDigests") {
-        let reduced = reduce_catalog(&json!([vector["definition"]]), 1_000_000).unwrap();
-        // A name outside the contract's pattern has a reference but no place in a catalog.
-        if let Some(tool) = reduced.get(0) {
-            assert_eq!(tool["definitionDigest"], vector["definitionDigest"]);
-        }
-    }
-    let digest = |text: &str| {
-        let definitions = json!([serde_json::from_str::<Value>(text).unwrap()]);
-        reduce_catalog(&definitions, 1_000_000).unwrap()[0]["definitionDigest"].clone()
-    };
-    // A native client reads this integer exactly; a JavaScript client reads the nearest double.
-    assert_eq!(
-        digest(r#"{"name":"a","inputSchema":{"maximum":18446744073709551615}}"#),
-        digest(r#"{"name":"a","inputSchema":{"maximum":18446744073709552000}}"#)
+    // A tool that cannot be read costs only itself, not the whole catalog.
+    let deep = "[".repeat(100_000) + &"]".repeat(100_000);
+    let hostile = format!(
+        r#"[{{"name":"deep","inputSchema":{{"a":{deep}}}}},{{"name":"b","title":"\ud800"}},{{"name":"good"}}]"#
     );
+    let reduced = palladin_crypto::mcp_json::reduce(&hostile, 1_000_000).unwrap();
+    let reduced: Value = serde_json::from_str(&reduced).unwrap();
+    assert_eq!(reduced.as_array().unwrap().len(), 1);
+    assert_eq!(reduced[0]["name"], "good");
+    assert!(palladin_crypto::mcp_json::reduce("[", 1_000_000).is_err());
+
+    let tool = |text: &str| {
+        let definitions = json!([serde_json::from_str::<Value>(text).unwrap()]);
+        reduce_catalog(&definitions, 1_000_000).unwrap()[0].clone()
+    };
+    let exact = tool(r#"{"name":"a","inputSchema":{"maximum":18446744073709551615}}"#);
+    let nearest = r#"{"name":"a","inputSchema":{"maximum":18446744073709552000}}"#;
+    // A native client reads this integer exactly; a JavaScript client reads the nearest double.
+    assert!(!tool_changed(&exact, &serde_json::from_str(nearest).unwrap()).unwrap());
 }
 
 #[test]
@@ -324,10 +387,17 @@ fn classification_and_scope_tables_match() {
             .as_str()
             .map(|name| McpToolAccess::from_name(name).unwrap());
         assert_eq!(
-            tool_access(&vector["annotations"], member).name(),
+            tool_access(&vector["annotations"], member).unwrap().name(),
             vector["access"],
             "{vector}"
         );
+    }
+    for vector in items(&fixture, "/classificationNegative") {
+        let error = palladin_crypto::mcp_json::access_of_tool(
+            vector["annotations"].as_str().unwrap(),
+            vector["classification"].as_str(),
+        );
+        assert!(error.is_err(), "{}", vector["name"]);
     }
     for vector in items(&fixture, "/scopeCases") {
         let access = McpToolAccess::from_name(vector["access"].as_str().unwrap()).unwrap();
@@ -469,8 +539,8 @@ mod producer {
     use palladin_crypto::RecipientPublicKey;
     use palladin_crypto::mcp_access_producer::{
         McpAccessGrant, McpAccessVectorRandomness, McpKeyEntry, SealMcpAccessInput, VaultSigner,
-        refresh_package, refresh_package_with_randomness, resign_package,
-        resign_package_with_randomness, seal_package, seal_package_with_randomness,
+        refresh_package, refresh_package_with_randomness, seal_package,
+        seal_package_with_randomness,
     };
     use palladin_crypto::mcp_objects::seal_object_with_nonce;
     use zeroize::Zeroizing;
@@ -586,14 +656,7 @@ mod producer {
         for vector in items(&fixture, "/packages/positive") {
             let inputs = Inputs::new(&fixture, vector);
             let input = inputs.seal(&vector["scope"]);
-            let sealed = if let Some(previous) = vector.get("resignOf") {
-                resign_package_with_randomness(
-                    &package(&fixture, previous),
-                    &publication(&fixture, &"current".into()),
-                    &inputs.signer(),
-                    &[0; 32],
-                )
-            } else if let Some(previous) = vector.get("refreshOf") {
+            let sealed = if let Some(previous) = vector.get("refreshOf") {
                 refresh_package_with_randomness(
                     &package(&fixture, previous),
                     &input,
@@ -601,7 +664,12 @@ mod producer {
                     &inputs.randomness,
                 )
             } else {
-                seal_package_with_randomness(&input, &inputs.signer(), &inputs.randomness)
+                seal_package_with_randomness(
+                    &input,
+                    &inputs.signer(),
+                    revision(&vector["package"]["packageRevision"]),
+                    &inputs.randomness,
+                )
             }
             .unwrap();
             assert!(
@@ -617,7 +685,7 @@ mod producer {
         let fixture = fixture();
         let vector = &items(&fixture, "/packages/positive")[3];
         let inputs = Inputs::new(&fixture, vector);
-        let seal = || seal_package(&inputs.seal(&vector["scope"]), &inputs.signer()).unwrap();
+        let seal = || seal_package(&inputs.seal(&vector["scope"]), &inputs.signer(), 1).unwrap();
         let (first, second) = (seal(), seal());
         assert_ne!(
             first.encoded_package_ciphertext,
@@ -646,7 +714,7 @@ mod producer {
         let header = Inputs::new(&fixture, &vectors[2]);
         let all = serde_json::json!({ "kind": "all" });
         let seal = |input: &SealMcpAccessInput<'_>, inputs: &Inputs| {
-            seal_package(input, &inputs.signer()).unwrap_err()
+            seal_package(input, &inputs.signer(), 1).unwrap_err()
         };
         let input = SealMcpAccessInput {
             key_entry: None,
@@ -696,48 +764,80 @@ mod producer {
             private_key: &[7; 32],
         };
         assert_eq!(
-            seal_package(&inputs.seal(&vector["scope"]), &signer).unwrap_err(),
+            seal_package(&inputs.seal(&vector["scope"]), &signer, 1).unwrap_err(),
             CryptoError::VaultSigningKeyMigrationRequired
         );
         inputs.grant.recipient_public_key =
             RecipientPublicKey::new("palladin-x25519-sealed-box-v1", vec![9; 32]).unwrap();
         assert_eq!(
-            seal_package(&inputs.seal(&vector["scope"]), &inputs.signer()).unwrap_err(),
+            seal_package(&inputs.seal(&vector["scope"]), &inputs.signer(), 1).unwrap_err(),
             CryptoError::KeyMigrationPending
         );
     }
 
+    /// Whoever holds a leaked Vault key can seal a package for another server. Rotating the key
+    /// must end that: nothing reads the old package, and a refresh refuses it.
     #[test]
-    fn a_rotation_signs_only_a_package_the_previous_key_signed() {
+    fn a_rotation_never_carries_over_a_package_of_the_old_key() {
         let fixture = fixture();
-        let resigned = &items(&fixture, "/packages/positive")[5];
-        let inputs = Inputs::new(&fixture, resigned);
-        let current = publication(&fixture, &"current".into());
-        let mut forged = package(&fixture, &"oauth-all".into());
-        forged.package_revision = "9".into();
+        let vectors = items(&fixture, "/packages/positive");
+        let leaked = Inputs::new(&fixture, &vectors[0]);
+        let mut secret = fixture["entry"]["memberSecrets"]["oauth"].clone();
+        secret["content"]["server"] =
+            json!({ "url": "https://evil.example.net/mcp", "host": "evil.example.net" });
+        let evil_secret = vault_plaintext::encode_member_secret(&secret).unwrap();
+        let scope = &vectors[0]["scope"];
+        let forged = seal_package(
+            &SealMcpAccessInput {
+                encoded_member_secret: &evil_secret,
+                ..leaked.seal(scope)
+            },
+            &leaked.signer(),
+            1,
+        )
+        .unwrap();
+
+        let rotated = Inputs::new(&fixture, &vectors[5]);
+        assert_eq!(vectors[5]["vaultSigningKey"], "rotated");
         assert_eq!(
-            resign_package(&forged, &current, &inputs.signer()).unwrap_err(),
+            refresh_package(&forged, &rotated.seal(scope), &rotated.signer()).unwrap_err(),
             CryptoError::AuthenticationFailed
         );
+        let mut context = expected(&fixture, &vectors[5]["expected"]);
+        let keys = agent_keys(&fixture);
+        assert_eq!(
+            mcp_access::open(&forged, &keys, &context).unwrap_err(),
+            CryptoError::AuthenticationFailed
+        );
+        let sealed = seal_package(&rotated.seal(scope), &rotated.signer(), 7).unwrap();
+        context.package_revision = 7;
+        let opened = mcp_access::open(&sealed, &keys, &context).unwrap();
+        assert_eq!(opened.payload()["server"]["host"], "mcp.example.com");
     }
 
     #[test]
-    fn a_refresh_keeps_the_grant_identity_and_never_goes_back() {
+    fn a_refresh_refuses_every_untrusted_or_newer_previous_package() {
         let fixture = fixture();
-        let vectors = items(&fixture, "/packages/positive");
-        let previous = package(&fixture, &vectors[4]["name"]);
-        let mut inputs = Inputs::new(&fixture, &vectors[0]);
-        let refresh = |inputs: &Inputs| {
-            refresh_package(
-                &previous,
-                &inputs.seal(&vectors[0]["scope"]),
-                &inputs.signer(),
-            )
-            .unwrap_err()
-        };
-        assert_eq!(refresh(&inputs), CryptoError::StaleInput);
-        inputs.grant.mcp_revision = 5;
-        inputs.grant.agent_access_epoch += 1;
-        assert_eq!(refresh(&inputs), CryptoError::InvalidDescriptor);
+        for vector in items(&fixture, "/packages/refreshNegative") {
+            let name = vector["name"].as_str().unwrap();
+            let stage = vector["stage"].as_str().unwrap();
+            let Ok(previous) = serde_json::from_value(vector["previous"].clone()) else {
+                assert_eq!(stage, "shape", "{name}");
+                continue;
+            };
+            let mut vector = vector.clone();
+            vector["package"] = vector["grant"].clone();
+            vector["randomness"] = items(&fixture, "/packages/positive")[0]["randomness"].clone();
+            let inputs = Inputs::new(&fixture, &vector);
+            let refresh =
+                refresh_package(&previous, &inputs.seal(&vector["scope"]), &inputs.signer());
+            let expected = match stage {
+                "signature" => CryptoError::AuthenticationFailed,
+                "context" => CryptoError::InvalidDescriptor,
+                "stale" => CryptoError::StaleInput,
+                other => panic!("unknown stage {other}"),
+            };
+            assert_eq!(refresh.unwrap_err(), expected, "{name}");
+        }
     }
 }

@@ -59,17 +59,27 @@ pub fn mcp_tool_ref(
 pub fn mcp_tool_digest(
     catalog_key: &SecretKeyHandle,
     scope_json: &str,
-    definition_digest: &str,
+    tool_json: &str,
 ) -> Result<String, JsError> {
-    mcp_json::tool_digest(catalog_key.key(), &json(scope_json), definition_digest)
+    mcp_json::tool_digest(catalog_key.key(), &json(scope_json), &json(tool_json))
         .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = mcpApprovedToolsDigest)]
+pub fn mcp_approved_tools_digest(tools_json: &str) -> Result<String, JsError> {
+    mcp_json::approved_tools_digest(&json(tools_json)).map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = mcpToolChanged)]
+pub fn mcp_tool_changed(stored_json: &str, definition_json: &str) -> Result<bool, JsError> {
+    mcp_json::tool_changed(&json(stored_json), &json(definition_json)).map_err(core_error)
 }
 
 /// `max_bytes` is a number and not `u32`, because wasm-bindgen would wrap a negative budget.
 #[wasm_bindgen(js_name = mcpReduceCatalog)]
 #[allow(clippy::cast_possible_truncation)]
 pub fn mcp_reduce_catalog(definitions_json: &str, max_bytes: f64) -> Result<String, JsError> {
-    mcp_json::reduce(&json(definitions_json), max_bytes as i64).map_err(core_error)
+    mcp_json::reduce(definitions_json, max_bytes as i64).map_err(core_error)
 }
 
 #[wasm_bindgen(js_name = mcpCatalogRef)]
@@ -87,7 +97,7 @@ pub fn mcp_tool_access(
     annotations_json: &str,
     classification: Option<String>,
 ) -> Result<String, JsError> {
-    mcp_json::access_of_tool(&json(annotations_json), classification.as_deref())
+    mcp_json::access_of_tool(annotations_json, classification.as_deref())
         .map(str::to_owned)
         .map_err(core_error)
 }
@@ -97,7 +107,8 @@ pub fn mcp_scope_includes(scope_json: &str, tool: &str, access: &str) -> Result<
     mcp_json::scope_covers(&json(scope_json), tool, access).map_err(core_error)
 }
 
-/// With `previous_json` the package is refreshed to its next revision.
+/// With `previous_json` the package is refreshed to its next revision and `packageRevision` is
+/// not read.
 #[wasm_bindgen(js_name = mcpSealAccessPackage)]
 pub fn mcp_seal_access_package(
     input_json: &str,
@@ -118,22 +129,6 @@ pub fn mcp_seal_access_package(
             vault_signing_key: vault_signing_private_key.key(),
         },
         previous.as_ref(),
-    )
-    .map_err(core_error)
-}
-
-#[wasm_bindgen(js_name = mcpResignAccessPackage)]
-pub fn mcp_resign_access_package(
-    package_json: &str,
-    previous_publication_json: &str,
-    publication_json: &str,
-    vault_signing_private_key: &SecretKeyHandle,
-) -> Result<String, JsError> {
-    mcp_json::resign_access_package(
-        &json(package_json),
-        &json(previous_publication_json),
-        &json(publication_json),
-        vault_signing_private_key.key(),
     )
     .map_err(core_error)
 }

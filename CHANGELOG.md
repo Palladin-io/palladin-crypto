@@ -14,14 +14,16 @@
   - `sealMcpTokenState`/`openMcpTokenState`, `…McpCatalog`, `…McpToolPolicy`, `…McpCatalogProposal`
     and `…McpGrantScope` (envelope purposes 11-15). The expected scope, revision and key version are
     arguments; a token state of another issuer and a catalog with a foreign
-    `catalogRef` or `toolDigest` are refused.
+    `catalogRef` or `toolDigest` are refused. With `approved`, `openMcpCatalog` also refuses a catalog
+    that differs from what the member approved, even in a shortened text.
   - `mcpToolRef`, `mcpToolDigest`, `mcpCatalogRef`, `mcpToolAccess` and `mcpScopeIncludes`, so every
     client derives the same references and the same tool scope.
   - `reduceMcpCatalog`: the one size reduction of every catalog, proposal and submission, with the
-    `definitionDigest` that `mcpToolDigest` takes; `mcp-catalog-too-large` when nothing fits.
-  - `sealMcpAccessPackage`, `refreshMcpAccessPackage` and `resignMcpAccessPackage` (key-wrapper
-    purpose 11, X-Wing and Ed25519 + ML-DSA-65 only). Signing again needs the previously pinned
-    publication and leaves the ciphertext unchanged.
+    digest of every removed or shortened field in `reduced`; `mcp-catalog-too-large` when nothing
+    fits. `mcpApprovedToolsDigest` for the tool policy and `mcpToolChanged` for the next publication.
+  - `sealMcpAccessPackage` and `refreshMcpAccessPackage` (key-wrapper purpose 11, X-Wing and
+    Ed25519 + ML-DSA-65 only). A refresh verifies the previous package with the pinned key. After a
+    signing key rotation a package is sealed anew; no operation signs an existing one.
   - `openMcpAccessReason`: the reason and the requested tool scope of an MCP access request.
   - `openSubmissionAsApprover` opens payload v3 for `entryType` 5.
   - Dart: the same operations in `api/mcp.dart`, with JSON text and handles.

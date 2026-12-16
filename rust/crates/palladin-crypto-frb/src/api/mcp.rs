@@ -25,7 +25,8 @@ pub fn mcp_seal_object(
 }
 
 /// Opens an object for exactly the coordinates in `context_json`, which come from authenticated
-/// state and never from the envelope. A token state also needs `issuer`.
+/// state and never from the envelope. A token state also needs `issuer`, and a catalog in
+/// approval mode `approved: { catalogRef, toolsDigest }` from the opened policy.
 #[frb(sync)]
 pub fn mcp_open_object(
     kind: String,
@@ -70,15 +71,28 @@ pub fn mcp_tool_ref(
     mcp_json::tool_ref(catalog_key.key(), &json(&scope_json), &name).map_err(core_error)
 }
 
-/// Of the `definitionDigest` that `mcp_reduce_catalog` returns or a submission carries.
+/// `tool_json` is a tool that `mcp_reduce_catalog` returned or an opened submission holds.
 #[frb(sync)]
 pub fn mcp_tool_digest(
     catalog_key: &SecretKeyHandle,
     scope_json: String,
-    definition_digest: String,
+    tool_json: String,
 ) -> CryptoResult<String> {
-    mcp_json::tool_digest(catalog_key.key(), &json(&scope_json), &definition_digest)
+    mcp_json::tool_digest(catalog_key.key(), &json(&scope_json), &json(&tool_json))
         .map_err(core_error)
+}
+
+/// `approvedToolsDigest` of a tool policy, from the catalog tools the member sees.
+#[frb(sync)]
+pub fn mcp_approved_tools_digest(tools_json: String) -> CryptoResult<String> {
+    mcp_json::approved_tools_digest(&json(&tools_json)).map_err(core_error)
+}
+
+/// Whether a stored tool differs from the full definition the server sends now, or showed a
+/// shortened text the server never sent.
+#[frb(sync)]
+pub fn mcp_tool_changed(stored_json: String, definition_json: String) -> CryptoResult<bool> {
+    mcp_json::tool_changed(&json(&stored_json), &json(&definition_json)).map_err(core_error)
 }
 
 /// The catalog reduction every producer uses: the tools of `definitions_json` (the full
@@ -86,7 +100,7 @@ pub fn mcp_tool_digest(
 /// `mcp-catalog-too-large`.
 #[frb(sync)]
 pub fn mcp_reduce_catalog(definitions_json: String, max_bytes: i64) -> CryptoResult<String> {
-    mcp_json::reduce(&json(&definitions_json), max_bytes).map_err(core_error)
+    mcp_json::reduce(&definitions_json, max_bytes).map_err(core_error)
 }
 
 #[frb(sync)]
@@ -99,13 +113,14 @@ pub fn mcp_catalog_ref(
         .map_err(core_error)
 }
 
-/// `read`, `write`, `destructive` or `unknown`.
+/// `read`, `write`, `destructive` or `unknown`. Annotations that do not parse and `unknown` as
+/// the member's classification are errors.
 #[frb(sync)]
 pub fn mcp_tool_access(
     annotations_json: String,
     classification: Option<String>,
 ) -> CryptoResult<String> {
-    mcp_json::access_of_tool(&json(&annotations_json), classification.as_deref())
+    mcp_json::access_of_tool(&annotations_json, classification.as_deref())
         .map(str::to_owned)
         .map_err(core_error)
 }
@@ -115,7 +130,9 @@ pub fn mcp_scope_includes(scope_json: String, tool: String, access: String) -> C
     mcp_json::scope_covers(&json(&scope_json), &tool, &access).map_err(core_error)
 }
 
-/// Seals the first McpAccess package of a grant, or with `previous_json` its next revision.
+/// Seals an McpAccess package at `packageRevision`: 1 for a new grant, the current one + 1 after
+/// a Vault signing key rotation. With `previous_json` it verifies that package with
+/// `vaultSigningPublication` and seals the revision after it.
 #[frb(sync)]
 pub fn mcp_seal_access_package(
     input_json: String,
@@ -136,23 +153,6 @@ pub fn mcp_seal_access_package(
             vault_signing_key: vault_signing_private_key.key(),
         },
         previous.as_ref(),
-    )
-    .map_err(core_error)
-}
-
-/// Signs a package again after a Vault signing key rotation, without opening it.
-#[frb(sync)]
-pub fn mcp_resign_access_package(
-    package_json: String,
-    previous_publication_json: String,
-    publication_json: String,
-    vault_signing_private_key: &SecretKeyHandle,
-) -> CryptoResult<String> {
-    mcp_json::resign_access_package(
-        &json(&package_json),
-        &json(&previous_publication_json),
-        &json(&publication_json),
-        vault_signing_private_key.key(),
     )
     .map_err(core_error)
 }

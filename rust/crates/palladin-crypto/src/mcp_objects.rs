@@ -9,7 +9,7 @@
 use hmac::{Hmac, Mac};
 use palladin_crypto_primitives::{hash, kdf, rng};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Number, Value, json};
+use serde_json::{Map, Number, Value, json};
 use sha2::Sha256;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -26,6 +26,9 @@ use crate::{
 const REFERENCE_KEY_DOMAIN: &[u8] = b"PLDNMCPREF1";
 const TOOL_REF_DOMAIN: &[u8] = b"PLDNMCPTOOL1";
 const TOOL_DIGEST_DOMAIN: &[u8] = b"PLDNMCPDEF1";
+const DEFINITION_FIELD_DOMAIN: &[u8] = b"PLDNMCPFLD1";
+const DEFINITION_DOMAIN: &[u8] = b"PLDNMCPDFN1";
+const APPROVED_TOOLS_DOMAIN: &[u8] = b"PLDNMCPAPR1";
 const CATALOG_REF_DOMAIN: &[u8] = b"PLDNMCPCAT1";
 const TOOL_REF_BYTES: usize = 16;
 const MAX_SUITE_PAYLOAD_BYTES: usize = 1024 * 1024;
@@ -300,9 +303,7 @@ impl McpObjectContext {
         }
         let references = McpReferences::new(key, &self.scope)?;
         for tool in document["tools"].as_array().into_iter().flatten() {
-            if let Some(digest) = schema::stored_definition_digest(tool)?
-                && tool["toolDigest"] != references.tool_digest(&digest)?
-            {
+            if tool["toolDigest"] != references.keyed_digest(tool)? {
                 return Err(CryptoError::AuthenticationFailed);
             }
         }
@@ -478,6 +479,36 @@ fn open_envelope(
     Ok(document)
 }
 
+/// What the member approved, from the opened tool policy: `approvedCatalogRef` and
+/// `approvedToolsDigest`.
+#[derive(Clone, Copy, Debug)]
+pub struct ApprovedCatalog<'a> {
+    pub catalog_ref: &'a str,
+    pub tools_digest: &'a str,
+}
+
+/// Opens the catalog of a server in approval mode. `catalogRef` alone would miss a forged
+/// shortened text, which no digest of the definition can cover.
+pub fn open_approved_catalog(
+    key: &[u8],
+    expected: &McpObjectContext,
+    envelope: &McpObjectEnvelope,
+    approved: ApprovedCatalog<'_>,
+) -> Result<McpDocument, CryptoError> {
+    if expected.kind != McpObjectKind::Catalog {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    let document = open_envelope(key, expected, envelope)?;
+    let catalog = document.as_value();
+    if catalog["catalogRef"] == approved.catalog_ref
+        && approved_tools_digest(&catalog["tools"])? == approved.tools_digest
+    {
+        Ok(document)
+    } else {
+        Err(CryptoError::AuthenticationFailed)
+    }
+}
+
 /// Opens a token state and rejects one another authorization server issued: `issuer` is
 /// `MemberSecret.auth.issuer` (or the package's), never the state's own field.
 pub fn open_token_state(
@@ -531,9 +562,15 @@ impl McpReferences {
             .map(|mac| to_base64_url(&mac[..TOOL_REF_BYTES]))
     }
 
-    /// `definition_digest` is the one [`reduce_catalog`] returned for the full definition.
-    pub fn tool_digest(&self, definition_digest: &str) -> Result<String, CryptoError> {
-        self.mac(TOOL_DIGEST_DOMAIN, &decode_key(definition_digest)?)
+    /// `tool` is one that [`reduce_catalog`] returned or an opened submission holds. The digest
+    /// is that of the full definition, however much of it the tool still carries.
+    pub fn tool_digest(&self, tool: &Value) -> Result<String, CryptoError> {
+        schema::submission_tool(tool).map_err(|_| CryptoError::InvalidProfile)?;
+        self.keyed_digest(tool)
+    }
+
+    fn keyed_digest(&self, tool: &Value) -> Result<String, CryptoError> {
+        self.mac(TOOL_DIGEST_DOMAIN, &definition_digest(tool)?)
             .map(|mac| to_base64_url(&mac))
     }
 
@@ -558,21 +595,35 @@ impl McpReferences {
     }
 }
 
-/// SHA-256 of the six members in [`schema::DEFINITION_FIELDS`] order. It is not keyed, so it
-/// leaves a client only inside the encrypted submission payload.
-pub(crate) fn definition_digest(members: &[&Value; 6]) -> Result<String, CryptoError> {
-    let definition = schema::DEFINITION_FIELDS
-        .into_iter()
-        .zip(members)
-        .map(|(field, value)| (field.to_owned(), (*value).clone()))
-        .collect();
-    let canonical = canonical(&Value::Object(definition))?;
-    Ok(to_base64_url(&hash::sha256(&canonical)))
+/// The digest of one member of a definition, numbered from 1 in the contract's order.
+pub(crate) fn field_digest(field: &str, value: &Value) -> Result<[u8; 32], CryptoError> {
+    let number = schema::DEFINITION_FIELDS
+        .iter()
+        .zip(1_u8..)
+        .find_map(|(name, number)| (*name == field).then_some(number))
+        .ok_or(CryptoError::InvalidProfile)?;
+    let canonical = canonical(value)?;
+    Ok(hash::sha256(
+        &[DEFINITION_FIELD_DOMAIN, &[number], &canonical].concat(),
+    ))
+}
+
+/// The digest of the full definition of a stored tool: `reduced` supplies the digest of every
+/// field the tool no longer holds in full. It is not keyed and never leaves the client.
+fn definition_digest(tool: &Value) -> Result<[u8; 32], CryptoError> {
+    let mut message = DEFINITION_DOMAIN.to_vec();
+    for field in schema::DEFINITION_FIELDS {
+        match tool["reduced"][field].as_str() {
+            Some(digest) => message.extend_from_slice(&decode_key(digest)?),
+            None => message.extend_from_slice(&field_digest(field, &tool[field])?),
+        }
+    }
+    Ok(hash::sha256(&message))
 }
 
 /// A server's definition with every member present. The catalog stores the description as a
 /// string, so a missing one is digested as the empty string it is stored as.
-fn full_definition(definition: &Value) -> Result<[Value; 6], CryptoError> {
+fn full_definition(definition: &Value) -> Result<Value, CryptoError> {
     let object = definition.as_object().ok_or(CryptoError::InvalidProfile)?;
     if object
         .keys()
@@ -580,26 +631,63 @@ fn full_definition(definition: &Value) -> Result<[Value; 6], CryptoError> {
     {
         return Err(CryptoError::InvalidProfile);
     }
-    let mut members =
-        schema::DEFINITION_FIELDS.map(|field| object.get(field).cloned().unwrap_or(Value::Null));
-    if members[2].is_null() {
-        members[2] = json!("");
+    let mut full = json!({ "reduced": null });
+    for field in schema::DEFINITION_FIELDS {
+        full[field] = object.get(field).cloned().unwrap_or(Value::Null);
     }
-    Ok(members)
+    if full["description"].is_null() {
+        full["description"] = json!("");
+    }
+    Ok(full)
+}
+
+/// `approvedToolsDigest` of the tool policy: every byte of the catalog tools a member approved,
+/// except when each one changed.
+pub fn approved_tools_digest(tools: &Value) -> Result<String, CryptoError> {
+    schema::catalog_tools(tools).map_err(|_| CryptoError::InvalidProfile)?;
+    let mut tools = tools.clone();
+    for tool in tools.as_array_mut().into_iter().flatten() {
+        if let Some(tool) = tool.as_object_mut() {
+            tool.remove("change");
+        }
+    }
+    let canonical = canonical(&tools)?;
+    Ok(to_base64_url(&hash::sha256(
+        &[APPROVED_TOOLS_DOMAIN, &canonical].concat(),
+    )))
+}
+
+/// Whether a stored tool (of a catalog or a submission) differs from the full definition the
+/// server sends now, or showed a shortened text the server never sent. The second case keeps
+/// `toolDigest`, so comparing digests alone would never report the lie.
+pub fn tool_changed(stored: &Value, definition: &Value) -> Result<bool, CryptoError> {
+    schema::submission_tool(stored)
+        .or_else(|_| schema::catalog_tool(stored))
+        .map_err(|_| CryptoError::InvalidProfile)?;
+    let full = full_definition(definition)?;
+    let false_text = ["title", "description"].into_iter().any(|field| {
+        !stored["reduced"][field].is_null()
+            && !stored[field]
+                .as_str()
+                .and_then(|text| text.strip_suffix(schema::ELLIPSIS))
+                .zip(full[field].as_str())
+                .is_some_and(|(start, text)| text.starts_with(start))
+    });
+    Ok(false_text || definition_digest(stored)? != definition_digest(&full)?)
 }
 
 /// The text with a final `…` inside `maximum` bytes, or `None` when it already fits.
 fn shorten(text: &Value, maximum: usize) -> Option<Value> {
-    const ELLIPSIS: &str = "…";
     let text = text.as_str().filter(|text| text.len() > maximum)?;
-    let end = text.floor_char_boundary(maximum - ELLIPSIS.len());
-    Some(json!(format!("{}{ELLIPSIS}", &text[..end])))
+    let end = text.floor_char_boundary(maximum - schema::ELLIPSIS.len_utf8());
+    Some(json!(format!("{}{}", &text[..end], schema::ELLIPSIS)))
 }
 
 /// The one size reduction of every catalog, proposal and submission, so all clients derive the
 /// same references from the same server. `definitions` are the full definitions an MCP server
-/// sent; a name outside the contract's pattern is skipped. The result is the `tools` array of a
-/// submission, ascending by name, in at most `max_bytes` of canonical JSON.
+/// sent; a tool the catalog cannot list (its name or annotations) is skipped, so it never blocks
+/// the others. The result is the `tools` array of a submission, ascending by name, in at most
+/// `max_bytes` of canonical JSON.
 pub fn reduce_catalog(definitions: &Value, max_bytes: usize) -> Result<Value, CryptoError> {
     const STEPS: [(usize, bool, bool); 5] = [
         (schema::MAX_DESCRIPTION_BYTES, false, false),
@@ -610,38 +698,25 @@ pub fn reduce_catalog(definitions: &Value, max_bytes: usize) -> Result<Value, Cr
     ];
     let mut tools = Vec::new();
     for definition in definitions.as_array().ok_or(CryptoError::InvalidProfile)? {
-        if definition["name"].is_string() && schema::tool_name(&definition["name"]).is_err() {
+        let name = &definition["name"];
+        let annotations = definition.get("annotations").unwrap_or(&Value::Null);
+        if name.is_string()
+            && (schema::tool_name(name).is_err() || schema::annotations(annotations).is_err())
+        {
             continue;
         }
-        let members = full_definition(definition)?;
-        let digest = definition_digest(&members.each_ref())?;
-        tools.push((members, digest));
+        tools.push(full_definition(definition)?);
     }
     if tools.len() > schema::MAX_TOOLS {
         return Err(CryptoError::McpCatalogTooLarge);
     }
-    tools.sort_by(|(left, _), (right, _)| left[0].as_str().cmp(&right[0].as_str()));
+    tools.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
 
     for (description_bytes, drop_output, drop_input) in STEPS {
         let reduced = tools
             .iter()
-            .map(|(members, digest)| {
-                let [name, title, description, input, output, annotations] = members;
-                let short_title = shorten(title, schema::MAX_TITLE_BYTES);
-                let short_description = shorten(description, description_bytes);
-                json!({
-                    "name": name,
-                    "title": short_title.as_ref().unwrap_or(title),
-                    "description": short_description.as_ref().unwrap_or(description),
-                    "inputSchema": if drop_input { &Value::Null } else { input },
-                    "outputSchema": if drop_output { &Value::Null } else { output },
-                    "annotations": annotations,
-                    "schemaOmitted": (drop_input && !input.is_null()) || (drop_output && !output.is_null()),
-                    "textTruncated": short_title.is_some() || short_description.is_some(),
-                    "definitionDigest": digest,
-                })
-            })
-            .collect::<Vec<_>>();
+            .map(|tool| reduce_tool(tool, description_bytes, drop_output, drop_input))
+            .collect::<Result<Vec<_>, _>>()?;
         let reduced = Value::Array(reduced);
         if canonical(&reduced)?.len() <= max_bytes {
             schema::submission_tools(&reduced).map_err(|_| CryptoError::InvalidProfile)?;
@@ -649,6 +724,40 @@ pub fn reduce_catalog(definitions: &Value, max_bytes: usize) -> Result<Value, Cr
         }
     }
     Err(CryptoError::McpCatalogTooLarge)
+}
+
+fn reduce_tool(
+    full: &Value,
+    description_bytes: usize,
+    drop_output: bool,
+    drop_input: bool,
+) -> Result<Value, CryptoError> {
+    let drops = |field: &str, drop: bool| {
+        let schema = &full[field];
+        (!schema.is_null() && (drop || !schema::within_depth(schema, schema::MAX_DEPTH)))
+            .then_some(Value::Null)
+    };
+    let mut tool = full.clone();
+    let mut digests = Map::new();
+    for (field, stored) in [
+        ("title", shorten(&full["title"], schema::MAX_TITLE_BYTES)),
+        (
+            "description",
+            shorten(&full["description"], description_bytes),
+        ),
+        ("outputSchema", drops("outputSchema", drop_output)),
+        ("inputSchema", drops("inputSchema", drop_input)),
+    ] {
+        if let Some(stored) = stored {
+            let digest = to_base64_url(&field_digest(field, &full[field])?);
+            digests.insert(field.to_owned(), json!(digest));
+            tool[field] = stored;
+        }
+    }
+    if !digests.is_empty() {
+        tool["reduced"] = Value::Object(digests);
+    }
+    Ok(tool)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -680,15 +789,27 @@ impl McpToolAccess {
 
 /// The member's classification first, then the server's hints. A tool that says it is not read
 /// only and omits `destructiveHint` is destructive: the MCP schema defaults that hint to true.
-#[must_use]
-pub fn tool_access(annotations: &Value, classification: Option<McpToolAccess>) -> McpToolAccess {
+///
+/// Annotations that are not an object or null, and `Unknown` as a member's classification, are
+/// errors: `readWrite` covers unknown tools, so neither may turn into that class.
+pub fn tool_access(
+    annotations: &Value,
+    classification: Option<McpToolAccess>,
+) -> Result<McpToolAccess, CryptoError> {
+    if !(annotations.is_null() || annotations.is_object())
+        || classification == Some(McpToolAccess::Unknown)
+    {
+        return Err(CryptoError::InvalidProfile);
+    }
     let hint = |name: &str| annotations.get(name).and_then(Value::as_bool);
-    classification.unwrap_or(match (hint("readOnlyHint"), hint("destructiveHint")) {
-        (Some(true), _) => McpToolAccess::Read,
-        (_, Some(true)) | (Some(false), None) => McpToolAccess::Destructive,
-        (_, Some(false)) => McpToolAccess::Write,
-        (None, None) => McpToolAccess::Unknown,
-    })
+    Ok(
+        classification.unwrap_or(match (hint("readOnlyHint"), hint("destructiveHint")) {
+            (Some(true), _) => McpToolAccess::Read,
+            (_, Some(true)) | (Some(false), None) => McpToolAccess::Destructive,
+            (_, Some(false)) => McpToolAccess::Write,
+            (None, None) => McpToolAccess::Unknown,
+        }),
+    )
 }
 
 /// Whether a grant scope `{ kind, tools? }` covers a tool. A malformed scope covers nothing.

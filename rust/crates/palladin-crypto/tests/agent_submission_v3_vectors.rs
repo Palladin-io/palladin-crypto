@@ -52,6 +52,13 @@ fn approvers_open_valid_proposals_and_reject_every_negative_vector() {
         let parsed = AgentEntrySubmission::from_value(submission).unwrap();
         assert_eq!(parsed.identity.entry_type, SubmissionEntryType::Mcp);
         assert_eq!(&parsed.to_value(), submission);
+        // No one can verify a shortened text in a submission; the first publication reports it.
+        if let Some(publication) = vector.get("firstPublication") {
+            let tool = &vector["payload"]["content"]["catalog"]["tools"][0];
+            let changed =
+                palladin_crypto::mcp_objects::tool_changed(tool, &publication["definition"]);
+            assert_eq!(changed.unwrap(), publication["changed"] == true);
+        }
     }
     for vector in fixture["negative"].as_array().unwrap() {
         let error = open(&fixture, &vector["submission"], &vector["expected"]).unwrap_err();

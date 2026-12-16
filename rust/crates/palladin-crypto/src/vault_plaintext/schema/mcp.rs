@@ -8,8 +8,8 @@ use super::{
     is_canonical_uuid, is_nfc, js_length, literal, nfc, nullable, one_of, safe_integer, strict,
     string, value_any, value_text,
 };
-use crate::CryptoError;
-use crate::mcp_objects::definition_digest;
+use crate::encoding::to_base64_url;
+use crate::mcp_objects::{canonical, field_digest};
 use crate::submission::is_instant;
 
 const MAX_URL_BYTES: usize = 2048;
@@ -18,6 +18,10 @@ pub(crate) const MAX_TOOLS: usize = 1000;
 const MAX_REMOVED_TOOLS: usize = 500;
 pub(crate) const MAX_TITLE_BYTES: usize = 256;
 pub(crate) const MAX_DESCRIPTION_BYTES: usize = 8192;
+const MAX_ANNOTATIONS_BYTES: usize = 4096;
+pub(crate) const MAX_DEPTH: usize = 64;
+/// Ends every shortened text.
+pub(crate) const ELLIPSIS: char = '…';
 /// Agent runtimes up to 0.0.24 refuse a longer discovery value.
 const MAX_DISCOVERY_DESCRIPTION_BYTES: usize = 2048;
 const FORBIDDEN_HEADERS: [&str; 6] = [
@@ -37,6 +41,8 @@ pub(crate) const DEFINITION_FIELDS: [&str; 6] = [
     "outputSchema",
     "annotations",
 ];
+pub(crate) const REDUCIBLE_FIELDS: [&str; 4] =
+    ["title", "description", "inputSchema", "outputSchema"];
 pub(super) const DISCOVERY_FIELDS: [&str; 3] = ["mcp.authKind", "mcp.catalogKey", "mcp.host"];
 
 /// The ASCII hostname of a public HTTPS URL without userinfo or fragment.
@@ -376,51 +382,63 @@ fn object_or_null(value: &Value) -> Checked {
     ensure(value.is_null() || value.is_object())
 }
 
-/// Titles, descriptions, schemas and annotations are the MCP server's own text, kept byte for
-/// byte: normalizing them would change `toolDigest`.
+/// How many objects and arrays are nested; a schema is its own first level. The parser's limit
+/// applies to the whole document, so the server's JSON needs a lower one.
+pub(crate) fn within_depth(value: &Value, levels: usize) -> bool {
+    match value {
+        Value::Array(items) => {
+            levels > 0 && items.iter().all(|item| within_depth(item, levels - 1))
+        }
+        Value::Object(map) => levels > 0 && map.values().all(|item| within_depth(item, levels - 1)),
+        _ => true,
+    }
+}
+
+pub(crate) fn annotations(value: &Value) -> Checked {
+    object_or_null(value)?;
+    ensure(within_depth(value, MAX_DEPTH))?;
+    let size = canonical(value).map_err(|_| PlaintextError::Schema)?.len();
+    ensure(size <= MAX_ANNOTATIONS_BYTES)
+}
+
+/// A stored tool. Titles, descriptions, schemas and annotations are the MCP server's own text,
+/// kept byte for byte: normalizing them would change `toolDigest`. `reduced` lists the digest of
+/// every field the size reduction removed or shortened.
 fn definition<'a>(value: &'a Value, additional: &[&str]) -> Result<&'a str, PlaintextError> {
-    let required = [
-        &DEFINITION_FIELDS[..],
-        &["schemaOmitted", "textTruncated"],
-        additional,
-    ]
-    .concat();
+    let required = [&DEFINITION_FIELDS[..], &["reduced"], additional].concat();
     let object = strict(value, &required, &[])?;
     nullable(&object["title"], |title| {
         ensure(string(title)?.len() <= MAX_TITLE_BYTES)
     })?;
     ensure(string(&object["description"])?.len() <= MAX_DESCRIPTION_BYTES)?;
-    for field in ["inputSchema", "outputSchema", "annotations"] {
+    for field in ["inputSchema", "outputSchema"] {
         object_or_null(&object[field])?;
+        ensure(within_depth(&object[field], MAX_DEPTH))?;
     }
-    boolean(&object["schemaOmitted"])?;
-    boolean(&object["textTruncated"])?;
-    ensure(
-        object["schemaOmitted"] == false
-            || object["inputSchema"].is_null()
-            || object["outputSchema"].is_null(),
-    )?;
+    annotations(&object["annotations"])?;
+    nullable(&object["reduced"], |reduced| {
+        let reduced = strict(reduced, &[], &REDUCIBLE_FIELDS)?;
+        ensure(!reduced.is_empty())?;
+        reduced.iter().try_for_each(|(field, digest)| {
+            key_bytes(digest)?;
+            let of_null = field_digest(field, &Value::Null).map_err(|_| PlaintextError::Schema)?;
+            ensure(*digest != to_base64_url(&of_null))?;
+            match &object[field] {
+                Value::Null => ensure(field.ends_with("Schema")),
+                Value::String(text) => ensure(text.ends_with(ELLIPSIS)),
+                _ => fail(),
+            }
+        })
+    })?;
     tool_name(&object["name"])
 }
 
-/// The digest the stored definition must have. A reduced tool no longer holds what was digested.
-pub(crate) fn stored_definition_digest(tool: &Value) -> Result<Option<String>, CryptoError> {
-    if tool["schemaOmitted"] == true || tool["textTruncated"] == true {
-        return Ok(None);
-    }
-    definition_digest(&DEFINITION_FIELDS.map(|field| &tool[field])).map(Some)
-}
-
 /// A tool of a submission, as the catalog reduction returns it.
-fn submission_tool(value: &Value) -> Result<&str, PlaintextError> {
-    let name = definition(value, &["definitionDigest"])?;
-    key_bytes(&value["definitionDigest"])?;
-    let stored = stored_definition_digest(value).map_err(|_| PlaintextError::Schema)?;
-    ensure(stored.is_none_or(|digest| value["definitionDigest"] == digest))?;
-    Ok(name)
+pub(crate) fn submission_tool(value: &Value) -> Result<&str, PlaintextError> {
+    definition(value, &[])
 }
 
-fn catalog_tool(value: &Value) -> Result<&str, PlaintextError> {
+pub(crate) fn catalog_tool(value: &Value) -> Result<&str, PlaintextError> {
     let name = definition(value, &["toolDigest", "change"])?;
     key_bytes(&value["toolDigest"])?;
     nullable(&value["change"], |change| {
@@ -429,6 +447,22 @@ fn catalog_tool(value: &Value) -> Result<&str, PlaintextError> {
         instant(&change["at"])
     })?;
     Ok(name)
+}
+
+pub(crate) fn catalog_tools(value: &Value) -> Checked {
+    tools(value, catalog_tool)
+}
+
+pub(crate) fn submission_tools(value: &Value) -> Checked {
+    tools(value, submission_tool)
+}
+
+fn tools(value: &Value, check: fn(&Value) -> Result<&str, PlaintextError>) -> Checked {
+    let tools = array(value)?
+        .iter()
+        .map(check)
+        .collect::<Result<Vec<_>, _>>()?;
+    ensure(tools.len() <= MAX_TOOLS && strictly_ascending(&tools))
 }
 
 /// The catalog and its proposal; the caller, which holds the key, recomputes the references.
@@ -447,11 +481,7 @@ pub(crate) fn catalog(value: &Value) -> Checked {
     literal(&object["schema"], "palladin.mcp-catalog.v1")?;
     key_bytes(&object["catalogRef"])?;
     nfc(&object["protocolVersion"], 1, 64)?;
-    let tools = array(&object["tools"])?
-        .iter()
-        .map(catalog_tool)
-        .collect::<Result<Vec<_>, _>>()?;
-    ensure(tools.len() <= MAX_TOOLS && strictly_ascending(&tools))?;
+    catalog_tools(&object["tools"])?;
     let removed = array(&object["removedTools"])?;
     ensure(removed.len() <= MAX_REMOVED_TOOLS)?;
     removed.iter().try_for_each(|removed| {
@@ -469,6 +499,7 @@ pub(crate) fn tool_policy(value: &Value) -> Checked {
             "autoApproveToolChanges",
             "agentsCanReconnect",
             "approvedCatalogRef",
+            "approvedToolsDigest",
             "classifications",
         ],
         &[],
@@ -476,10 +507,12 @@ pub(crate) fn tool_policy(value: &Value) -> Checked {
     literal(&object["schema"], "palladin.mcp-tool-policy.v1")?;
     boolean(&object["autoApproveToolChanges"])?;
     boolean(&object["agentsCanReconnect"])?;
-    if object["autoApproveToolChanges"] == true {
-        ensure(object["approvedCatalogRef"].is_null())?;
-    } else {
-        key_bytes(&object["approvedCatalogRef"])?;
+    for field in ["approvedCatalogRef", "approvedToolsDigest"] {
+        if object["autoApproveToolChanges"] == true {
+            ensure(object[field].is_null())?;
+        } else {
+            key_bytes(&object[field])?;
+        }
     }
     let tools = array(&object["classifications"])?
         .iter()
@@ -550,14 +583,6 @@ pub(crate) fn submission_content(value: &Value) -> Checked {
     let catalog = strict(&object["catalog"], &["protocolVersion", "tools"], &[])?;
     nfc(&catalog["protocolVersion"], 1, 64)?;
     submission_tools(&catalog["tools"])
-}
-
-pub(crate) fn submission_tools(value: &Value) -> Checked {
-    let tools = array(value)?
-        .iter()
-        .map(submission_tool)
-        .collect::<Result<Vec<_>, _>>()?;
-    ensure(tools.len() <= MAX_TOOLS && strictly_ascending(&tools))
 }
 
 /// The reason text of an access request, with the limit of the existing reason contract.

@@ -75,7 +75,7 @@
     "stateKeyVersion, also for the policy and the grant scope": "stateKey.version of the opened MemberSecret or package, never the envelope",
     "grantId": "the grant row",
     "packageRevision": "the grant row; for an Agent the field next to the package in the access response, and the runtime rejects a revision lower than one it has accepted",
-    "approvedCatalog": "with autoApproveToolChanges false the recomputed catalogRef must equal policy.approvedCatalogRef"
+    "approvedCatalog": "with autoApproveToolChanges false the recomputed catalogRef and approvedToolsDigest must equal the values in the opened policy; both are expected inputs of the opening"
   },
   "domains": {
     "packageAad": "PLDNMCPAAD1",
@@ -83,13 +83,18 @@
     "referenceKey": "PLDNMCPREF1",
     "toolRef": "PLDNMCPTOOL1",
     "toolDigest": "PLDNMCPDEF1",
+    "definitionField": "PLDNMCPFLD1",
+    "definition": "PLDNMCPDFN1",
+    "approvedTools": "PLDNMCPAPR1",
     "catalogRef": "PLDNMCPCAT1"
   },
   "references": {
     "refKey": "HKDF-SHA256(ikm = McpCatalogKey, salt = empty, info = PLDNMCPREF1 || organizationId[16] || vaultId[16] || entryId[16], L = 32)",
     "toolRef": "base64url(HMAC-SHA256(refKey, PLDNMCPTOOL1 || utf8(name))[0..16])",
     "toolDigest": "base64url(HMAC-SHA256(refKey, PLDNMCPDEF1 || definitionDigest[32]))",
-    "definitionDigest": "SHA-256(RFC8785({name,title,description,inputSchema,outputSchema,annotations})) of the full definition; in the clear only inside the encrypted submission payload",
+    "fieldDigest": "SHA-256(PLDNMCPFLD1 || u8(i) || RFC8785(value)); i = 1 name, 2 title, 3 description, 4 inputSchema, 5 outputSchema, 6 annotations",
+    "definitionDigest": "SHA-256(PLDNMCPDFN1 || fieldDigest(1) || ... || fieldDigest(6)); never stored",
+    "approvedToolsDigest": "base64url(SHA-256(PLDNMCPAPR1 || RFC8785(catalog tools without change)))",
     "catalogRef": "base64url(HMAC-SHA256(refKey, PLDNMCPCAT1 || RFC8785([{name,toolDigest}...])))",
     "absentDefinitionMembers": "null; an absent or null description is the empty string, because the catalog stores description as a string",
     "unknownDefinitionMembers": "reject; the caller selects the six members",
@@ -119,28 +124,37 @@
     "catalog": {
       "schema": "palladin.mcp-catalog.v1",
       "requiredFields": ["schema", "catalogRef", "protocolVersion", "tools", "removedTools"],
-      "toolFields": ["name", "title", "description", "inputSchema", "outputSchema", "annotations", "toolDigest", "schemaOmitted", "textTruncated", "change"],
+      "toolFields": ["name", "title", "description", "inputSchema", "outputSchema", "annotations", "toolDigest", "reduced", "change"],
       "order": "strictly ascending UTF-8 bytes of name",
       "maximumTools": 1000,
       "maximumRemovedTools": 500,
       "namePattern": "^[A-Za-z0-9_.-]{1,128}$",
       "titleUtf8Bytes": 256,
       "descriptionUtf8Bytes": 8192,
-      "schemaOmitted": "true exactly when the reduction removed an inputSchema or outputSchema of this tool; at least one of them is then null",
-      "textTruncated": "true exactly when the reduction shortened the title or the description",
-      "digestCheck": "with both flags false a writer and a reader recompute toolDigest (definitionDigest in a submission) from the stored definition and reject a difference",
+      "annotationsBytes": 4096,
+      "maximumDepth": 64,
+      "depth": "nested objects and arrays; the schema itself is level 1. It also applies to annotations",
+      "reduced": {
+        "allowedFields": ["title", "description", "inputSchema", "outputSchema"],
+        "value": "null, or a non-empty object with the base64url fieldDigest of the full value of exactly the removed or shortened fields",
+        "nullDigest": "a listed digest must not be the fieldDigest of null for that field",
+        "storedValue": "a reduced schema is null; a reduced text ends with U+2026"
+      },
+      "digestCheck": "a writer and a reader recompute every toolDigest, from the value of a full field and from the listed digest of a reduced one",
+      "unverifiedText": "shortened text has no proof of its own; approvedToolsDigest protects it in approval mode and toolChanged detects it on the next publication. A client shows it as shortened and unverified",
+      "toolChanged": "the definition digest differs, or a reduced title or description without its final U+2026 is not the start of the full text",
       "reduction": {
-        "input": "the full definitions and maxBytes, the limit for the RFC 8785 bytes of the returned tools array",
-        "output": "{ name, title, description, inputSchema, outputSchema, annotations, schemaOmitted, textTruncated, definitionDigest }, ascending by name",
-        "skipped": "a definition whose name does not match namePattern",
-        "always": "titles over 256 bytes and descriptions over 8192 bytes are shortened",
+        "input": "the full definitions and maxBytes, the limit for the RFC 8785 bytes of the returned tools array; a producer of purpose 12 or 14 also subtracts 128 bytes per tool",
+        "output": "{ name, title, description, inputSchema, outputSchema, annotations, reduced }, ascending by name",
+        "skipped": "a definition whose name does not match namePattern, or whose annotations are not an object, exceed annotationsBytes or exceed maximumDepth",
+        "always": "titles over 256 bytes and descriptions over 8192 bytes are shortened; a schema over maximumDepth is dropped",
         "steps": ["drop every outputSchema", "drop every inputSchema", "shorten descriptions to 512 bytes", "shorten descriptions to 128 bytes"],
         "stepRule": "each step applies to every tool; stop after the first step that fits",
         "shortenedText": "the longest prefix of whole Unicode scalar values that fits together with a final U+2026",
         "failure": "mcp-catalog-too-large, also for more than maximumTools"
       }
     },
-    "toolPolicy": { "schema": "palladin.mcp-tool-policy.v1", "requiredFields": ["schema", "autoApproveToolChanges", "agentsCanReconnect", "approvedCatalogRef", "classifications"], "approvedCatalogRef": "required when autoApproveToolChanges is false, null otherwise", "access": ["read", "write", "destructive"], "order": "strictly ascending UTF-8 bytes of tool" },
+    "toolPolicy": { "schema": "palladin.mcp-tool-policy.v1", "requiredFields": ["schema", "autoApproveToolChanges", "agentsCanReconnect", "approvedCatalogRef", "approvedToolsDigest", "classifications"], "approvedCatalogRef, approvedToolsDigest": "both required when autoApproveToolChanges is false, both null otherwise", "access": ["read", "write", "destructive"], "order": "strictly ascending UTF-8 bytes of tool" },
     "grantScope": { "schema": "palladin.mcp-grant-scope.v1", "kind": ["all", "readOnly", "readWrite", "selected"], "tools": "1 to 1000, strictly ascending, present only for selected" },
     "accessReason": { "requiredFields": ["reason", "mcpScope"], "ciphertextBytes": 4096, "requestedMethods": 8, "existingReasonFunctions": "reject mcpScope" }
   },
@@ -154,21 +168,22 @@
     "payload": { "schema": "palladin.mcp-access-payload.v1", "requiredFields": ["schema", "binding", "scope", "server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId"], "bindingFields": ["organizationId", "vaultId", "mcpEntryId", "mcpRevision", "grantId", "agentId", "agentAccessEpoch", "packageRevision", "scopes"], "headerAuth": "adds secret, the key.value of the revision named in scopes", "mutableGrantLifecycleInsideCiphertext": "forbidden" },
     "signature": { "signedBytes": "PLDNV2SIG:MCP-ACCESS-PACKAGE: || u16be(2) || RFC8785(package without producerSignature)", "key": "pinned Vault signing key publication, key kind 3" },
     "verificationOrder": ["shape", "signature", "fields equal the request context", "package DEK", "payload", "binding and scopeKind equal the transport"],
-    "refresh": "packageRevision + 1, a new DEK and a new signature",
-    "resign": "new signing key fields and signature; every other byte, including encodedPackageCiphertext and packageRevision, unchanged",
+    "refresh": "verifies the signature of the previous package with the pinned current key and its coordinates, refuses a lower mcpRevision or a lower revision of the same Key, then seals packageRevision + 1 with a new DEK; the content never comes from the previous package",
+    "signingKeyRotation": "a new package from the current MemberSecret, Key and member grant scope at the current packageRevision + 1; the previous package is not read and is never signed again",
     "failure": "invalid-package"
   },
   "classification": {
     "order": ["member classification", "readOnlyHint true is read", "destructiveHint true is destructive", "destructiveHint false is write", "readOnlyHint false is destructive", "otherwise unknown"],
+    "invalidInput": "annotations that do not parse or are not an object, and a member classification other than read, write or destructive, are errors and not unknown",
     "scopes": { "all": ["read", "write", "destructive", "unknown"], "readOnly": ["read"], "readWrite": ["read", "write", "unknown"], "selected": "exact case-sensitive names" }
   },
   "eventCodes": {
     "denied": ["outside-scope", "catalog-approval-pending", "secret-in-arguments"],
     "failed": ["upstream-unauthorized", "upstream-error", "upstream-timeout", "upstream-unreachable", "upstream-redirect-rejected", "upstream-response-too-large", "upstream-input-required", "protected-literal-detected", "tool-error"],
-    "localOnly": ["not-granted", "grant-exhausted", "mcp-reconnect-required", "palladin-unreachable", "invalid-package"]
+    "localOnly": ["not-granted", "grant-exhausted", "mcp-reconnect-required", "palladin-unreachable", "palladin-rate-limited", "invalid-package"]
   },
   "reconnectFailureCodes": ["sign-in-failed", "sign-in-timeout", "provider-error", "mcp-pkce-unsupported", "mcp-resource-mismatch", "mcp-issuer-mismatch", "mcp-scope-exceeded", "mcp-account-mismatch", "mcp-account-unverifiable", "mcp-sign-in-entry-unavailable"],
   "reconnectRequiredFields": { "invalidGrant": ["reason", "stateRevision", "leaseToken"], "credentialRejected": ["reason", "keyRevision"], "otherFields": "reject" },
-  "refreshLease": { "holder": "one process, not an Agent or a member", "renewal": "the current leaseToken extends the lease with the same token, also after expiry while nobody has taken it over; a stale token is ignored" },
-  "limits": { "refreshLeaseSeconds": 60, "recheckAfterSeconds": 300, "offlineSeconds": 3600, "eventsPerBatch": 200, "eventAgeDays": 30, "eventFutureSkewSeconds": 300 }
+  "refreshLease": { "holder": "one process, not an Agent or a member", "renewal": "the current leaseToken extends the lease with the same token, also after expiry while nobody has taken it over; a stale token is ignored; renewals are accepted for 10 minutes from the first issue", "reconnectPurpose": "an Agent gets and renews it only with agentsCanReconnect and its own attempt of the last 15 minutes; a member takes over an Agent lease first issued more than 60 seconds ago" },
+  "limits": { "refreshLeaseSeconds": 60, "refreshLeaseRenewalSeconds": 600, "reconnectAttemptSeconds": 900, "reconnectionAttemptSeconds": 1500, "proposalReplacementSeconds": 600, "recheckAfterSeconds": 300, "offlineSeconds": 3600, "eventsPerBatch": 200, "eventAgeDays": 30, "eventFutureSkewSeconds": 300 }
 }

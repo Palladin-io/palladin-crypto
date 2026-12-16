@@ -1,5 +1,5 @@
 //! The Member side of `contracts/mcp-access/v1`: sealing an McpAccess package for one Agent,
-//! refreshing it to the next revision, and signing it again after a Vault signing key rotation.
+//! and refreshing it to the next revision.
 
 use palladin_crypto_primitives::rng;
 use secrecy::SecretBox;
@@ -87,30 +87,35 @@ impl McpAccessVectorRandomness {
     }
 }
 
-/// The first package of a grant (`packageRevision` 1).
+/// Seals a package from the current Entry at `package_revision`: 1 for a new grant, or the
+/// current one + 1 after a Vault signing key rotation. A rotation never reads or signs the
+/// previous package, which a leaked old key could have produced.
 pub fn seal_package(
     input: &SealMcpAccessInput<'_>,
     signer: &VaultSigner<'_>,
+    package_revision: u64,
 ) -> Result<McpAccessPackage, CryptoError> {
-    seal_revision(input, signer, 1, Randomness::default())
+    seal_revision(input, signer, package_revision, Randomness::default())
 }
 
 #[cfg(feature = "test-vectors")]
 pub fn seal_package_with_randomness(
     input: &SealMcpAccessInput<'_>,
     signer: &VaultSigner<'_>,
+    package_revision: u64,
     randomness: &McpAccessVectorRandomness,
 ) -> Result<McpAccessPackage, CryptoError> {
-    seal_revision(input, signer, 1, randomness.fixed())
+    seal_revision(input, signer, package_revision, randomness.fixed())
 }
 
 /// The next revision of the same grant: changed scope, Entry revision, API key or Agent key.
+/// `previous` supplies only its revision, and only after the signer's own key verified it.
 pub fn refresh_package(
     previous: &McpAccessPackage,
     input: &SealMcpAccessInput<'_>,
     signer: &VaultSigner<'_>,
 ) -> Result<McpAccessPackage, CryptoError> {
-    let revision = next_revision(previous, input.grant)?;
+    let revision = next_revision(previous, input, signer)?;
     seal_revision(input, signer, revision, Randomness::default())
 }
 
@@ -121,50 +126,18 @@ pub fn refresh_package_with_randomness(
     signer: &VaultSigner<'_>,
     randomness: &McpAccessVectorRandomness,
 ) -> Result<McpAccessPackage, CryptoError> {
-    let revision = next_revision(previous, input.grant)?;
+    let revision = next_revision(previous, input, signer)?;
     seal_revision(input, signer, revision, randomness.fixed())
 }
 
-/// Replaces only the signing key fields and the signature. The old signature must verify with
-/// the previously pinned key, so a rotation never signs a package no Member produced.
-pub fn resign_package(
-    package: &McpAccessPackage,
-    previous_signing_key: &SigningKeyPublication,
+fn next_revision(
+    previous: &McpAccessPackage,
+    input: &SealMcpAccessInput<'_>,
     signer: &VaultSigner<'_>,
-) -> Result<McpAccessPackage, CryptoError> {
-    resign(package, previous_signing_key, signer, None)
-}
-
-#[cfg(feature = "test-vectors")]
-pub fn resign_package_with_randomness(
-    package: &McpAccessPackage,
-    previous_signing_key: &SigningKeyPublication,
-    signer: &VaultSigner<'_>,
-    mldsa_randomness: &[u8; 32],
-) -> Result<McpAccessPackage, CryptoError> {
-    resign(
-        package,
-        previous_signing_key,
-        signer,
-        Some(Fixed(mldsa_randomness)),
-    )
-}
-
-fn resign(
-    package: &McpAccessPackage,
-    previous_signing_key: &SigningKeyPublication,
-    signer: &VaultSigner<'_>,
-    mldsa_randomness: Option<Fixed<'_, 32>>,
-) -> Result<McpAccessPackage, CryptoError> {
-    package.validate_shape()?;
-    package.verify_producer(previous_signing_key)?;
-    let mut package = package.clone();
-    sign(&mut package, signer, mldsa_randomness)?;
-    Ok(package)
-}
-
-fn next_revision(previous: &McpAccessPackage, grant: &McpAccessGrant) -> Result<u64, CryptoError> {
+) -> Result<u64, CryptoError> {
+    let grant = input.grant;
     previous.validate_shape()?;
+    previous.verify_producer(signer.publication)?;
     if previous.organization_id != grant.entry.organization_id.to_string()
         || previous.vault_id != grant.entry.vault_id.to_string()
         || previous.mcp_entry_id != grant.entry.entry_id.to_string()
@@ -176,6 +149,15 @@ fn next_revision(previous: &McpAccessPackage, grant: &McpAccessGrant) -> Result<
     }
     if revision(&previous.mcp_revision)? > grant.mcp_revision {
         return Err(CryptoError::StaleInput);
+    }
+    if let Some(key) = input.key_entry {
+        for scope in previous.scopes.iter().filter(|scope| !scope.is_mcp) {
+            if scope.entry_id == key.entry_id.to_string()
+                && revision(&scope.entry_revision)? > key.entry_revision
+            {
+                return Err(CryptoError::StaleInput);
+            }
+        }
     }
     revision(&previous.package_revision)?
         .checked_add(1)

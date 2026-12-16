@@ -169,8 +169,8 @@ impl McpAccessPackage {
             && mcp.next().is_none()
     }
 
-    /// The transport without the ciphertext and the signing key fields. Those are signed but
-    /// stay outside the AAD, so a Vault signing key rotation can sign again without opening.
+    /// The transport without the ciphertext and the signing key fields, which only the producer
+    /// signature covers.
     pub(crate) fn transport_aad(&self) -> Result<Vec<u8>, CryptoError> {
         canonical(&json!({
             "contractVersion": self.contract_version,
