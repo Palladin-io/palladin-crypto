@@ -5,10 +5,12 @@
 use palladin_crypto::key_handle::KeyKind;
 use palladin_crypto::mcp_access::{self, ExpectedMcpAccessContext, McpAccessPackage};
 use palladin_crypto::mcp_objects::{
-    ApprovedCatalog, McpDocument, McpEntryScope, McpObjectContext, McpObjectEnvelope,
-    McpReferences, McpToolAccess, approved_tools_digest, open_approved_catalog, open_object,
-    open_token_state, reduce_catalog, scope_includes, tool_access, tool_changed,
+    ApprovedCatalog, ExpectedTokenState, McpDocument, McpEntryScope, McpObjectContext,
+    McpObjectEnvelope, McpReferences, McpToolAccess, approved_tools_digest, open_approved_catalog,
+    open_object, open_token_state, reduce_catalog, scope_includes, server_origin, tool_access,
+    tool_changed,
 };
+use palladin_crypto::mcp_tool_list::list_tools;
 use palladin_crypto::{
     AgentEncryptionKeys, CryptoError, EncodedSuitePayload, EncryptionIdentity, EnvelopeBinding,
     EnvelopeDescriptor, EnvelopePurpose, EnvelopeScope, PROTOCOL_VERSION, RecipientKeyKind,
@@ -84,6 +86,10 @@ fn object_key(fixture: &Value, purpose: &Value) -> Vec<u8> {
     bytes(&fixture["keys"][field])
 }
 
+fn server_origin_of(content: &Value) -> String {
+    server_origin(content["server"]["url"].as_str().unwrap()).unwrap()
+}
+
 fn open_vector(fixture: &Value, vector: &Value) -> Result<McpDocument, CryptoError> {
     let key = object_key(fixture, &vector["purpose"]);
     let context = object_context(&vector["purpose"], &vector["context"]);
@@ -92,7 +98,12 @@ fn open_vector(fixture: &Value, vector: &Value) -> Result<McpDocument, CryptoErr
         let issuer = vector
             .get("issuer")
             .unwrap_or(&fixture["entry"]["memberSecrets"]["oauth"]["content"]["auth"]["issuer"]);
-        open_token_state(&key, &context, &envelope, issuer.as_str().unwrap())
+        let own_origin = server_origin_of(&fixture["entry"]["memberSecrets"]["oauth"]["content"]);
+        let source = ExpectedTokenState {
+            issuer: issuer.as_str().unwrap(),
+            server_origin: vector["serverOrigin"].as_str().unwrap_or(&own_origin),
+        };
+        open_token_state(&key, &context, &envelope, source)
     } else if let Some(approved) = vector.get("approved") {
         let approved = ApprovedCatalog {
             catalog_ref: approved["catalogRef"].as_str().unwrap(),
@@ -351,32 +362,105 @@ fn the_catalog_reduction_matches_every_step() {
         };
         assert_eq!(error, expected, "{}", vector["name"]);
     }
-    let tools = |count: usize| {
-        let names = (0..count).map(|index| json!({ "name": format!("t{index}") }));
-        reduce_catalog(&names.collect(), 1_000_000)
+    let tool = |maximum: &str| {
+        let message = format!(
+            r#"{{"result":{{"tools":[{{"name":"a","inputSchema":{{"maximum":{maximum}}}}}]}}}}"#
+        );
+        list_tools(&[message]).unwrap()
     };
-    assert!(tools(1000).is_ok());
-    assert_eq!(tools(1001).unwrap_err(), CryptoError::McpCatalogTooLarge);
-
-    // A tool that cannot be read costs only itself, not the whole catalog.
-    let deep = "[".repeat(100_000) + &"]".repeat(100_000);
-    let hostile = format!(
-        r#"[{{"name":"deep","inputSchema":{{"a":{deep}}}}},{{"name":"b","title":"\ud800"}},{{"name":"good"}}]"#
-    );
-    let reduced = palladin_crypto::mcp_json::reduce(&hostile, 1_000_000).unwrap();
-    let reduced: Value = serde_json::from_str(&reduced).unwrap();
-    assert_eq!(reduced.as_array().unwrap().len(), 1);
-    assert_eq!(reduced[0]["name"], "good");
-    assert!(palladin_crypto::mcp_json::reduce("[", 1_000_000).is_err());
-
-    let tool = |text: &str| {
-        let definitions = json!([serde_json::from_str::<Value>(text).unwrap()]);
-        reduce_catalog(&definitions, 1_000_000).unwrap()[0].clone()
-    };
-    let exact = tool(r#"{"name":"a","inputSchema":{"maximum":18446744073709551615}}"#);
-    let nearest = r#"{"name":"a","inputSchema":{"maximum":18446744073709552000}}"#;
     // A native client reads this integer exactly; a JavaScript client reads the nearest double.
-    assert!(!tool_changed(&exact, &serde_json::from_str(nearest).unwrap()).unwrap());
+    let exact = reduce_catalog(&tool("18446744073709551615"), 1_000_000).unwrap();
+    let nearest = &tool("18446744073709552000")["tools"][0];
+    assert!(!tool_changed(&exact[0], nearest).unwrap());
+}
+
+#[test]
+fn every_client_lists_the_same_tools() {
+    let lists: Value = serde_json::from_slice(include_bytes!(
+        "../../../../vectors/protocol/mcp-access/v1/tools-list.json"
+    ))
+    .unwrap();
+    for vector in items(&lists, "/cases") {
+        let name = vector["name"].as_str().unwrap();
+        let messages: Vec<&str> = items(vector, "/messages")
+            .iter()
+            .map(|message| message.as_str().unwrap())
+            .collect();
+        let result = list_tools(&messages);
+        match vector["error"].as_str() {
+            Some("list") => {
+                assert_eq!(result.unwrap_err(), CryptoError::InvalidProfile, "{name}");
+                continue;
+            }
+            Some("mcp-catalog-too-large") => {
+                assert_eq!(
+                    result.unwrap_err(),
+                    CryptoError::McpCatalogTooLarge,
+                    "{name}"
+                );
+                continue;
+            }
+            Some(other) => panic!("unknown error {other}"),
+            None => {}
+        }
+        let (listed, expected) = (result.unwrap(), &vector["expected"]);
+        assert_eq!(
+            listed["skippedToolCount"], expected["skippedToolCount"],
+            "{name}"
+        );
+        let tools = items(&listed, "/tools");
+        if let Some(names) = expected.get("toolNames") {
+            let listed_names: Value = tools.iter().map(|tool| tool["name"].clone()).collect();
+            assert_eq!(listed_names, *names, "{name}");
+        } else {
+            assert_eq!(tools.len() as u64, expected["toolCount"].as_u64().unwrap());
+        }
+        if let Some(full) = expected.get("tools") {
+            assert_eq!(listed["tools"], *full, "{name}");
+        }
+    }
+}
+
+/// `resetConnection` keeps the state key. An old signed package and the current state both open
+/// on their own, so only the origin keeps the tokens from the old host.
+#[test]
+fn the_current_tokens_never_go_to_the_server_of_an_old_package() {
+    let fixture = fixture();
+    let vector = items(&fixture, "/objects/negative")
+        .iter()
+        .find(|vector| vector.get("withPackage").is_some())
+        .unwrap();
+    let old = items(&fixture, "/packages/positive")
+        .iter()
+        .find(|package| package["name"] == vector["withPackage"])
+        .unwrap();
+    let package: McpAccessPackage = serde_json::from_value(old["package"].clone()).unwrap();
+    let opened = mcp_access::open(
+        &package,
+        &agent_keys(&fixture),
+        &expected(&fixture, &old["expected"]),
+    )
+    .unwrap();
+    let envelope: McpObjectEnvelope = serde_json::from_value(vector["envelope"].clone()).unwrap();
+    let open = |origin: &str| {
+        open_token_state(
+            opened.state_key.require(&[KeyKind::McpStateKey]).unwrap(),
+            &object_context(&vector["purpose"], &vector["context"]),
+            &envelope,
+            ExpectedTokenState {
+                issuer: opened.payload()["auth"]["issuer"].as_str().unwrap(),
+                server_origin: origin,
+            },
+        )
+    };
+    let old_origin = server_origin_of(opened.payload());
+    assert_eq!(old_origin, vector["serverOrigin"]);
+    assert_eq!(open(&old_origin).unwrap_err(), CryptoError::InvalidProfile);
+    assert!(open("https://mcp.example.com").is_ok());
+    for vector in items(&fixture, "/serverOrigins") {
+        let origin = server_origin(vector["url"].as_str().unwrap()).ok();
+        assert_eq!(origin.as_deref(), vector["origin"].as_str());
+    }
 }
 
 #[test]

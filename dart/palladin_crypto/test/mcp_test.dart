@@ -71,10 +71,16 @@ void main() {
           'stateRevision': revision,
           'stateKeyVersion': context['keyVersion'],
           'issuer': vector['issuer'] ?? content['auth']['issuer'],
+          'serverOrigin':
+              vector['serverOrigin'] ??
+              mcpServerOrigin(url: content['server']['url'] as String),
         },
         'mcpCatalog' => {
           'catalogRevision': revision,
-          if (vector['approved'] != null) 'approved': vector['approved'],
+          if (vector['approved'] != null) ...{
+            'approvedCatalogRef': vector['approved']['catalogRef'],
+            'approvedToolsDigest': vector['approved']['toolsDigest'],
+          },
         },
         'mcpToolPolicy' => {
           'policyRevision': revision,
@@ -93,12 +99,18 @@ void main() {
   }
 
   dynamic open(Map<String, dynamic> vector, dynamic envelope) => jsonDecode(
-    mcpOpenObject(
-      kind: vector['purpose'] as String,
-      key: keyOf(vector),
-      contextJson: contextOf(vector),
-      envelopeJson: jsonEncode(envelope),
-    ),
+    vector['approved'] != null
+        ? mcpOpenApprovedCatalog(
+            key: keyOf(vector),
+            contextJson: contextOf(vector),
+            envelopeJson: jsonEncode(envelope),
+          )
+        : mcpOpenObject(
+            kind: vector['purpose'] as String,
+            key: keyOf(vector),
+            contextJson: contextOf(vector),
+            envelopeJson: jsonEncode(envelope),
+          ),
   );
 
   group('objects', () {
@@ -209,7 +221,7 @@ void main() {
       expect(
         mcpToolChanged(
           storedJson: jsonEncode(vector['stored']),
-          definitionJson: jsonEncode(vector['definition']),
+          listedJson: jsonEncode(vector['definition']),
         ),
         vector['changed'],
         reason: vector['name'] as String,
@@ -237,10 +249,8 @@ void main() {
   });
 
   test('reduces a catalog exactly as every other client', () {
-    String reduce(dynamic definitions, int maxBytes) => mcpReduceCatalog(
-      definitionsJson: jsonEncode(definitions),
-      maxBytes: maxBytes,
-    );
+    String reduce(dynamic listed, int maxBytes) =>
+        mcpReduceCatalog(listedJson: jsonEncode(listed), maxBytes: maxBytes);
     final reductions = fixture['reductions'];
     final inputs = reductions['inputs'] as Map<String, dynamic>;
     for (final vector in vectors(reductions['positive'])) {
@@ -258,7 +268,48 @@ void main() {
         reason: vector['name'] as String,
       );
     }
-    expect(() => reduce(const <dynamic>[], -1), throwsCrypto());
+    expect(() => reduce(inputs['empty'], -1), throwsCrypto());
+  });
+
+  final lists = readVector('protocol/mcp-access/v1/tools-list.json');
+  for (final vector in vectors(lists['cases'])) {
+    test('lists the tools of ${vector['name']}', () {
+      String list() =>
+          mcpListTools(messages: (vector['messages'] as List).cast<String>());
+      if (vector['error'] != null) {
+        final limit = vector['error'] == 'mcp-catalog-too-large';
+        expect(
+          list,
+          throwsCrypto(
+            limit
+                ? 'mcp-catalog-too-large'
+                : 'cryptographic input does not match its declared profile',
+          ),
+        );
+        return;
+      }
+      final listed = jsonDecode(list());
+      final expected = vector['expected'];
+      final tools = listed['tools'] as List;
+      expect(listed['skippedToolCount'], expected['skippedToolCount']);
+      if (expected['tools'] != null) expect(tools, expected['tools']);
+      if (expected['toolNames'] != null) {
+        expect([for (final tool in tools) tool['name']], expected['toolNames']);
+      } else {
+        expect(tools, hasLength(expected['toolCount'] as int));
+      }
+    });
+  }
+
+  test('names the origin of a server in one way', () {
+    for (final vector in vectors(fixture['serverOrigins'])) {
+      String origin() => mcpServerOrigin(url: vector['url'] as String);
+      if (vector['origin'] == null) {
+        expect(origin, throwsCrypto());
+      } else {
+        expect(origin(), vector['origin']);
+      }
+    }
   });
 
   group('package', () {
@@ -284,18 +335,31 @@ void main() {
       'recipientAgentKeyVersion': 2,
       'vaultSigningPublication': vaultSigning['current']['publication'],
     };
+    final memberSecret = utf8.encode(jsonEncode(secrets['header']));
+    final keySecret = utf8.encode(jsonEncode(secrets['key']));
+    final recipient = b64url(agent['publicKey'] as String);
     String seal(
       Map<String, dynamic> request, {
       bool withKey = true,
-      String? previous,
       String signer = 'current',
     }) => mcpSealAccessPackage(
       inputJson: jsonEncode(request),
-      memberSecret: utf8.encode(jsonEncode(secrets['header'])),
-      keyMemberSecret: withKey ? utf8.encode(jsonEncode(secrets['key'])) : null,
-      recipientPublicKey: b64url(agent['publicKey'] as String),
+      memberSecret: memberSecret,
+      keyMemberSecret: withKey ? keySecret : null,
+      recipientPublicKey: recipient,
       vaultSigningPrivateKey: signingKey(signer),
-      previousJson: previous,
+    );
+    String refresh(
+      dynamic previous,
+      Map<String, dynamic> request, {
+      String signer = 'current',
+    }) => mcpRefreshAccessPackage(
+      previousJson: jsonEncode(previous),
+      inputJson: jsonEncode(request),
+      memberSecret: memberSecret,
+      keyMemberSecret: keySecret,
+      recipientPublicKey: recipient,
+      vaultSigningPrivateKey: signingKey(signer),
     );
 
     test('seals, refreshes and seals anew after a key rotation', () {
@@ -311,10 +375,10 @@ void main() {
       expect(stable(sealed), stable(vector['package']));
 
       final refreshed = jsonDecode(
-        seal({
+        refresh(sealed, {
           ...input,
           'scope': {'kind': 'readOnly'},
-        }, previous: jsonEncode(sealed)),
+        }),
       );
       expect(refreshed['packageRevision'], '2');
       expect(refreshed['scopeKind'], 'readOnly');
@@ -325,8 +389,12 @@ void main() {
         'vaultSigningPublication': vaultSigning['rotated']['publication'],
       };
       expect(
-        () => seal(rotated, previous: jsonEncode(sealed), signer: 'rotated'),
+        () => refresh(sealed, rotated, signer: 'rotated'),
         throwsCrypto('cryptographic authentication failed'),
+      );
+      expect(
+        () => refresh(null, input),
+        throwsCrypto('Invalid MCP input previous'),
       );
       final anew = jsonDecode(seal(rotated, signer: 'rotated'));
       expect(anew['packageRevision'], '8');

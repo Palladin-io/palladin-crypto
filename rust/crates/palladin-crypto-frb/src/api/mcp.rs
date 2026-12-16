@@ -25,8 +25,8 @@ pub fn mcp_seal_object(
 }
 
 /// Opens an object for exactly the coordinates in `context_json`, which come from authenticated
-/// state and never from the envelope. A token state also needs `issuer`, and a catalog in
-/// approval mode `approved: { catalogRef, toolsDigest }` from the opened policy.
+/// state and never from the envelope. A token state also needs `issuer` and
+/// `serverOrigin` (`mcp_server_origin` of the opened `server.url`).
 #[frb(sync)]
 pub fn mcp_open_object(
     kind: String,
@@ -42,6 +42,25 @@ pub fn mcp_open_object(
     )
     .map(|document| document.as_value().to_string())
     .map_err(core_error)
+}
+
+/// Opens the catalog of a server in approval mode. `context_json` also holds `approvedCatalogRef`
+/// and `approvedToolsDigest` of the opened policy; a missing one is an error.
+#[frb(sync)]
+pub fn mcp_open_approved_catalog(
+    key: &SecretKeyHandle,
+    context_json: String,
+    envelope_json: String,
+) -> CryptoResult<String> {
+    mcp_json::open_approved(key.key(), &json(&context_json), &json(&envelope_json))
+        .map(|document| document.as_value().to_string())
+        .map_err(core_error)
+}
+
+/// The `serverOrigin` of a token state for a `server.url`.
+#[frb(sync)]
+pub fn mcp_server_origin(url: String) -> CryptoResult<String> {
+    mcp_json::origin_of_server(&url).map_err(core_error)
 }
 
 /// Fresh `{ stateKey, catalogKey, policyKey }` values for the content of a new MCP Entry.
@@ -88,19 +107,25 @@ pub fn mcp_approved_tools_digest(tools_json: String) -> CryptoResult<String> {
     mcp_json::approved_tools_digest(&json(&tools_json)).map_err(core_error)
 }
 
-/// Whether a stored tool differs from the full definition the server sends now, or showed a
-/// shortened text the server never sent.
+/// Whether a stored tool differs from the listed one, or showed a shortened text the reduction
+/// never makes from it.
 #[frb(sync)]
-pub fn mcp_tool_changed(stored_json: String, definition_json: String) -> CryptoResult<bool> {
-    mcp_json::tool_changed(&json(&stored_json), &json(&definition_json)).map_err(core_error)
+pub fn mcp_tool_changed(stored_json: String, listed_json: String) -> CryptoResult<bool> {
+    mcp_json::tool_changed(&json(&stored_json), &json(&listed_json)).map_err(core_error)
 }
 
-/// The catalog reduction every producer uses: the tools of `definitions_json` (the full
-/// definitions an MCP server sent) in at most `max_bytes` of canonical JSON, or
+/// `{ tools, skippedToolCount }`: the tools every client may offer. `messages` are the raw JSON
+/// texts of the `tools/list` responses, one per page; never pass parsed and encoded values.
+#[frb(sync)]
+pub fn mcp_list_tools(messages: Vec<String>) -> CryptoResult<String> {
+    mcp_json::list_tools(&messages).map_err(core_error)
+}
+
+/// The catalog reduction every producer uses: the tools of an `mcp_list_tools` result in at most `max_bytes` of canonical JSON, or
 /// `mcp-catalog-too-large`.
 #[frb(sync)]
-pub fn mcp_reduce_catalog(definitions_json: String, max_bytes: i64) -> CryptoResult<String> {
-    mcp_json::reduce(&definitions_json, max_bytes).map_err(core_error)
+pub fn mcp_reduce_catalog(listed_json: String, max_bytes: i64) -> CryptoResult<String> {
+    mcp_json::reduce(&json(&listed_json), max_bytes).map_err(core_error)
 }
 
 #[frb(sync)]
@@ -131,8 +156,7 @@ pub fn mcp_scope_includes(scope_json: String, tool: String, access: String) -> C
 }
 
 /// Seals an McpAccess package at `packageRevision`: 1 for a new grant, the current one + 1 after
-/// a Vault signing key rotation. With `previous_json` it verifies that package with
-/// `vaultSigningPublication` and seals the revision after it.
+/// a Vault signing key rotation.
 #[frb(sync)]
 pub fn mcp_seal_access_package(
     input_json: String,
@@ -140,21 +164,36 @@ pub fn mcp_seal_access_package(
     key_member_secret: Option<Vec<u8>>,
     recipient_public_key: Vec<u8>,
     vault_signing_private_key: &SecretKeyHandle,
-    previous_json: Option<String>,
 ) -> CryptoResult<String> {
     let member_secret = Zeroizing::new(member_secret);
-    let previous = previous_json.map(|text| json(&text));
-    mcp_json::seal_access_package(
-        &json(&input_json),
-        PackageSecrets {
-            member_secret: &member_secret,
-            key_member_secret: key_member_secret.map(Zeroizing::new),
-            recipient_public_key: &recipient_public_key,
-            vault_signing_key: vault_signing_private_key.key(),
-        },
-        previous.as_ref(),
-    )
-    .map_err(core_error)
+    let secrets = PackageSecrets {
+        member_secret: &member_secret,
+        key_member_secret: key_member_secret.map(Zeroizing::new),
+        recipient_public_key: &recipient_public_key,
+        vault_signing_key: vault_signing_private_key.key(),
+    };
+    mcp_json::seal_access_package(&json(&input_json), secrets).map_err(core_error)
+}
+
+/// Verifies the previous package with `vaultSigningPublication` and seals the revision after it.
+#[frb(sync)]
+pub fn mcp_refresh_access_package(
+    previous_json: String,
+    input_json: String,
+    member_secret: Vec<u8>,
+    key_member_secret: Option<Vec<u8>>,
+    recipient_public_key: Vec<u8>,
+    vault_signing_private_key: &SecretKeyHandle,
+) -> CryptoResult<String> {
+    let member_secret = Zeroizing::new(member_secret);
+    let secrets = PackageSecrets {
+        member_secret: &member_secret,
+        key_member_secret: key_member_secret.map(Zeroizing::new),
+        recipient_public_key: &recipient_public_key,
+        vault_signing_key: vault_signing_private_key.key(),
+    };
+    mcp_json::refresh_access_package(&json(&previous_json), &json(&input_json), secrets)
+        .map_err(core_error)
 }
 
 /// The `{ reason, mcpScope }` of an MCP access request, with every check of the reason contract.

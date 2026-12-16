@@ -1,24 +1,24 @@
 //! JSON forms of the MCP operations, shared by the wasm and Dart facades. Context fields carry
 //! the name of the value the caller must supply (`stateRevision`, `baseCatalogRevision`, …).
 
-use serde_json::{Value, value::RawValue};
+use serde_json::Value;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::canonical_aad::JsError;
 use crate::key_handle::{KeyHandleError, KeyKind, SecretKey};
-use crate::mcp_access::revision;
+use crate::mcp_access::{McpAccessPackage, revision};
 use crate::mcp_access_producer::{
     McpAccessGrant, McpKeyEntry, SealMcpAccessInput, VaultSigner, refresh_package, seal_package,
 };
 use crate::mcp_objects::{
-    self, ApprovedCatalog, McpDocument, McpEntryScope, McpObjectContext, McpReferences,
-    McpToolAccess, decode_key, open_approved_catalog, open_object, open_token_state,
+    self, ApprovedCatalog, ExpectedTokenState, McpDocument, McpEntryScope, McpObjectContext,
+    McpReferences, McpToolAccess, decode_key, open_approved_catalog, open_object, open_token_state,
     reduce_catalog, scope_includes, seal_object, tool_access,
 };
 use crate::vault_plaintext::js::zeroize_json;
 use crate::vault_plaintext::schema::is_canonical_uuid;
-use crate::{CryptoError, RecipientPublicKey, SigningKeyPublication};
+use crate::{CryptoError, RecipientPublicKey, SigningKeyPublication, mcp_tool_list};
 
 fn core_error(code: CryptoError) -> JsError {
     JsError {
@@ -51,6 +51,10 @@ fn id(value: &Value, field: &str) -> Result<Uuid, JsError> {
         .filter(|text| is_canonical_uuid(text))
         .and_then(|text| Uuid::parse_str(text).ok())
         .ok_or_else(|| input_error(field))
+}
+
+fn text_field<'a>(value: &'a Value, field: &str) -> Result<&'a str, JsError> {
+    value[field].as_str().ok_or_else(|| input_error(field))
 }
 
 fn u64_field(value: &Value, field: &str) -> Result<u64, JsError> {
@@ -139,9 +143,7 @@ pub fn seal(
     to_json(&seal_object(key, &context, document).map_err(core_error)?)
 }
 
-/// `context.issuer` is required for a token state: the issuer of the opened MemberSecret.
-/// `context.approved` (`catalogRef`, `toolsDigest` of the opened policy) is for a catalog in
-/// approval mode; an incomplete one is an error, never a skipped check.
+/// A token state also needs `context.issuer` and `context.serverOrigin` of the opened MemberSecret.
 pub fn open(
     kind: &str,
     key: &SecretKey,
@@ -152,21 +154,32 @@ pub fn open(
     let key = key.require(&[key_kind]).map_err(handle_error)?;
     let envelope = typed(envelope, "envelope")?;
     if key_kind == KeyKind::McpStateKey {
-        let issuer = context["issuer"]
-            .as_str()
-            .ok_or_else(|| input_error("issuer"))?;
-        open_token_state(key, &expected, &envelope, issuer)
-    } else if let Some(approved) = context.get("approved") {
-        let field = |name: &str| approved[name].as_str().ok_or_else(|| input_error(name));
-        let approved = ApprovedCatalog {
-            catalog_ref: field("catalogRef")?,
-            tools_digest: field("toolsDigest")?,
+        let source = ExpectedTokenState {
+            issuer: text_field(context, "issuer")?,
+            server_origin: text_field(context, "serverOrigin")?,
         };
-        open_approved_catalog(key, &expected, &envelope, approved)
+        open_token_state(key, &expected, &envelope, source)
     } else {
         open_object(key, &expected, &envelope)
     }
     .map_err(core_error)
+}
+
+/// The catalog of a server in approval mode. `context` also holds `approvedCatalogRef` and
+/// `approvedToolsDigest` of the opened policy; a missing one is an error, never a skipped check.
+pub fn open_approved(
+    key: &SecretKey,
+    context: &Value,
+    envelope: &Value,
+) -> Result<McpDocument, JsError> {
+    let (expected, key_kind) = object_context("mcpCatalog", context)?;
+    let approved = ApprovedCatalog {
+        catalog_ref: text_field(context, "approvedCatalogRef")?,
+        tools_digest: text_field(context, "approvedToolsDigest")?,
+    };
+    let key = key.require(&[key_kind]).map_err(handle_error)?;
+    open_approved_catalog(key, &expected, &typed(envelope, "envelope")?, approved)
+        .map_err(core_error)
 }
 
 pub fn generate_keys() -> Result<McpDocument, JsError> {
@@ -223,22 +236,25 @@ pub fn approved_tools_digest(tools: &Value) -> Result<String, JsError> {
     mcp_objects::approved_tools_digest(tools).map_err(core_error)
 }
 
-pub fn tool_changed(stored: &Value, definition: &Value) -> Result<bool, JsError> {
-    mcp_objects::tool_changed(stored, definition).map_err(core_error)
+pub fn tool_changed(stored: &Value, listed: &Value) -> Result<bool, JsError> {
+    mcp_objects::tool_changed(stored, listed).map_err(core_error)
 }
 
-/// [`reduce_catalog`] of the JSON text an MCP server sent. Each tool is parsed on its own, so one
-/// that no parser here can read (too deep, or broken text) is skipped and never blocks the rest.
+pub fn origin_of_server(url: &str) -> Result<String, JsError> {
+    mcp_objects::server_origin(url).map_err(core_error)
+}
+
+/// `{ tools, skippedToolCount }` from the raw JSON texts of the `tools/list` responses.
+pub fn list_tools(messages: &[String]) -> Result<String, JsError> {
+    mcp_tool_list::list_tools(messages)
+        .map(|listed| listed.to_string())
+        .map_err(core_error)
+}
+
 /// `max_bytes` is signed, so a caller whose other fields already exceed the limit gets an error.
-pub fn reduce(definitions: &str, max_bytes: i64) -> Result<String, JsError> {
+pub fn reduce(listed: &Value, max_bytes: i64) -> Result<String, JsError> {
     let maximum = usize::try_from(max_bytes).map_err(|_| input_error("maxBytes"))?;
-    let definitions: Vec<&RawValue> =
-        serde_json::from_str(definitions).map_err(|_| input_error("definitions"))?;
-    let readable = definitions
-        .into_iter()
-        .filter_map(|definition| serde_json::from_str::<Value>(definition.get()).ok())
-        .collect();
-    reduce_catalog(&readable, maximum)
+    reduce_catalog(listed, maximum)
         .map(|tools| tools.to_string())
         .map_err(core_error)
 }
@@ -273,11 +289,33 @@ pub struct PackageSecrets<'a> {
     pub vault_signing_key: &'a SecretKey,
 }
 
-/// Seals a package at `input.packageRevision`, or with `previous` the revision after it.
-pub fn seal_access_package(
+/// Seals a package at `input.packageRevision`.
+pub fn seal_access_package(input: &Value, secrets: PackageSecrets<'_>) -> Result<String, JsError> {
+    let revision = u64_field(input, "packageRevision")?;
+    with_seal_input(input, secrets, |seal_input, signer| {
+        seal_package(seal_input, signer, revision)
+    })
+}
+
+/// Verifies `previous` with the signer's publication and seals the revision after it.
+pub fn refresh_access_package(
+    previous: &Value,
     input: &Value,
     secrets: PackageSecrets<'_>,
-    previous: Option<&Value>,
+) -> Result<String, JsError> {
+    let previous = typed(previous, "previous")?;
+    with_seal_input(input, secrets, |seal_input, signer| {
+        refresh_package(&previous, seal_input, signer)
+    })
+}
+
+fn with_seal_input(
+    input: &Value,
+    secrets: PackageSecrets<'_>,
+    seal: impl FnOnce(
+        &SealMcpAccessInput<'_>,
+        &VaultSigner<'_>,
+    ) -> Result<McpAccessPackage, CryptoError>,
 ) -> Result<String, JsError> {
     let grant = McpAccessGrant {
         entry: entry_scope(input)?,
@@ -312,11 +350,7 @@ pub fn seal_access_package(
     };
     let publication = typed(&input["vaultSigningPublication"], "vaultSigningPublication")?;
     let signer = signer(&publication, secrets.vault_signing_key)?;
-    let package = match previous {
-        None => seal_package(&seal_input, &signer, u64_field(input, "packageRevision")?),
-        Some(previous) => refresh_package(&typed(previous, "previous")?, &seal_input, &signer),
-    };
-    to_json(&package.map_err(core_error)?)
+    to_json(&seal(&seal_input, &signer).map_err(core_error)?)
 }
 
 fn signer<'a>(

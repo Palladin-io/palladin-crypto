@@ -32,6 +32,8 @@ const APPROVED_TOOLS_DOMAIN: &[u8] = b"PLDNMCPAPR1";
 const CATALOG_REF_DOMAIN: &[u8] = b"PLDNMCPCAT1";
 const TOOL_REF_BYTES: usize = 16;
 const MAX_SUITE_PAYLOAD_BYTES: usize = 1024 * 1024;
+/// The lengths the reduction may shorten a description to.
+const DESCRIPTION_LIMITS: [usize; 3] = [schema::MAX_DESCRIPTION_BYTES, 512, 128];
 
 /// A validated MCP document. Every string is wiped on drop and `Debug` shows no content.
 pub struct McpDocument(Value);
@@ -509,19 +511,35 @@ pub fn open_approved_catalog(
     }
 }
 
-/// Opens a token state and rejects one another authorization server issued: `issuer` is
-/// `MemberSecret.auth.issuer` (or the package's), never the state's own field.
+/// The origin of a server URL as a token state names it: `https://host[:port]`, lowercase ASCII
+/// host, no default port, no slash. The only way to derive the value.
+pub fn server_origin(url: &str) -> Result<String, CryptoError> {
+    schema::server_origin(url).ok_or(CryptoError::InvalidProfile)
+}
+
+/// Where the tokens must come from and go to, from the opened MemberSecret or package and never
+/// from the state itself: `auth.issuer` and [`server_origin`] of `server.url`.
+#[derive(Clone, Copy, Debug)]
+pub struct ExpectedTokenState<'a> {
+    pub issuer: &'a str,
+    pub server_origin: &'a str,
+}
+
+/// Opens a token state and rejects one of another authorization server or another MCP server. The
+/// state key survives a change of the server URL, so without the second check the Palladin server
+/// could pair an old signed package with the current tokens and send them to the old host.
 pub fn open_token_state(
     key: &[u8],
     expected: &McpObjectContext,
     envelope: &McpObjectEnvelope,
-    issuer: &str,
+    source: ExpectedTokenState<'_>,
 ) -> Result<McpDocument, CryptoError> {
     if expected.kind != McpObjectKind::TokenState {
         return Err(CryptoError::InvalidDescriptor);
     }
     let document = open_envelope(key, expected, envelope)?;
-    if document.as_value()["issuer"] == issuer {
+    let state = document.as_value();
+    if state["issuer"] == source.issuer && state["serverOrigin"] == source.server_origin {
         Ok(document)
     } else {
         Err(CryptoError::InvalidProfile)
@@ -621,26 +639,6 @@ fn definition_digest(tool: &Value) -> Result<[u8; 32], CryptoError> {
     Ok(hash::sha256(&message))
 }
 
-/// A server's definition with every member present. The catalog stores the description as a
-/// string, so a missing one is digested as the empty string it is stored as.
-fn full_definition(definition: &Value) -> Result<Value, CryptoError> {
-    let object = definition.as_object().ok_or(CryptoError::InvalidProfile)?;
-    if object
-        .keys()
-        .any(|key| !schema::DEFINITION_FIELDS.contains(&key.as_str()))
-    {
-        return Err(CryptoError::InvalidProfile);
-    }
-    let mut full = json!({ "reduced": null });
-    for field in schema::DEFINITION_FIELDS {
-        full[field] = object.get(field).cloned().unwrap_or(Value::Null);
-    }
-    if full["description"].is_null() {
-        full["description"] = json!("");
-    }
-    Ok(full)
-}
-
 /// `approvedToolsDigest` of the tool policy: every byte of the catalog tools a member approved,
 /// except when each one changed.
 pub fn approved_tools_digest(tools: &Value) -> Result<String, CryptoError> {
@@ -657,23 +655,24 @@ pub fn approved_tools_digest(tools: &Value) -> Result<String, CryptoError> {
     )))
 }
 
-/// Whether a stored tool (of a catalog or a submission) differs from the full definition the
-/// server sends now, or showed a shortened text the server never sent. The second case keeps
-/// `toolDigest`, so comparing digests alone would never report the lie.
-pub fn tool_changed(stored: &Value, definition: &Value) -> Result<bool, CryptoError> {
+/// Whether a stored tool (of a catalog or a submission) differs from the listed one, or showed a
+/// shortened text the reduction never makes from the current one. The second case keeps
+/// `toolDigest`, so comparing digests alone would never report the lie. A true but shorter start
+/// is a lie too: it can hide the rest of a sentence.
+pub fn tool_changed(stored: &Value, listed: &Value) -> Result<bool, CryptoError> {
     schema::submission_tool(stored)
         .or_else(|_| schema::catalog_tool(stored))
+        .and_then(|_| schema::listed_tool(listed))
         .map_err(|_| CryptoError::InvalidProfile)?;
-    let full = full_definition(definition)?;
-    let false_text = ["title", "description"].into_iter().any(|field| {
+    let false_text = |field: &str, limits: &[usize]| {
         !stored["reduced"][field].is_null()
-            && !stored[field]
-                .as_str()
-                .and_then(|text| text.strip_suffix(schema::ELLIPSIS))
-                .zip(full[field].as_str())
-                .is_some_and(|(start, text)| text.starts_with(start))
-    });
-    Ok(false_text || definition_digest(stored)? != definition_digest(&full)?)
+            && !limits
+                .iter()
+                .any(|limit| shorten(&listed[field], *limit).as_ref() == Some(&stored[field]))
+    };
+    Ok(false_text("title", &[schema::MAX_TITLE_BYTES])
+        || false_text("description", &DESCRIPTION_LIMITS)
+        || definition_digest(stored)? != definition_digest(listed)?)
 }
 
 /// The text with a final `…` inside `maximum` bytes, or `None` when it already fits.
@@ -684,35 +683,25 @@ fn shorten(text: &Value, maximum: usize) -> Option<Value> {
 }
 
 /// The one size reduction of every catalog, proposal and submission, so all clients derive the
-/// same references from the same server. `definitions` are the full definitions an MCP server
-/// sent; a tool the catalog cannot list (its name or annotations) is skipped, so it never blocks
-/// the others. The result is the `tools` array of a submission, ascending by name, in at most
-/// `max_bytes` of canonical JSON.
-pub fn reduce_catalog(definitions: &Value, max_bytes: usize) -> Result<Value, CryptoError> {
-    const STEPS: [(usize, bool, bool); 5] = [
-        (schema::MAX_DESCRIPTION_BYTES, false, false),
-        (schema::MAX_DESCRIPTION_BYTES, true, false),
-        (schema::MAX_DESCRIPTION_BYTES, true, true),
-        (512, true, true),
-        (128, true, true),
+/// same references from the same server. `listed` is the result of
+/// [`crate::mcp_tool_list::list_tools`]. Returns the `tools` array of a submission, ascending by
+/// name, in at most `max_bytes` of canonical JSON.
+pub fn reduce_catalog(listed: &Value, max_bytes: usize) -> Result<Value, CryptoError> {
+    let [full, medium, short] = DESCRIPTION_LIMITS;
+    let steps = [
+        (full, false, false),
+        (full, true, false),
+        (full, true, true),
+        (medium, true, true),
+        (short, true, true),
     ];
-    let mut tools = Vec::new();
-    for definition in definitions.as_array().ok_or(CryptoError::InvalidProfile)? {
-        let name = &definition["name"];
-        let annotations = definition.get("annotations").unwrap_or(&Value::Null);
-        if name.is_string()
-            && (schema::tool_name(name).is_err() || schema::annotations(annotations).is_err())
-        {
-            continue;
-        }
-        tools.push(full_definition(definition)?);
-    }
-    if tools.len() > schema::MAX_TOOLS {
-        return Err(CryptoError::McpCatalogTooLarge);
-    }
-    tools.sort_by(|left, right| left["name"].as_str().cmp(&right["name"].as_str()));
+    let mut tools: Vec<&Value> = schema::listed_tools(listed)
+        .map_err(|_| CryptoError::InvalidProfile)?
+        .iter()
+        .collect();
+    tools.sort_by_key(|tool| tool["name"].as_str());
 
-    for (description_bytes, drop_output, drop_input) in STEPS {
+    for (description_bytes, drop_output, drop_input) in steps {
         let reduced = tools
             .iter()
             .map(|tool| reduce_tool(tool, description_bytes, drop_output, drop_input))
@@ -754,9 +743,11 @@ fn reduce_tool(
             tool[field] = stored;
         }
     }
-    if !digests.is_empty() {
-        tool["reduced"] = Value::Object(digests);
-    }
+    tool["reduced"] = if digests.is_empty() {
+        Value::Null
+    } else {
+        Value::Object(digests)
+    };
     Ok(tool)
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import fixture from '../vectors/protocol/mcp-access/v1/fixture.json'
+import toolLists from '../vectors/protocol/mcp-access/v1/tools-list.json'
 import submissions from '../vectors/protocol/agent-submission/v3/fixture.json'
 import { openSubmissionAsApprover } from './approver-submission'
 import {
@@ -11,10 +12,10 @@ import { fingerprint32ByteKey, SIGNING_KEY_KIND } from './signing-key-fingerprin
 import { toBase64Url } from './encoding'
 import type { SecretKeyHandle } from './key-handle'
 import {
-  generateMcpKeys, mcpApprovedToolsDigest, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpToolAccess, mcpToolChanged, mcpToolDigest, mcpToolRef, openMcpAccessReason,
+  generateMcpKeys, listMcpTools, mcpApprovedToolsDigest, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpServerOrigin, mcpToolAccess, mcpToolChanged, mcpToolDigest, mcpToolRef, openApprovedMcpCatalog, openMcpAccessReason,
   openMcpCatalog, openMcpCatalogProposal, openMcpGrantScope, openMcpTokenState, openMcpToolPolicy, reduceMcpCatalog, refreshMcpAccessPackage,
   sealMcpAccessPackage, sealMcpCatalog, sealMcpCatalogProposal, sealMcpGrantScope, sealMcpTokenState, sealMcpToolPolicy,
-  type McpAccessPackageV1, type McpCatalogV1, type McpObjectEnvelope, type McpToolDefinition, type McpScope, type McpToolAccess, type McpAccessPackageInput, type McpReducedTool,
+  type McpAccessPackageV1, type McpCatalogV1, type McpObjectEnvelope, type McpListedTool, type McpToolList, type McpScope, type McpToolAccess, type McpAccessPackageInput, type McpReducedTool,
 } from './mcp'
 import { openEncryptedReason, type VaultPrivateKeyEnvelopeContract } from './reason-protocol'
 import { openMcpAccessPackageAsAgent, sealMcpAccessReason } from './test-vectors'
@@ -26,6 +27,8 @@ const { ids, keys } = fixture
 const entry = { organizationId: ids.organizationId, vaultId: ids.vaultId, entryId: ids.entryId }
 const secrets = fixture.entry.memberSecrets as unknown as Record<'oauth' | 'described' | 'header' | 'key', MemberSecretV1>
 const issuer = fixture.entry.memberSecrets.oauth.content.auth.issuer
+const origin = mcpServerOriginOf('oauth')
+function mcpServerOriginOf(name: 'oauth' | 'previousServer') { return mcpServerOrigin(fixture.entry.memberSecrets[name].content.server.url) }
 const handles = () => mcpKeyHandles(fixture.entry.memberSecrets.oauth.content)
 
 interface ObjectVector {
@@ -33,23 +36,26 @@ interface ObjectVector {
   purpose: string
   context: { organizationId: string, vaultId: string, entryId: string, grantId?: string, revision: string, keyVersion?: number }
   issuer?: string
+  serverOrigin?: string
   approved?: { catalogRef: string, toolsDigest: string }
   document?: unknown
   envelope: McpObjectEnvelope
 }
 type Operation = { seal(document: never): McpObjectEnvelope, open(envelope: McpObjectEnvelope): unknown }
 
-function operation({ purpose, context, approved, issuer: expectedIssuer = issuer }: ObjectVector): Operation {
+function operation({ purpose, context, approved, issuer: expectedIssuer = issuer, serverOrigin = origin }: ObjectVector): Operation {
   const { stateKey, catalogKey, policyKey } = handles()
   const scope = { organizationId: context.organizationId, vaultId: context.vaultId, entryId: context.entryId }
   switch (purpose) {
     case 'mcpTokenState': {
       const expected = { ...scope, stateRevision: context.revision, stateKeyVersion: context.keyVersion! }
-      return { seal: (state) => sealMcpTokenState(stateKey, expected, state), open: (envelope) => openMcpTokenState(stateKey, { ...expected, issuer: expectedIssuer }, envelope) }
+      return { seal: (state) => sealMcpTokenState(stateKey, expected, state), open: (envelope) => openMcpTokenState(stateKey, { ...expected, issuer: expectedIssuer, serverOrigin }, envelope) }
     }
     case 'mcpCatalog': {
       const expected = { ...scope, catalogRevision: context.revision }
-      return { seal: (catalog) => sealMcpCatalog(catalogKey, expected, catalog), open: (envelope) => openMcpCatalog(catalogKey, { ...expected, approved }, envelope) }
+      return { seal: (catalog) => sealMcpCatalog(catalogKey, expected, catalog), open: (envelope) => approved
+        ? openApprovedMcpCatalog(catalogKey, { ...expected, approvedCatalogRef: approved.catalogRef, approvedToolsDigest: approved.toolsDigest }, envelope)
+        : openMcpCatalog(catalogKey, expected, envelope) }
     }
     case 'mcpToolPolicy': {
       const expected = { ...scope, policyRevision: context.revision, stateKeyVersion: context.keyVersion! }
@@ -96,8 +102,25 @@ describe('MCP objects', () => {
 
   it('never skips an incomplete approval', () => {
     const vector = (fixture.objects.positive as ObjectVector[]).find(({ name }) => name === 'approved-catalog')!
-    for (const approved of [{}, { catalogRef: vector.approved!.catalogRef }, null]) {
-      expect(() => operation({ ...vector, approved: approved as never }).open(vector.envelope)).toThrow(/^Invalid MCP input/)
+    const { catalogKey } = handles()
+    const { catalogRef, toolsDigest } = vector.approved!
+    const context = { ...entry, catalogRevision: vector.context.revision, approvedCatalogRef: catalogRef, approvedToolsDigest: toolsDigest }
+    expect(openApprovedMcpCatalog(catalogKey, context, vector.envelope)).toEqual(vector.document)
+    for (const missing of [undefined, null]) for (const field of ['approvedCatalogRef', 'approvedToolsDigest']) {
+      expect(() => openApprovedMcpCatalog(catalogKey, { ...context, [field]: missing }, vector.envelope)).toThrow(`Invalid MCP input ${field}`)
+    }
+  })
+
+  it('never sends the current tokens to the server of an old package', () => {
+    const vector = (fixture.objects.negative as (ObjectVector & { withPackage?: string })[]).find(({ withPackage }) => withPackage)!
+    const old = packageVector(vector.withPackage!)
+    expect(openAsAgent(old.package, old.expected).server.url).toBe(old.payload.server.url)
+    const { stateKey } = handles()
+    const context = { ...entry, stateRevision: vector.context.revision, stateKeyVersion: 1, issuer }
+    expect(() => openMcpTokenState(stateKey, { ...context, serverOrigin: mcpServerOrigin(old.payload.server.url) }, vector.envelope)).toThrow(STAGE_ERRORS.payload)
+    expect(openMcpTokenState(stateKey, { ...context, serverOrigin: origin }, vector.envelope).serverOrigin).toBe(origin)
+    for (const field of ['issuer', 'serverOrigin']) {
+      expect(() => openMcpTokenState(stateKey, { ...context, serverOrigin: origin, [field]: undefined }, vector.envelope)).toThrow(`Invalid MCP input ${field}`)
     }
   })
 
@@ -124,43 +147,59 @@ describe('MCP references and tool scope', () => {
   })
 
   it('reduces a catalog exactly as every other client', () => {
-    const inputs = fixture.reductions.inputs as unknown as Record<string, McpToolDefinition[]>
+    const inputs = fixture.reductions.inputs as unknown as Record<string, McpToolList>
     for (const { input, maxBytes, tools } of fixture.reductions.positive) expect(reduceMcpCatalog(inputs[input], maxBytes)).toEqual(tools)
     for (const { input, maxBytes, code } of fixture.reductions.negative) {
       expect(() => reduceMcpCatalog(inputs[input], maxBytes)).toThrow(code === 'mcp-catalog-too-large' ? code : undefined)
     }
-    expect(reduceMcpCatalog([{ name: 'a', title: undefined }], 1_000)).toEqual(reduceMcpCatalog([{ name: 'a', title: null, description: '' }], 1_000))
-    for (const maxBytes of [-1, NaN]) expect(() => reduceMcpCatalog([], maxBytes)).toThrow()
+    for (const maxBytes of [-1, NaN]) expect(() => reduceMcpCatalog(inputs.empty, maxBytes)).toThrow()
   })
 
   it('finds a changed tool also behind a shortened text', () => {
     for (const { name, stored, definition, changed } of fixture.changeCases) {
-      expect(mcpToolChanged(stored as McpReducedTool, definition as McpToolDefinition), name).toBe(changed)
+      expect(mcpToolChanged(stored as McpReducedTool, definition as McpListedTool), name).toBe(changed)
     }
     const { document, approved } = fixture.objects.positive.find(({ name }) => name === 'approved-catalog') as unknown as { document: McpCatalogV1, approved: { toolsDigest: string } }
     expect(mcpApprovedToolsDigest(document.tools)).toBe(approved.toolsDigest)
   })
 
-  it('skips a tool that cannot be read instead of refusing the catalog', () => {
-    const deep = JSON.parse('['.repeat(1_000) + ']'.repeat(1_000)) as unknown
-    const tools = reduceMcpCatalog([{ name: 'deep', inputSchema: { deep } }, { name: 'broken', description: '\ud800' }, { name: 'good' }], 10_000)
-    expect(tools.map(({ name }) => name)).toEqual(['good'])
+  it.each(toolLists.cases)('lists the tools of $name', ({ messages, expected, error }) => {
+    if (error) {
+      expect(() => listMcpTools(messages)).toThrow(error === 'list' ? STAGE_ERRORS.binding : error)
+      return
+    }
+    const listed = listMcpTools(messages)
+    const { toolNames, tools, toolCount, skippedToolCount } = expected as { toolNames?: string[], tools?: unknown[], toolCount?: number, skippedToolCount: number }
+    expect(listed.skippedToolCount).toBe(skippedToolCount)
+    expect(listed.tools).toHaveLength(toolNames?.length ?? toolCount!)
+    if (toolNames) expect(listed.tools.map(({ name }) => name)).toEqual(toolNames)
+    if (tools) expect(listed.tools).toEqual(tools)
+    // Whatever the listing returns, the reduction and the change check accept.
+    const reduced = reduceMcpCatalog(listed, 1_000_000)
+    for (const tool of reduced) expect(mcpToolChanged(tool, listed.tools.find(({ name }) => name === tool.name)!)).toBe(false)
   })
 
   it('keeps every catalog it reduced sealable', () => {
-    let schema: Record<string, unknown> = {}
-    for (let level = 1; level < 100; level += 1) schema = { a: schema }
+    const schema = `${'{"a":'.repeat(123)}{}${'}'.repeat(123)}`
     const { catalogKey } = handles()
-    const tools = reduceMcpCatalog([{ name: 'deep', inputSchema: schema }], 10_000)
+    const listed = listMcpTools([`{"result":{"tools":[{"name":"deep","inputSchema":${schema}}]}}`])
+    const tools = reduceMcpCatalog(listed, 10_000)
       .map((tool) => ({ ...tool, toolDigest: mcpToolDigest(catalogKey, entry, tool), change: null }))
     expect(tools[0]).toMatchObject({ inputSchema: null, reduced: { inputSchema: expect.any(String) } })
-    const catalog: McpCatalogV1 = { schema: 'palladin.mcp-catalog.v1', catalogRef: mcpCatalogRef(catalogKey, entry, tools), protocolVersion: '2026-07-28', tools, removedTools: [] }
+    const catalog: McpCatalogV1 = { schema: 'palladin.mcp-catalog.v1', catalogRef: mcpCatalogRef(catalogKey, entry, tools), protocolVersion: '2026-07-28', tools, skippedToolCount: listed.skippedToolCount, removedTools: [] }
     const context = { ...entry, catalogRevision: '1' }
     expect(openMcpCatalog(catalogKey, context, sealMcpCatalog(catalogKey, context, catalog))).toEqual(catalog)
   })
 
   it.each(fixture.classificationNegative)('refuses $name', ({ annotations, classification }) => {
     expect(() => mcpToolAccess(JSON.parse(annotations) as Record<string, unknown>, classification as never)).toThrow()
+  })
+
+  it('names the origin of a server in one way', () => {
+    for (const { url, origin: expected } of fixture.serverOrigins) {
+      if (expected) expect(mcpServerOrigin(url)).toBe(expected)
+      else expect(() => mcpServerOrigin(url), url).toThrow()
+    }
   })
 
   it('matches the classification and scope tables', () => {
@@ -234,6 +273,7 @@ describe('McpAccess package', () => {
     const rotated = sealMcpAccessPackage({ ...input, ...next, packageRevision: '8' })
     expect(rotated).toMatchObject({ packageRevision: '8', vaultSigningKeyVersion: 4 })
     expect(openAsAgent(rotated, { ...vector.expected, packageRevision: '8', vaultSigningKey: 'rotated' }).server).toEqual(vector.payload.server)
+    expect(() => refreshMcpAccessPackage(undefined as never, { ...input, packageRevision: '5' } as never)).toThrow('Invalid MCP input previous')
     for (const packageRevision of ['0', undefined]) expect(() => sealMcpAccessPackage({ ...input, packageRevision: packageRevision as never })).toThrow('packageRevision')
   })
 
@@ -312,7 +352,7 @@ describe('MCP submission payload v3', () => {
   })
   it('reports a false shortened description at the first full publication', () => {
     const { payload, firstPublication } = submissions.positive.find(({ name }) => name === 'false-shortened-description')!
-    expect(mcpToolChanged(payload.content.catalog.tools[0] as McpReducedTool, firstPublication!.definition)).toBe(true)
+    expect(mcpToolChanged(payload.content.catalog.tools[0] as McpReducedTool, firstPublication!.definition as McpListedTool)).toBe(true)
   })
   it.each(submissions.negative)('rejects $name', async ({ submission, expected, code }) => {
     await expect(open(submission, expected)).rejects.toMatchObject({ code })

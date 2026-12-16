@@ -23,8 +23,8 @@ String mcpSealObject({
 );
 
 /// Opens an object for exactly the coordinates in `context_json`, which come from authenticated
-/// state and never from the envelope. A token state also needs `issuer`, and a catalog in
-/// approval mode `approved: { catalogRef, toolsDigest }` from the opened policy.
+/// state and never from the envelope. A token state also needs `issuer` and
+/// `serverOrigin` (`mcp_server_origin` of the opened `server.url`).
 String mcpOpenObject({
   required String kind,
   required SecretKeyHandle key,
@@ -36,6 +36,22 @@ String mcpOpenObject({
   contextJson: contextJson,
   envelopeJson: envelopeJson,
 );
+
+/// Opens the catalog of a server in approval mode. `context_json` also holds `approvedCatalogRef`
+/// and `approvedToolsDigest` of the opened policy; a missing one is an error.
+String mcpOpenApprovedCatalog({
+  required SecretKeyHandle key,
+  required String contextJson,
+  required String envelopeJson,
+}) => RustLib.instance.api.crateApiMcpMcpOpenApprovedCatalog(
+  key: key,
+  contextJson: contextJson,
+  envelopeJson: envelopeJson,
+);
+
+/// The `serverOrigin` of a token state for a `server.url`.
+String mcpServerOrigin({required String url}) =>
+    RustLib.instance.api.crateApiMcpMcpServerOrigin(url: url);
 
 /// Fresh `{ stateKey, catalogKey, policyKey }` values for the content of a new MCP Entry.
 String mcpGenerateKeys() => RustLib.instance.api.crateApiMcpMcpGenerateKeys();
@@ -74,24 +90,26 @@ String mcpApprovedToolsDigest({required String toolsJson}) => RustLib
     .api
     .crateApiMcpMcpApprovedToolsDigest(toolsJson: toolsJson);
 
-/// Whether a stored tool differs from the full definition the server sends now, or showed a
-/// shortened text the server never sent.
-bool mcpToolChanged({
-  required String storedJson,
-  required String definitionJson,
-}) => RustLib.instance.api.crateApiMcpMcpToolChanged(
-  storedJson: storedJson,
-  definitionJson: definitionJson,
-);
+/// Whether a stored tool differs from the listed one, or showed a shortened text the reduction
+/// never makes from it.
+bool mcpToolChanged({required String storedJson, required String listedJson}) =>
+    RustLib.instance.api.crateApiMcpMcpToolChanged(
+      storedJson: storedJson,
+      listedJson: listedJson,
+    );
 
-/// The catalog reduction every producer uses: the tools of `definitions_json` (the full
-/// definitions an MCP server sent) in at most `max_bytes` of canonical JSON, or
+/// `{ tools, skippedToolCount }`: the tools every client may offer. `messages` are the raw JSON
+/// texts of the `tools/list` responses, one per page; never pass parsed and encoded values.
+String mcpListTools({required List<String> messages}) =>
+    RustLib.instance.api.crateApiMcpMcpListTools(messages: messages);
+
+/// The catalog reduction every producer uses: the tools of an `mcp_list_tools` result in at most `max_bytes` of canonical JSON, or
 /// `mcp-catalog-too-large`.
 String mcpReduceCatalog({
-  required String definitionsJson,
+  required String listedJson,
   required PlatformInt64 maxBytes,
 }) => RustLib.instance.api.crateApiMcpMcpReduceCatalog(
-  definitionsJson: definitionsJson,
+  listedJson: listedJson,
   maxBytes: maxBytes,
 );
 
@@ -126,22 +144,36 @@ bool mcpScopeIncludes({
 );
 
 /// Seals an McpAccess package at `packageRevision`: 1 for a new grant, the current one + 1 after
-/// a Vault signing key rotation. With `previous_json` it verifies that package with
-/// `vaultSigningPublication` and seals the revision after it.
+/// a Vault signing key rotation.
 String mcpSealAccessPackage({
   required String inputJson,
   required List<int> memberSecret,
   Uint8List? keyMemberSecret,
   required List<int> recipientPublicKey,
   required SecretKeyHandle vaultSigningPrivateKey,
-  String? previousJson,
 }) => RustLib.instance.api.crateApiMcpMcpSealAccessPackage(
   inputJson: inputJson,
   memberSecret: memberSecret,
   keyMemberSecret: keyMemberSecret,
   recipientPublicKey: recipientPublicKey,
   vaultSigningPrivateKey: vaultSigningPrivateKey,
+);
+
+/// Verifies the previous package with `vaultSigningPublication` and seals the revision after it.
+String mcpRefreshAccessPackage({
+  required String previousJson,
+  required String inputJson,
+  required List<int> memberSecret,
+  Uint8List? keyMemberSecret,
+  required List<int> recipientPublicKey,
+  required SecretKeyHandle vaultSigningPrivateKey,
+}) => RustLib.instance.api.crateApiMcpMcpRefreshAccessPackage(
   previousJson: previousJson,
+  inputJson: inputJson,
+  memberSecret: memberSecret,
+  keyMemberSecret: keyMemberSecret,
+  recipientPublicKey: recipientPublicKey,
+  vaultSigningPrivateKey: vaultSigningPrivateKey,
 );
 
 /// The `{ reason, mcpScope }` of an MCP access request, with every check of the reason contract.

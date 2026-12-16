@@ -32,6 +32,22 @@ pub fn mcp_open_object(
         .map_err(core_error)
 }
 
+#[wasm_bindgen(js_name = mcpOpenApprovedCatalog)]
+pub fn mcp_open_approved_catalog(
+    key: &SecretKeyHandle,
+    context_json: &str,
+    envelope_json: &str,
+) -> Result<String, JsError> {
+    mcp_json::open_approved(key.key(), &json(context_json), &json(envelope_json))
+        .map(|document| document.as_value().to_string())
+        .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = mcpServerOrigin)]
+pub fn mcp_server_origin(url: &str) -> Result<String, JsError> {
+    mcp_json::origin_of_server(url).map_err(core_error)
+}
+
 #[wasm_bindgen(js_name = mcpGenerateKeys)]
 pub fn mcp_generate_keys() -> Result<String, JsError> {
     mcp_json::generate_keys()
@@ -71,15 +87,21 @@ pub fn mcp_approved_tools_digest(tools_json: &str) -> Result<String, JsError> {
 }
 
 #[wasm_bindgen(js_name = mcpToolChanged)]
-pub fn mcp_tool_changed(stored_json: &str, definition_json: &str) -> Result<bool, JsError> {
-    mcp_json::tool_changed(&json(stored_json), &json(definition_json)).map_err(core_error)
+pub fn mcp_tool_changed(stored_json: &str, listed_json: &str) -> Result<bool, JsError> {
+    mcp_json::tool_changed(&json(stored_json), &json(listed_json)).map_err(core_error)
+}
+
+/// The raw response texts; nothing parses them before the core.
+#[wasm_bindgen(js_name = mcpListTools)]
+pub fn mcp_list_tools(messages: Vec<String>) -> Result<String, JsError> {
+    mcp_json::list_tools(&messages).map_err(core_error)
 }
 
 /// `max_bytes` is a number and not `u32`, because wasm-bindgen would wrap a negative budget.
 #[wasm_bindgen(js_name = mcpReduceCatalog)]
 #[allow(clippy::cast_possible_truncation)]
-pub fn mcp_reduce_catalog(definitions_json: &str, max_bytes: f64) -> Result<String, JsError> {
-    mcp_json::reduce(definitions_json, max_bytes as i64).map_err(core_error)
+pub fn mcp_reduce_catalog(listed_json: &str, max_bytes: f64) -> Result<String, JsError> {
+    mcp_json::reduce(&json(listed_json), max_bytes as i64).map_err(core_error)
 }
 
 #[wasm_bindgen(js_name = mcpCatalogRef)]
@@ -107,8 +129,6 @@ pub fn mcp_scope_includes(scope_json: &str, tool: &str, access: &str) -> Result<
     mcp_json::scope_covers(&json(scope_json), tool, access).map_err(core_error)
 }
 
-/// With `previous_json` the package is refreshed to its next revision and `packageRevision` is
-/// not read.
 #[wasm_bindgen(js_name = mcpSealAccessPackage)]
 pub fn mcp_seal_access_package(
     input_json: &str,
@@ -116,21 +136,35 @@ pub fn mcp_seal_access_package(
     key_member_secret: Option<Vec<u8>>,
     recipient_public_key: &[u8],
     vault_signing_private_key: &SecretKeyHandle,
-    previous_json: Option<String>,
 ) -> Result<String, JsError> {
     let member_secret = Zeroizing::new(member_secret);
-    let previous = previous_json.map(|text| json(&text));
-    mcp_json::seal_access_package(
-        &json(input_json),
-        PackageSecrets {
-            member_secret: &member_secret,
-            key_member_secret: key_member_secret.map(Zeroizing::new),
-            recipient_public_key,
-            vault_signing_key: vault_signing_private_key.key(),
-        },
-        previous.as_ref(),
-    )
-    .map_err(core_error)
+    let secrets = PackageSecrets {
+        member_secret: &member_secret,
+        key_member_secret: key_member_secret.map(Zeroizing::new),
+        recipient_public_key,
+        vault_signing_key: vault_signing_private_key.key(),
+    };
+    mcp_json::seal_access_package(&json(input_json), secrets).map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = mcpRefreshAccessPackage)]
+pub fn mcp_refresh_access_package(
+    previous_json: &str,
+    input_json: &str,
+    member_secret: Vec<u8>,
+    key_member_secret: Option<Vec<u8>>,
+    recipient_public_key: &[u8],
+    vault_signing_private_key: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    let member_secret = Zeroizing::new(member_secret);
+    let secrets = PackageSecrets {
+        member_secret: &member_secret,
+        key_member_secret: key_member_secret.map(Zeroizing::new),
+        recipient_public_key,
+        vault_signing_key: vault_signing_private_key.key(),
+    };
+    mcp_json::refresh_access_package(&json(previous_json), &json(input_json), secrets)
+        .map_err(core_error)
 }
 
 #[wasm_bindgen(js_name = mcpOpenAccessReason)]

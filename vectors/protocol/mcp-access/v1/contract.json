@@ -75,7 +75,7 @@
     "stateKeyVersion, also for the policy and the grant scope": "stateKey.version of the opened MemberSecret or package, never the envelope",
     "grantId": "the grant row",
     "packageRevision": "the grant row; for an Agent the field next to the package in the access response, and the runtime rejects a revision lower than one it has accepted",
-    "approvedCatalog": "with autoApproveToolChanges false the recomputed catalogRef and approvedToolsDigest must equal the values in the opened policy; both are expected inputs of the opening"
+    "approvedCatalog": "with autoApproveToolChanges false the recomputed catalogRef and approvedToolsDigest must equal the values in the opened policy; both are expected inputs of a separate opening operation, which fails when one is missing"
   },
   "domains": {
     "packageAad": "PLDNMCPAAD1",
@@ -97,7 +97,7 @@
     "approvedToolsDigest": "base64url(SHA-256(PLDNMCPAPR1 || RFC8785(catalog tools without change)))",
     "catalogRef": "base64url(HMAC-SHA256(refKey, PLDNMCPCAT1 || RFC8785([{name,toolDigest}...])))",
     "absentDefinitionMembers": "null; an absent or null description is the empty string, because the catalog stores description as a string",
-    "unknownDefinitionMembers": "reject; the caller selects the six members",
+    "unknownDefinitionMembers": "ignored by the listing, which selects the six members",
     "digestInput": "always the full definition received from the MCP server, before any size reduction",
     "numbers": "the IEEE 754 value, as JSON.parse in ECMAScript reads it"
   },
@@ -120,10 +120,21 @@
     },
     "memberIndex": { "entryType": "mcp", "urlDomain": "server.host", "username": null },
     "agentDiscovery": { "entryType": "mcp", "capabilities": [], "fields": ["mcp.authKind", "mcp.catalogKey", "mcp.host"], "optionalFields": { "description": "present exactly when its access is discovery and it is not empty" }, "descriptionUtf8Bytes": 2048, "order": "strictly ascending by id" },
-    "tokenState": { "schema": "palladin.mcp-token-state.v1", "requiredFields": ["schema", "issuer", "clientId", "clientSecret", "accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt", "obtainedAt", "scopes", "subject"], "issuer": "must equal MemberSecret.auth.issuer" },
+    "tokenState": { "schema": "palladin.mcp-token-state.v1", "requiredFields": ["schema", "issuer", "serverOrigin", "clientId", "clientSecret", "accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt", "obtainedAt", "scopes", "subject"], "issuer": "must equal MemberSecret.auth.issuer", "serverOrigin": "the origin of the server.url used at sign-in: https://host[:port], lowercase ASCII host, no default port, no trailing slash. It must equal the origin of server.url in the opened package, MemberSecret or submission before any use; both are expected inputs of the opening" },
+    "listing": {
+      "input": "the raw JSON texts of the JSON-RPC responses to tools/list, one per page, never parsed values",
+      "output": "{ tools, skippedToolCount }; tools in the order of the server, each with exactly the six definition members",
+      "users": "the runtime, every member client and every producer of a catalog; nobody filters or measures tools on their own",
+      "listErrors": ["no response", "a response without exactly one result.tools array", "one readable name in two entries, checked before anything is skipped and also for names outside namePattern; every name key of an entry counts"],
+      "ignored": "members of an entry other than the six",
+      "skipped": ["an entry that is not an object", "a repeated definition member, or a repeated key inside one", "a name outside namePattern", "a title or description that is neither a string nor null", "a schema or annotations that are neither an object nor null", "a member that cannot be read: more than readableDepth levels, an unpaired surrogate or a number outside IEEE 754", "annotations over annotationsBytes in RFC 8785 or over maximumDepth"],
+      "readableDepth": 124,
+      "tooLarge": "more than maximumTools after skipping is mcp-catalog-too-large",
+      "skippedToolCount": "u32, shown to the member; in neither catalogRef nor approvedToolsDigest"
+    },
     "catalog": {
       "schema": "palladin.mcp-catalog.v1",
-      "requiredFields": ["schema", "catalogRef", "protocolVersion", "tools", "removedTools"],
+      "requiredFields": ["schema", "catalogRef", "protocolVersion", "tools", "skippedToolCount", "removedTools"],
       "toolFields": ["name", "title", "description", "inputSchema", "outputSchema", "annotations", "toolDigest", "reduced", "change"],
       "order": "strictly ascending UTF-8 bytes of name",
       "maximumTools": 1000,
@@ -142,16 +153,15 @@
       },
       "digestCheck": "a writer and a reader recompute every toolDigest, from the value of a full field and from the listed digest of a reduced one",
       "unverifiedText": "shortened text has no proof of its own; approvedToolsDigest protects it in approval mode and toolChanged detects it on the next publication. A client shows it as shortened and unverified",
-      "toolChanged": "the definition digest differs, or a reduced title or description without its final U+2026 is not the start of the full text",
+      "toolChanged": "the definition digest differs, or a reduced text is not exactly what the reduction makes from the current full text at one of its limits: 256 for the title; 8192, 512 or 128 for the description",
       "reduction": {
-        "input": "the full definitions and maxBytes, the limit for the RFC 8785 bytes of the returned tools array; a producer of purpose 12 or 14 also subtracts 128 bytes per tool",
+        "input": "the result of the listing and maxBytes, the limit for the RFC 8785 bytes of the returned tools array; a producer of purpose 12 or 14 also subtracts 128 bytes per tool",
         "output": "{ name, title, description, inputSchema, outputSchema, annotations, reduced }, ascending by name",
-        "skipped": "a definition whose name does not match namePattern, or whose annotations are not an object, exceed annotationsBytes or exceed maximumDepth",
         "always": "titles over 256 bytes and descriptions over 8192 bytes are shortened; a schema over maximumDepth is dropped",
         "steps": ["drop every outputSchema", "drop every inputSchema", "shorten descriptions to 512 bytes", "shorten descriptions to 128 bytes"],
         "stepRule": "each step applies to every tool; stop after the first step that fits",
         "shortenedText": "the longest prefix of whole Unicode scalar values that fits together with a final U+2026",
-        "failure": "mcp-catalog-too-large, also for more than maximumTools"
+        "failure": "mcp-catalog-too-large; a runtime then offers no tool of the server, also in automatic mode"
       }
     },
     "toolPolicy": { "schema": "palladin.mcp-tool-policy.v1", "requiredFields": ["schema", "autoApproveToolChanges", "agentsCanReconnect", "approvedCatalogRef", "approvedToolsDigest", "classifications"], "approvedCatalogRef, approvedToolsDigest": "both required when autoApproveToolChanges is false, both null otherwise", "access": ["read", "write", "destructive"], "order": "strictly ascending UTF-8 bytes of tool" },
@@ -168,7 +178,7 @@
     "payload": { "schema": "palladin.mcp-access-payload.v1", "requiredFields": ["schema", "binding", "scope", "server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId"], "bindingFields": ["organizationId", "vaultId", "mcpEntryId", "mcpRevision", "grantId", "agentId", "agentAccessEpoch", "packageRevision", "scopes"], "headerAuth": "adds secret, the key.value of the revision named in scopes", "mutableGrantLifecycleInsideCiphertext": "forbidden" },
     "signature": { "signedBytes": "PLDNV2SIG:MCP-ACCESS-PACKAGE: || u16be(2) || RFC8785(package without producerSignature)", "key": "pinned Vault signing key publication, key kind 3" },
     "verificationOrder": ["shape", "signature", "fields equal the request context", "package DEK", "payload", "binding and scopeKind equal the transport"],
-    "refresh": "verifies the signature of the previous package with the pinned current key and its coordinates, refuses a lower mcpRevision or a lower revision of the same Key, then seals packageRevision + 1 with a new DEK; the content never comes from the previous package",
+    "refresh": "needs the previous package; a missing one is an error and never a first package. It verifies the signature of the previous package with the pinned current key and its coordinates, refuses a lower mcpRevision or a lower revision of the same Key, then seals packageRevision + 1 with a new DEK; the content never comes from the previous package",
     "signingKeyRotation": "a new package from the current MemberSecret, Key and member grant scope at the current packageRevision + 1; the previous package is not read and is never signed again",
     "failure": "invalid-package"
   },

@@ -42,6 +42,8 @@ export interface McpKeyValues {
 export interface McpTokenStateV1 {
   schema: 'palladin.mcp-token-state.v1'
   issuer: string
+  /** {@link mcpServerOrigin} of the `server.url` used at sign-in. A refresh and a key rotation copy it unchanged. */
+  serverOrigin: string
   clientId: string
   clientSecret: string | null
   accessToken: string
@@ -53,15 +55,18 @@ export interface McpTokenStateV1 {
   subject: string | null
 }
 
-/** The definition an MCP server sends, limited to these members. An absent one counts as null, an absent description as empty. */
-export interface McpToolDefinition {
+/** A tool the server may offer, with its full definition. */
+export interface McpListedTool {
   name: string
-  title?: string | null
-  description?: string | null
-  inputSchema?: Record<string, unknown> | null
-  outputSchema?: Record<string, unknown> | null
-  annotations?: Record<string, unknown> | null
+  title: string | null
+  description: string
+  inputSchema: Record<string, unknown> | null
+  outputSchema: Record<string, unknown> | null
+  annotations: Record<string, unknown> | null
 }
+
+/** The result of {@link listMcpTools}. Show the member `skippedToolCount` when it is not zero. */
+export interface McpToolList { tools: McpListedTool[], skippedToolCount: number }
 
 /** A tool of {@link reduceMcpCatalog} and of a submission. */
 export interface McpReducedTool {
@@ -90,6 +95,8 @@ export interface McpCatalogV1 {
   catalogRef: string
   protocolVersion: string
   tools: McpCatalogTool[]
+  /** Of the {@link McpToolList} the catalog came from. */
+  skippedToolCount: number
   removedTools: { name: string, at: string }[]
 }
 
@@ -116,8 +123,8 @@ export interface McpTokenStateContext extends McpEntryScope {
   stateKeyVersion: number
 }
 export interface McpCatalogContext extends McpEntryScope { catalogRevision: string }
-/** What a member approved: `approvedCatalogRef` and `approvedToolsDigest` of the opened tool policy. */
-export interface McpApprovedCatalog { catalogRef: string, toolsDigest: string }
+/** Both values from the opened tool policy. */
+export interface McpApprovedCatalogContext extends McpCatalogContext { approvedCatalogRef: string, approvedToolsDigest: string }
 export interface McpToolPolicyContext extends McpEntryScope {
   policyRevision: string
   /** `stateKey.version` of the opened MemberSecret. */
@@ -219,16 +226,24 @@ export function mcpKeyHandles({ stateKey, catalogKey, policyKey }: McpKeyValues)
 
 export const sealMcpTokenState = (stateKey: SecretKeyHandle, context: McpTokenStateContext, state: McpTokenStateV1): McpObjectEnvelope =>
   seal('mcpTokenState', stateKey, context, state)
-/** `issuer` is `auth.issuer` of the opened MemberSecret; a state of another issuer is refused. */
-export const openMcpTokenState = (stateKey: SecretKeyHandle, expected: McpTokenStateContext & { issuer: string }, envelope: McpObjectEnvelope): McpTokenStateV1 =>
+/**
+ * `issuer` is `auth.issuer` and `serverOrigin` the {@link mcpServerOrigin} of `server.url` of the
+ * opened MemberSecret. A state for another issuer or another MCP server is refused.
+ */
+export const openMcpTokenState = (stateKey: SecretKeyHandle, expected: McpTokenStateContext & { issuer: string, serverOrigin: string }, envelope: McpObjectEnvelope): McpTokenStateV1 =>
   open('mcpTokenState', stateKey, expected, envelope)
 
 /** `catalogRef` must be the {@link mcpCatalogRef} of `tools` and every `toolDigest` the {@link mcpToolDigest} of its tool; opening recomputes both. */
 export const sealMcpCatalog = (catalogKey: SecretKeyHandle, context: McpCatalogContext, catalog: McpCatalogV1): McpObjectEnvelope =>
   seal('mcpCatalog', catalogKey, context, catalog)
-/** Pass `approved` whenever the server is in approval mode; a catalog that differs from it in any shown byte is refused. */
-export const openMcpCatalog = (catalogKey: SecretKeyHandle, expected: McpCatalogContext & { approved?: McpApprovedCatalog }, envelope: McpObjectEnvelope): McpCatalogV1 =>
+/** Only for a server in automatic mode. In approval mode use {@link openApprovedMcpCatalog}. */
+export const openMcpCatalog = (catalogKey: SecretKeyHandle, expected: McpCatalogContext, envelope: McpObjectEnvelope): McpCatalogV1 =>
   open('mcpCatalog', catalogKey, expected, envelope)
+
+/** The catalog of a server in approval mode. One that differs in any shown byte from what the member approved is refused, and so is a missing approval value. */
+export function openApprovedMcpCatalog(catalogKey: SecretKeyHandle, expected: McpApprovedCatalogContext, envelope: McpObjectEnvelope): McpCatalogV1 {
+  return JSON.parse(withKey(catalogKey, (key) => call((core) => core.mcpOpenApprovedCatalog(key, json(expected), json(envelope)), mcpError))) as McpCatalogV1
+}
 
 export const sealMcpToolPolicy = (policyKey: SecretKeyHandle, context: McpToolPolicyContext, policy: McpToolPolicyV1): McpObjectEnvelope =>
   seal('mcpToolPolicy', policyKey, context, policy)
@@ -245,6 +260,11 @@ export const sealMcpGrantScope = (policyKey: SecretKeyHandle, context: McpGrantS
 export const openMcpGrantScope = (policyKey: SecretKeyHandle, expected: McpGrantScopeContext, envelope: McpObjectEnvelope): McpGrantScopeV1 =>
   open('mcpGrantScope', policyKey, expected, envelope)
 
+/** `https://host[:port]` of a `server.url`, as a token state names it. Throws for a URL that is not a public HTTPS server. */
+export function mcpServerOrigin(url: string): string {
+  return call((core) => core.mcpServerOrigin(url), mcpError)
+}
+
 export function mcpToolRef(catalogKey: SecretKeyHandle, scope: McpEntryScope, name: string): string {
   return withKey(catalogKey, (key) => call((core) => core.mcpToolRef(key, json(scope), name), mcpError))
 }
@@ -255,14 +275,23 @@ export function mcpToolDigest(catalogKey: SecretKeyHandle, scope: McpEntryScope,
 }
 
 /**
- * The one catalog reduction of every producer. Pass the full definitions an MCP server sent; a
- * tool that cannot be read, or whose name or annotations are outside the contract, is skipped. `maxBytes` limits the
+ * The one decision which tools of a server exist for members and Agents. Pass the raw text of
+ * every `tools/list` response, one per page. Never parse and encode it first: JavaScript drops
+ * repeated keys and changes numbers, so this client could show a tool another one refuses.
+ * Throws when the list itself is unusable or repeats a name; offer no tool then.
+ */
+export function listMcpTools(messages: string[]): McpToolList {
+  return JSON.parse(call((core) => core.mcpListTools(messages), mcpError)) as McpToolList
+}
+
+/**
+ * The one catalog reduction of every producer. `maxBytes` limits the
  * canonical JSON of the returned array, so subtract the rest of the document, and for a catalog
  * or proposal 128 bytes per tool for `toolDigest` and `change`. Throws
  * `mcp-catalog-too-large` when even the last step does not fit.
  */
-export function reduceMcpCatalog(definitions: readonly McpToolDefinition[], maxBytes: number): McpReducedTool[] {
-  return JSON.parse(call((core) => core.mcpReduceCatalog(json(definitions), maxBytes), mcpError)) as McpReducedTool[]
+export function reduceMcpCatalog(listed: McpToolList, maxBytes: number): McpReducedTool[] {
+  return JSON.parse(call((core) => core.mcpReduceCatalog(json(listed), maxBytes), mcpError)) as McpReducedTool[]
 }
 
 /** `tools` ascending by the UTF-8 bytes of `name`. */
@@ -276,11 +305,11 @@ export function mcpApprovedToolsDigest(tools: readonly McpCatalogTool[]): string
 }
 
 /**
- * Whether a stored tool differs from the full definition the server sends now, or showed a
- * shortened text the server never sent. The second case keeps `toolDigest` and `catalogRef`.
+ * Whether a stored tool differs from the listed one, or showed a shortened text the reduction
+ * never makes from it, also a true but shorter start. The second case keeps `toolDigest` and `catalogRef`.
  */
-export function mcpToolChanged(stored: McpReducedTool | McpCatalogTool, definition: McpToolDefinition): boolean {
-  return call((core) => core.mcpToolChanged(json(stored), json(definition)), mcpError)
+export function mcpToolChanged(stored: McpReducedTool | McpCatalogTool, listed: McpListedTool): boolean {
+  return call((core) => core.mcpToolChanged(json(stored), json(listed)), mcpError)
 }
 
 /** The member's classification, else the server's hints. Throws for annotations that are not valid JSON data; do not offer such a tool. */
@@ -292,18 +321,16 @@ export function mcpScopeIncludes(scope: McpScope, tool: string, access: McpToolA
   return call((core) => core.mcpScopeIncludes(json(scope), tool, access), mcpError)
 }
 
-function sealPackage(input: McpAccessPackageInput & { packageRevision?: string }, previous?: McpAccessPackageV1): McpAccessPackageV1 {
-  const { encodedMemberSecret, keyEntry, recipientAgentKey, vaultSigningPrivateKey, ...context } = input
+type PackageArguments = [input: string, memberSecret: Uint8Array, keyMemberSecret: Uint8Array | undefined, recipientPublicKey: Uint8Array]
+
+function packageArguments({ encodedMemberSecret, keyEntry, recipientAgentKey, vaultSigningPrivateKey: _key, ...context }: McpAccessPackageInput): PackageArguments {
   const request = {
     ...context,
     recipientKeySuiteId: recipientAgentKey.keySuiteId,
     recipientAgentKeyVersion: recipientAgentKey.keyVersion,
     ...(keyEntry ? { keyEntry: { entryId: keyEntry.entryId, entryRevision: keyEntry.entryRevision } } : {}),
   }
-  return JSON.parse(withKey(vaultSigningPrivateKey, (key) => call((core) => core.mcpSealAccessPackage(
-    json(request), encodedMemberSecret, keyEntry?.encodedMemberSecret, recipientAgentKey.publicKey, key,
-    previous ? json(previous) : undefined,
-  ), mcpError))) as McpAccessPackageV1
+  return [json(request), encodedMemberSecret, keyEntry?.encodedMemberSecret, recipientAgentKey.publicKey]
 }
 
 /**
@@ -313,7 +340,8 @@ function sealPackage(input: McpAccessPackageInput & { packageRevision?: string }
  * `key-migration-pending`, a Vault with an Ed25519 signing key with
  * `vault-signing-key-migration-required`.
  */
-export const sealMcpAccessPackage = (input: McpAccessPackageInput & { packageRevision: string }): McpAccessPackageV1 => sealPackage(input)
+export const sealMcpAccessPackage = (input: McpAccessPackageInput & { packageRevision: string }): McpAccessPackageV1 =>
+  JSON.parse(withKey(input.vaultSigningPrivateKey, (key) => call((core) => core.mcpSealAccessPackage(...packageArguments(input), key), mcpError))) as McpAccessPackageV1
 
 /**
  * The next revision of the same grant, after a change of scope, Entry, API key or Agent key.
@@ -321,7 +349,7 @@ export const sealMcpAccessPackage = (input: McpAccessPackageInput & { packageRev
  * only its revision. An older `mcpRevision` or Key revision is refused.
  */
 export const refreshMcpAccessPackage = (previous: McpAccessPackageV1, input: McpAccessPackageInput): McpAccessPackageV1 =>
-  sealPackage(input, previous)
+  JSON.parse(withKey(input.vaultSigningPrivateKey, (key) => call((core) => core.mcpRefreshAccessPackage(json(previous), ...packageArguments(input), key), mcpError))) as McpAccessPackageV1
 
 /** `openEncryptedReason` for an MCP access request: the reason and the tool scope the Agent asks for. */
 export function openMcpAccessReason(

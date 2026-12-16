@@ -1,5 +1,5 @@
 repository=https://github.com/Palladin-io/palladin-protocol
 branch=feat/cvt-865-mcp-entry
-commit=4eafadd3e3139f0d3a8c775cd124ed0ac81c9e27
+commit=3b7ee95c53ecfd2aa593f94b10f1706fed8c7283
 path=contracts
 rule=copied byte for byte; refresh only by re-copying from a pinned protocol commit and regenerating SHA256SUMS

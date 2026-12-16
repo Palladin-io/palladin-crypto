@@ -29,6 +29,7 @@ pub mod mcp_access;
 pub mod mcp_access_producer;
 pub mod mcp_json;
 pub mod mcp_objects;
+pub mod mcp_tool_list;
 pub mod member_search_index;
 mod pairing;
 pub mod passkey;

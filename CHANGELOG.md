@@ -13,11 +13,13 @@
     an Agent with only discovery can neither read nor forge; it shares `stateKey.version`.
   - `sealMcpTokenState`/`openMcpTokenState`, `…McpCatalog`, `…McpToolPolicy`, `…McpCatalogProposal`
     and `…McpGrantScope` (envelope purposes 11-15). The expected scope, revision and key version are
-    arguments; a token state of another issuer and a catalog with a foreign
-    `catalogRef` or `toolDigest` are refused. With `approved`, `openMcpCatalog` also refuses a catalog
-    that differs from what the member approved, even in a shortened text.
+    arguments; a token state of another issuer or another server origin (`mcpServerOrigin`) and a
+    catalog with a foreign `catalogRef` or `toolDigest` are refused. `openApprovedMcpCatalog` also
+    refuses a catalog that differs from what the member approved, even in a shortened text.
   - `mcpToolRef`, `mcpToolDigest`, `mcpCatalogRef`, `mcpToolAccess` and `mcpScopeIncludes`, so every
     client derives the same references and the same tool scope.
+  - `listMcpTools`: which tools of raw `tools/list` responses exist for members and Agents. A broken
+    entry is skipped and counted; a repeated name refuses the list.
   - `reduceMcpCatalog`: the one size reduction of every catalog, proposal and submission, with the
     digest of every removed or shortened field in `reduced`; `mcp-catalog-too-large` when nothing
     fits. `mcpApprovedToolsDigest` for the tool policy and `mcpToolChanged` for the next publication.
@@ -28,7 +30,7 @@
   - `openSubmissionAsApprover` opens payload v3 for `entryType` 5.
   - Dart: the same operations in `api/mcp.dart`, with JSON text and handles.
   - Rust, for the Agent runtime: `mcp_access::open`, `mcp_objects`, `seal_mcp_access_reason` and
-    `build_agent_submission_v3`; `CryptoError::VaultSigningKeyMigrationRequired` and
+    `mcp_tool_list`, `build_agent_submission_v3`; `CryptoError::VaultSigningKeyMigrationRequired` and
     `CryptoError::McpCatalogTooLarge`.
   - `@palladin/crypto-testing`: `openMcpAccessPackageAsAgent` and `sealMcpAccessReason`;
     `package:palladin_crypto/test_vectors.dart`: `mcpSealAccessReason`.

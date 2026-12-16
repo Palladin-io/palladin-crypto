@@ -20,6 +20,9 @@ pub(crate) const MAX_TITLE_BYTES: usize = 256;
 pub(crate) const MAX_DESCRIPTION_BYTES: usize = 8192;
 const MAX_ANNOTATIONS_BYTES: usize = 4096;
 pub(crate) const MAX_DEPTH: usize = 64;
+/// The parser stops at 128 levels of a document. A listed tool crosses a facade inside three, so
+/// a deeper member counts as unreadable for every client.
+const READABLE_DEPTH: usize = 124;
 /// Ends every shortened text.
 pub(crate) const ELLIPSIS: char = '…';
 /// Agent runtimes up to 0.0.24 refuse a longer discovery value.
@@ -71,6 +74,12 @@ fn public_https_host(text: &str) -> Option<String> {
             .iter()
             .any(|suffix| name.ends_with(suffix));
     (!local).then(|| host.to_owned())
+}
+
+/// `https://host[:port]` of a public HTTPS URL: lowercase ASCII host, no default port, no slash.
+pub(crate) fn server_origin(text: &str) -> Option<String> {
+    public_https_host(text)?;
+    Some(Url::parse(text).ok()?.origin().ascii_serialization())
 }
 
 fn https_url(value: &Value) -> Checked {
@@ -342,6 +351,7 @@ pub(crate) fn token_state(value: &Value) -> Checked {
         &[
             "schema",
             "issuer",
+            "serverOrigin",
             "clientId",
             "clientSecret",
             "accessToken",
@@ -356,6 +366,8 @@ pub(crate) fn token_state(value: &Value) -> Checked {
     )?;
     literal(&object["schema"], "palladin.mcp-token-state.v1")?;
     https_url(&object["issuer"])?;
+    let origin = string(&object["serverOrigin"])?;
+    ensure(server_origin(origin).as_deref() == Some(origin))?;
     non_empty(&object["clientId"])?;
     nullable(&object["clientSecret"], non_empty)?;
     api_key(&object["accessToken"])?;
@@ -394,11 +406,39 @@ pub(crate) fn within_depth(value: &Value, levels: usize) -> bool {
     }
 }
 
-pub(crate) fn annotations(value: &Value) -> Checked {
+fn annotations(value: &Value) -> Checked {
     object_or_null(value)?;
     ensure(within_depth(value, MAX_DEPTH))?;
     let size = canonical(value).map_err(|_| PlaintextError::Schema)?.len();
     ensure(size <= MAX_ANNOTATIONS_BYTES)
+}
+
+/// A tool as `list_tools` returns it: the full definition with every member present.
+pub(crate) fn listed_tool(value: &Value) -> Result<&str, PlaintextError> {
+    let object = strict(value, &DEFINITION_FIELDS, &[])?;
+    nullable(&object["title"], value_any)?;
+    string(&object["description"])?;
+    for field in ["inputSchema", "outputSchema"] {
+        object_or_null(&object[field])?;
+        ensure(within_depth(&object[field], READABLE_DEPTH))?;
+    }
+    annotations(&object["annotations"])?;
+    tool_name(&object["name"])
+}
+
+/// The result of `list_tools`.
+pub(crate) fn listed_tools(value: &Value) -> Result<&Vec<Value>, PlaintextError> {
+    let object = strict(value, &["tools", "skippedToolCount"], &[])?;
+    skipped_tool_count(&object["skippedToolCount"])?;
+    let tools = array(&object["tools"])?;
+    tools
+        .iter()
+        .try_for_each(|tool| listed_tool(tool).map(drop))?;
+    Ok(tools)
+}
+
+fn skipped_tool_count(value: &Value) -> Checked {
+    ensure(safe_integer(value).is_some_and(|count| u32::try_from(count).is_ok()))
 }
 
 /// A stored tool. Titles, descriptions, schemas and annotations are the MCP server's own text,
@@ -474,6 +514,7 @@ pub(crate) fn catalog(value: &Value) -> Checked {
             "catalogRef",
             "protocolVersion",
             "tools",
+            "skippedToolCount",
             "removedTools",
         ],
         &[],
@@ -482,6 +523,7 @@ pub(crate) fn catalog(value: &Value) -> Checked {
     key_bytes(&object["catalogRef"])?;
     nfc(&object["protocolVersion"], 1, 64)?;
     catalog_tools(&object["tools"])?;
+    skipped_tool_count(&object["skippedToolCount"])?;
     let removed = array(&object["removedTools"])?;
     ensure(removed.len() <= MAX_REMOVED_TOOLS)?;
     removed.iter().try_for_each(|removed| {
@@ -579,8 +621,15 @@ pub(crate) fn submission_content(value: &Value) -> Checked {
         ensure(!header)?;
         token_state(state)?;
         ensure(state["issuer"] == object["auth"]["issuer"])?;
+        let origin = server_origin(string(&object["server"]["url"])?);
+        ensure(state["serverOrigin"].as_str() == origin.as_deref())?;
     }
-    let catalog = strict(&object["catalog"], &["protocolVersion", "tools"], &[])?;
+    let catalog = strict(
+        &object["catalog"],
+        &["protocolVersion", "tools", "skippedToolCount"],
+        &[],
+    )?;
+    skipped_tool_count(&catalog["skippedToolCount"])?;
     nfc(&catalog["protocolVersion"], 1, 64)?;
     submission_tools(&catalog["tools"])
 }
