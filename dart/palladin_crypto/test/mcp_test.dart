@@ -1,0 +1,301 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:palladin_crypto/palladin_crypto.dart';
+import 'package:palladin_crypto/test_vectors.dart';
+
+import 'vectors.dart';
+
+Matcher throwsCrypto([String? message]) => throwsA(
+  isA<PalladinCryptoException>().having(
+    (error) => error.message,
+    'message',
+    message ?? isNotEmpty,
+  ),
+);
+
+List<Map<String, dynamic>> vectors(dynamic list) =>
+    (list as List).cast<Map<String, dynamic>>();
+
+void main() {
+  final fixture = readVector('protocol/mcp-access/v1/fixture.json');
+  final ids = fixture['ids'] as Map<String, dynamic>;
+  final secrets = fixture['entry']['memberSecrets'] as Map<String, dynamic>;
+  final content = secrets['oauth']['content'] as Map<String, dynamic>;
+  final scope = jsonEncode({
+    for (final field in ['organizationId', 'vaultId', 'entryId'])
+      field: ids[field],
+  });
+  final stateKey = mcpKeyFromValue(
+    kind: 'mcp-state-key',
+    value: content['stateKey']['value'] as String,
+  );
+  final catalogKey = mcpKeyFromValue(
+    kind: 'mcp-catalog-key',
+    value: content['catalogKey']['value'] as String,
+  );
+
+  /// The context fields of the facade, from the neutral fixture context.
+  String contextOf(Map<String, dynamic> vector) {
+    final context = vector['context'] as Map<String, dynamic>;
+    final revision = context['revision'] as String;
+    return jsonEncode({
+      'organizationId': context['organizationId'],
+      'vaultId': context['vaultId'],
+      'entryId': context['entryId'],
+      ...switch (vector['purpose'] as String) {
+        'mcpTokenState' => {
+          'stateRevision': revision,
+          'stateKeyVersion': context['keyVersion'],
+          'issuer': vector['issuer'] ?? content['auth']['issuer'],
+        },
+        'mcpCatalog' => {'catalogRevision': revision},
+        'mcpToolPolicy' => {'policyRevision': revision},
+        'mcpCatalogProposal' => {
+          'baseCatalogRevision': '${int.parse(revision) - 1}',
+        },
+        _ => {'grantId': context['grantId'], 'packageRevision': revision},
+      },
+    });
+  }
+
+  dynamic open(Map<String, dynamic> vector, dynamic envelope) => jsonDecode(
+    mcpOpenObject(
+      kind: vector['purpose'] as String,
+      key: vector['purpose'] == 'mcpTokenState' ? stateKey : catalogKey,
+      contextJson: contextOf(vector),
+      envelopeJson: jsonEncode(envelope),
+    ),
+  );
+
+  group('objects', () {
+    for (final vector in vectors(fixture['objects']['positive'])) {
+      test('opens and seals ${vector['name']}', () {
+        expect(open(vector, vector['envelope']), vector['document']);
+        final sealed = jsonDecode(
+          mcpSealObject(
+            kind: vector['purpose'] as String,
+            key: vector['purpose'] == 'mcpTokenState' ? stateKey : catalogKey,
+            contextJson: contextOf(vector),
+            documentJson: jsonEncode(vector['document']),
+          ),
+        );
+        expect(sealed['descriptor'], vector['envelope']['descriptor']);
+        expect(open(vector, sealed), vector['document']);
+      });
+    }
+    for (final vector in vectors(fixture['objects']['negative'])) {
+      test('rejects ${vector['name']}', () {
+        expect(() => open(vector, vector['envelope']), throwsCrypto());
+      });
+    }
+  });
+
+  test('generates independent keys and refuses another key role', () {
+    final generated = jsonDecode(mcpGenerateKeys());
+    expect(generated['stateKey']['version'], 1);
+    expect(
+      generated['stateKey']['value'],
+      isNot(generated['catalogKey']['value']),
+    );
+    expect(
+      () => mcpToolRef(catalogKey: stateKey, scopeJson: scope, name: 'a'),
+      throwsCrypto('key-kind'),
+    );
+    expect(
+      () => mcpKeyFromValue(
+        kind: 'vault-key',
+        value: generated['stateKey']['value'] as String,
+      ),
+      throwsCrypto('key-kind'),
+    );
+  });
+
+  test('matches the references, the classification and the tool scopes', () {
+    final references = fixture['references'];
+    for (final vector in vectors(references['toolRefs'])) {
+      expect(
+        mcpToolRef(
+          catalogKey: catalogKey,
+          scopeJson: scope,
+          name: vector['name'] as String,
+        ),
+        vector['toolRef'],
+      );
+    }
+    for (final vector in vectors(references['toolDigests'])) {
+      expect(
+        mcpToolDigest(
+          catalogKey: catalogKey,
+          scopeJson: scope,
+          definitionJson: jsonEncode(vector['definition']),
+        ),
+        vector['toolDigest'],
+      );
+    }
+    for (final vector in vectors(references['catalogRefs'])) {
+      expect(
+        mcpCatalogRef(
+          catalogKey: catalogKey,
+          scopeJson: scope,
+          toolsJson: jsonEncode(vector['tools']),
+        ),
+        vector['catalogRef'],
+      );
+    }
+    for (final vector in vectors(fixture['classification'])) {
+      expect(
+        mcpToolAccess(
+          annotationsJson: jsonEncode(vector['annotations']),
+          classification: vector['classification'] as String?,
+        ),
+        vector['access'],
+      );
+    }
+    for (final vector in vectors(fixture['scopeCases'])) {
+      expect(
+        mcpScopeIncludes(
+          scopeJson: jsonEncode(vector['scope']),
+          tool: vector['tool'] as String,
+          access: vector['access'] as String,
+        ),
+        vector['included'],
+      );
+    }
+  });
+
+  group('package', () {
+    final vaultSigning =
+        fixture['keys']['vaultSigning'] as Map<String, dynamic>;
+    final agent = fixture['keys']['agentEncryption'];
+    SecretKeyHandle signingKey(String name) => importKeyBytes(
+      kindName: 'signing-private-key',
+      bytes: hex(vaultSigning[name]['privateKeyHex'] as String),
+    );
+    final input = {
+      'organizationId': ids['organizationId'],
+      'vaultId': ids['vaultId'],
+      'entryId': ids['entryId'],
+      'mcpRevision': '3',
+      'keyEntry': {'entryId': ids['keyEntryId'], 'entryRevision': '5'},
+      'grantId': ids['grantId'],
+      'agentId': ids['agentId'],
+      'agentAccessEpoch': 2,
+      'scope': {'kind': 'readWrite'},
+      'recipientKeySuiteId': 'palladin-xwing-v1',
+      'recipientAgentKeyVersion': 2,
+      'vaultSigningPublication': vaultSigning['current']['publication'],
+    };
+    String seal(
+      Map<String, dynamic> request, {
+      bool withKey = true,
+      String? previous,
+    }) => mcpSealAccessPackage(
+      inputJson: jsonEncode(request),
+      memberSecret: utf8.encode(jsonEncode(secrets['header'])),
+      keyMemberSecret: withKey ? utf8.encode(jsonEncode(secrets['key'])) : null,
+      recipientPublicKey: b64url(agent['publicKey'] as String),
+      vaultSigningPrivateKey: signingKey('current'),
+      previousJson: previous,
+    );
+
+    test('seals, refreshes and signs again for the same grant', () {
+      final sealed = jsonDecode(seal(input));
+      final vector = vectors(
+        fixture['packages']['positive'],
+      ).firstWhere((vector) => vector['name'] == 'header-read-write');
+      const random = [
+        'encodedPackageCiphertext',
+        'producerSignature',
+      ];
+      Map<String, dynamic> stable(dynamic package) => {
+        for (final entry in (package as Map<String, dynamic>).entries)
+          if (!random.contains(entry.key)) entry.key: entry.value,
+      };
+      expect(stable(sealed), stable(vector['package']));
+
+      final refreshed = jsonDecode(
+        seal({
+          ...input,
+          'scope': {'kind': 'readOnly'},
+        }, previous: jsonEncode(sealed)),
+      );
+      expect(refreshed['packageRevision'], '2');
+      expect(refreshed['scopeKind'], 'readOnly');
+
+      String resign(String previousKey) => mcpResignAccessPackage(
+        packageJson: jsonEncode(sealed),
+        previousPublicationJson: jsonEncode(
+          vaultSigning[previousKey]['publication'],
+        ),
+        publicationJson: jsonEncode(vaultSigning['rotated']['publication']),
+        vaultSigningPrivateKey: signingKey('rotated'),
+      );
+      final resigned = jsonDecode(resign('current'));
+      expect(resigned['vaultSigningKeyVersion'], 4);
+      expect(
+        resigned['encodedPackageCiphertext'],
+        sealed['encodedPackageCiphertext'],
+      );
+      expect(() => resign('rotated'), throwsCrypto());
+    });
+
+    test('refuses a missing Key Entry and names a needed migration', () {
+      expect(
+        () => seal({...input}..remove('keyEntry'), withKey: false),
+        throwsCrypto(),
+      );
+      expect(
+        () => seal({
+          ...input,
+          'vaultSigningPublication': {
+            'signatureSuiteId': 'palladin-ed25519-v1',
+            'keyKind': 3,
+            'keyVersion': 3,
+            'publicKey': 'A' * 43,
+          },
+        }),
+        throwsCrypto('vault-signing-key-migration-required'),
+      );
+    });
+  });
+
+  test('opens every MCP proposal and refuses every negative one', () {
+    final v3 = readVector('protocol/agent-submission/v3/fixture.json');
+    final approver = v3['keys']['approverMessage'];
+    final messageKey = importKeyBytes(
+      kindName: 'approver-message-private-key',
+      bytes: hex(approver['privateKeyHex'] as String),
+    );
+    String open(dynamic submission, dynamic expected) =>
+        openSubmissionAsApprover(
+          submissionJson: jsonEncode(submission),
+          authorityJson: jsonEncode({
+            'organizationId': expected['organizationId'],
+            'submissionId': expected['submissionId'],
+            'agentId': expected['agentId'],
+            'agentSigningKey': v3['keys']['agentSigning']['publication'],
+          }),
+          approverJson: jsonEncode({
+            'keyVersion': approver['keyVersion'],
+            'messageKeyFingerprint': approver['fingerprint'],
+            'messageKeySuiteId': approver['suiteId'],
+          }),
+          messagePublicKey: b64url(approver['publicKey'] as String),
+          messagePrivateKey: messageKey,
+        );
+    for (final vector in vectors(v3['positive'])) {
+      expect(
+        jsonDecode(open(vector['submission'], vector['submission'])),
+        vector['payload'],
+      );
+    }
+    for (final vector in vectors(v3['negative'])) {
+      expect(
+        () => open(vector['submission'], vector['expected']),
+        throwsCrypto(vector['code'] as String),
+        reason: vector['name'] as String,
+      );
+    }
+  });
+}

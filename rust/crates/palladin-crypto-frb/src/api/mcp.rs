@@ -1,0 +1,175 @@
+//! mcp-access v1 for Member clients, as in `palladin-crypto-wasm`. Documents and contexts cross
+//! as JSON text; keys cross only as handles and MemberSecret plaintext only as bytes.
+
+use flutter_rust_bridge::frb;
+use palladin_crypto::key_handle::KeyKind;
+use palladin_crypto::mcp_json::{self, PackageSecrets};
+use zeroize::Zeroizing;
+
+use super::error::CryptoResult;
+use super::handle::SecretKeyHandle;
+use super::protocol::json;
+use super::transfer::core_error;
+
+/// Seals a token state, catalog, tool policy, catalog proposal or member grant scope. `kind` is
+/// the envelope purpose name (`mcpTokenState`, `mcpCatalog`, …).
+#[frb(sync)]
+pub fn mcp_seal_object(
+    kind: String,
+    key: &SecretKeyHandle,
+    context_json: String,
+    document_json: String,
+) -> CryptoResult<String> {
+    let document = Zeroizing::new(document_json);
+    mcp_json::seal(&kind, key.key(), &json(&context_json), json(&document)).map_err(core_error)
+}
+
+/// Opens an object for exactly the coordinates in `context_json`, which come from authenticated
+/// state and never from the envelope. A token state also needs `issuer`.
+#[frb(sync)]
+pub fn mcp_open_object(
+    kind: String,
+    key: &SecretKeyHandle,
+    context_json: String,
+    envelope_json: String,
+) -> CryptoResult<String> {
+    mcp_json::open(
+        &kind,
+        key.key(),
+        &json(&context_json),
+        &json(&envelope_json),
+    )
+    .map(|document| document.as_value().to_string())
+    .map_err(core_error)
+}
+
+/// Fresh `{ stateKey, catalogKey }` values for the content of a new MCP Entry.
+#[frb(sync)]
+pub fn mcp_generate_keys() -> CryptoResult<String> {
+    mcp_json::generate_keys()
+        .map(|keys| keys.as_value().to_string())
+        .map_err(core_error)
+}
+
+/// The handle of a `stateKey` or `catalogKey` value of an opened MemberSecret; `kind` is
+/// `mcp-state-key` or `mcp-catalog-key`.
+#[frb(sync)]
+pub fn mcp_key_from_value(kind: String, value: String) -> CryptoResult<SecretKeyHandle> {
+    let value = Zeroizing::new(value);
+    mcp_json::key_from_value(&kind, &value)
+        .map(SecretKeyHandle::from_key)
+        .map_err(core_error)
+}
+
+#[frb(sync)]
+pub fn mcp_tool_ref(
+    catalog_key: &SecretKeyHandle,
+    scope_json: String,
+    name: String,
+) -> CryptoResult<String> {
+    mcp_json::tool_ref(catalog_key.key(), &json(&scope_json), &name).map_err(core_error)
+}
+
+#[frb(sync)]
+pub fn mcp_tool_digest(
+    catalog_key: &SecretKeyHandle,
+    scope_json: String,
+    definition_json: String,
+) -> CryptoResult<String> {
+    mcp_json::tool_digest(
+        catalog_key.key(),
+        &json(&scope_json),
+        &json(&definition_json),
+    )
+    .map_err(core_error)
+}
+
+#[frb(sync)]
+pub fn mcp_catalog_ref(
+    catalog_key: &SecretKeyHandle,
+    scope_json: String,
+    tools_json: String,
+) -> CryptoResult<String> {
+    mcp_json::catalog_ref(catalog_key.key(), &json(&scope_json), &json(&tools_json))
+        .map_err(core_error)
+}
+
+/// `read`, `write`, `destructive` or `unknown`.
+#[frb(sync)]
+pub fn mcp_tool_access(
+    annotations_json: String,
+    classification: Option<String>,
+) -> CryptoResult<String> {
+    mcp_json::access_of_tool(&json(&annotations_json), classification.as_deref())
+        .map(str::to_owned)
+        .map_err(core_error)
+}
+
+#[frb(sync)]
+pub fn mcp_scope_includes(scope_json: String, tool: String, access: String) -> CryptoResult<bool> {
+    mcp_json::scope_covers(&json(&scope_json), &tool, &access).map_err(core_error)
+}
+
+/// Seals the first McpAccess package of a grant, or with `previous_json` its next revision.
+#[frb(sync)]
+pub fn mcp_seal_access_package(
+    input_json: String,
+    member_secret: Vec<u8>,
+    key_member_secret: Option<Vec<u8>>,
+    recipient_public_key: Vec<u8>,
+    vault_signing_private_key: &SecretKeyHandle,
+    previous_json: Option<String>,
+) -> CryptoResult<String> {
+    let member_secret = Zeroizing::new(member_secret);
+    let previous = previous_json.map(|text| json(&text));
+    mcp_json::seal_access_package(
+        &json(&input_json),
+        PackageSecrets {
+            member_secret: &member_secret,
+            key_member_secret: key_member_secret.map(Zeroizing::new),
+            recipient_public_key: &recipient_public_key,
+            vault_signing_key: vault_signing_private_key.key(),
+        },
+        previous.as_ref(),
+    )
+    .map_err(core_error)
+}
+
+/// Signs a package again after a Vault signing key rotation, without opening it.
+#[frb(sync)]
+pub fn mcp_resign_access_package(
+    package_json: String,
+    previous_publication_json: String,
+    publication_json: String,
+    vault_signing_private_key: &SecretKeyHandle,
+) -> CryptoResult<String> {
+    mcp_json::resign_access_package(
+        &json(&package_json),
+        &json(&previous_publication_json),
+        &json(&publication_json),
+        vault_signing_private_key.key(),
+    )
+    .map_err(core_error)
+}
+
+/// The `{ reason, mcpScope }` of an MCP access request, with every check of the reason contract.
+/// The envelopes use the registry numbers for purposes and key kinds, as in `protocol`.
+#[frb(sync)]
+pub fn mcp_open_access_reason(
+    envelope_json: String,
+    private_keys_json: String,
+    vault_key: &SecretKeyHandle,
+    agent_signing_json: String,
+    expected_json: String,
+) -> CryptoResult<String> {
+    let keys = json(&private_keys_json);
+    palladin_crypto::reason_open::open_mcp_access(
+        &json(&envelope_json),
+        keys.as_array().map(Vec::as_slice).unwrap_or_default(),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(&agent_signing_json),
+        &json(&expected_json),
+    )
+    .map(|reason| reason.as_value().to_string())
+    .map_err(core_error)
+}

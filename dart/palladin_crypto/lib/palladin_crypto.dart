@@ -16,6 +16,7 @@ export 'src/rust/api/error.dart';
 export 'src/rust/api/handle.dart';
 export 'src/rust/api/plaintext.dart';
 export 'src/rust/api/identity.dart';
+export 'src/rust/api/mcp.dart';
 export 'src/rust/api/passkey.dart';
 export 'src/rust/api/primitives.dart';
 export 'src/rust/api/protocol.dart';
