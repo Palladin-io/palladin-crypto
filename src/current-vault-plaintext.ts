@@ -21,6 +21,12 @@ export const AGENT_FIELD_ACCESS = [
 ] as const
 export type AgentFieldAccess = (typeof AGENT_FIELD_ACCESS)[number]
 export type VaultEntryTypeName = 'key' | 'credential' | 'script' | 'creditCard'
+/**
+ * What `parseMemberIndex`, `openMemberIndex` and `parseAgentDiscovery` report for an Entry type
+ * added after this release. Such an Entry can be listed, but its MemberSecret and grants do not
+ * open and no encoder accepts this name.
+ */
+export type ReadVaultEntryTypeName = VaultEntryTypeName | 'unsupported'
 
 export interface PublicAssetVaultIconV1 {
   kind: 'publicAsset'
@@ -113,6 +119,11 @@ export interface MemberIndexV1 {
   customIndex: { id: string, label: string, value: string }[]
 }
 
+/** A MemberIndex as read; a newer Entry type is `unsupported`. */
+export interface ReadMemberIndexV1 extends Omit<MemberIndexV1, 'entryType'> {
+  entryType: ReadVaultEntryTypeName
+}
+
 export interface AgentDiscoveryV1 {
   schema: 'palladin.agent-discovery.v1'
   entryType: VaultEntryTypeName
@@ -120,6 +131,11 @@ export interface AgentDiscoveryV1 {
   capabilities: ('get' | 'exec' | 'inject')[]
   fields: { id: string, value: string }[]
   execution?: ScriptExecutionMetadataV1
+}
+
+/** An AgentDiscovery as read; a newer Entry type is `unsupported`. */
+export interface ReadAgentDiscoveryV1 extends Omit<AgentDiscoveryV1, 'entryType'> {
+  entryType: ReadVaultEntryTypeName
 }
 
 interface GrantFieldV1 {
@@ -183,9 +199,9 @@ export const encodeGrantPayloadV3: (value: GrantPayloadV3) => Uint8Array = encod
 export const encodeScriptReferencePayload: (value: GrantPayloadV1) => Uint8Array = encode('scriptReferencePayload')
 
 export const parseMemberVaultMetadata = parse<MemberVaultMetadataV1>('memberVaultMetadata')
-export const parseMemberIndex = parse<MemberIndexV1>('memberIndex')
+export const parseMemberIndex = parse<ReadMemberIndexV1>('memberIndex')
 export const parseMemberSecret = parse<MemberSecretV1>('memberSecret')
-export const parseAgentDiscovery = parse<AgentDiscoveryV1>('agentDiscovery')
+export const parseAgentDiscovery = parse<ReadAgentDiscoveryV1>('agentDiscovery')
 export const parseGrantPayload = parse<GrantPayloadV1>('grantPayload')
 export const parseGrantPayloadV2 = parse<GrantPayloadV2>('grantPayloadV2')
 export const parseGrantPayloadV3 = parse<GrantPayloadV3>('grantPayloadV3')
@@ -245,7 +261,7 @@ export function listGrantableFieldIds(secret: MemberSecretV1): string[] {
   return project('grantableFieldIds', secret)
 }
 
-export function memberIndexSearchValues(index: MemberIndexV1): string[] {
+export function memberIndexSearchValues(index: ReadMemberIndexV1): string[] {
   return [index.memberLabel, index.description, index.username, index.urlDomain,
     ...index.customIndex.flatMap((field) => [field.label, field.value])]
     .filter((value): value is string => Boolean(value))

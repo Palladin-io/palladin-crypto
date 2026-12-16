@@ -22,7 +22,7 @@ use schema::drop_invalid_icon;
 use schema::{
     validate_agent_discovery, validate_grant_payload_shape, validate_grant_payload_v2_fields,
     validate_member_index, validate_member_secret, validate_member_vault_metadata,
-    validate_public_asset_icon,
+    validate_public_asset_icon, validate_read_agent_discovery, validate_read_member_index,
 };
 pub use sign_in::{
     SIGN_IN_FIELD_TYPE, SIGN_IN_FIELD_TYPE_V2, canonical_sign_in_discovery, is_sign_in_method_id,
@@ -163,10 +163,12 @@ pub fn encode_member_vault_metadata(value: &Value) -> Result<Zeroizing<Vec<u8>>,
     canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
 }
 
+/// An Entry type this core does not know reads as `entryType: "unsupported"`; every other rule
+/// still applies. Its MemberSecret and grants do not open.
 pub fn parse_member_index(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
     let mut value = Sensitive(parse_json(bytes)?);
     drop_invalid_icon(&mut value.0);
-    validate_member_index(&mut value.0)?;
+    validate_read_member_index(&mut value.0)?;
     Ok(VaultJson(value.take()))
 }
 
@@ -176,9 +178,10 @@ pub fn encode_member_index(value: &Value) -> Result<Zeroizing<Vec<u8>>, Plaintex
     canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
 }
 
+/// Reports an unknown Entry type like [`parse_member_index`].
 pub fn parse_agent_discovery(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
     let mut value = Sensitive(parse_json(bytes)?);
-    validate_agent_discovery(&mut value.0)?;
+    validate_read_agent_discovery(&mut value.0)?;
     Ok(VaultJson(value.take()))
 }
 

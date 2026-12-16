@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.20.0-rc.4
+
+### Changed
+
+- `parseMemberIndex`, `openMemberIndex`, `parseAgentDiscovery` and the Dart `plaintextParse`
+  report an Entry type added after this release as `entryType: 'unsupported'` instead of failing,
+  so one newer Entry no longer breaks a client's list. The types `ReadMemberIndexV1` and
+  `ReadAgentDiscoveryV1` make consumers handle it. The name must be 1-64 ASCII letters or digits
+  starting with a lowercase letter; every other schema, signature and binding check is unchanged.
+  MemberSecret and GrantPayload of an unknown type still do not open, and no encoder accepts an
+  unknown type or `unsupported`.
+
 ## 0.20.0-rc.3
 
 ### Added

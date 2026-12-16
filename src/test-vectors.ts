@@ -11,7 +11,7 @@ import { decodeOpenedScriptPackage } from './script-execution-opened'
 import type {
   OpenedScriptExecutionPackageV1, ScriptExecutionEncryptedPackageV1, ScriptExecutionPackageExpectedContextV1,
 } from './script-execution'
-import type { AgentDiscoveryV1 } from './current-vault-plaintext'
+import type { ReadAgentDiscoveryV1 } from './current-vault-plaintext'
 import { AgentSubmissionCryptoError, type AgentSubmissionErrorCode } from './approver-submission'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { ExtensionConnectError, type ExtensionConnectErrorCode } from './extension-connect'
@@ -216,12 +216,12 @@ export interface AgentVaultDiscoveryKey {
 export function openAgentDiscoveryAsAgent(
   envelope: { descriptor: { purpose: number } } & Record<string, unknown>,
   vaultDiscoveryKey: Uint8Array | AgentVaultDiscoveryKey,
-): AgentDiscoveryV1 {
+): ReadAgentDiscoveryV1 {
   const vdk = vaultDiscoveryKey instanceof Uint8Array ? vaultDiscoveryKey : unwrapVaultDiscoveryKey(vaultDiscoveryKey)
   try {
     const plaintext = call((vectors) => vectors.openAgentDiscoveryEnvelope(toCoreJson(envelope), vdk))
     try {
-      return JSON.parse(call((vectors) => vectors.plaintextParse('agentDiscovery', plaintext))) as AgentDiscoveryV1
+      return JSON.parse(call((vectors) => vectors.plaintextParse('agentDiscovery', plaintext))) as ReadAgentDiscoveryV1
     } finally {
       plaintext.fill(0)
     }

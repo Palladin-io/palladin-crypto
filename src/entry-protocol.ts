@@ -1,5 +1,5 @@
 import * as currentPlaintext from './current-vault-plaintext'
-import { plaintextError, type MemberIndexV1 } from './current-vault-plaintext'
+import { plaintextError, type ReadMemberIndexV1 } from './current-vault-plaintext'
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
 import { keyHandleError, withKey, type SecretKeyHandle } from './key-handle'
@@ -90,10 +90,10 @@ export async function openMemberIndex(
   envelope: VaultEnvelopeContract<EmptyBinding>,
   vaultKey: SecretKeyHandle,
   expected: ExpectedEntryEnvelopeCoordinates,
-): Promise<MemberIndexV1> {
+): Promise<ReadMemberIndexV1> {
   return JSON.parse(withKey(vaultKey, (key) => call((core) => core.openMemberIndex(
     toCoreJson(entryKey), toCoreJson(envelope), key, toCoreJson(expected),
-  ), entryError))) as MemberIndexV1
+  ), entryError))) as ReadMemberIndexV1
 }
 
 export async function openCurrentMemberSecret(
