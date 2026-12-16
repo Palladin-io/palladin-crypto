@@ -240,6 +240,11 @@ fn seal_revision(
         producer_signature: String::new(),
     };
 
+    // Parsed first: nothing may fail while `payload` holds keys outside an `McpDocument`.
+    let key_secret = input
+        .key_entry
+        .map(|key| member_secret(&key.encoded_member_secret, "key"))
+        .transpose()?;
     let mut payload = json!({
         "schema": PAYLOAD_SCHEMA,
         "binding": package.binding(),
@@ -252,8 +257,7 @@ fn seal_revision(
         "policyKey": content["policyKey"],
         "signInEntryId": content["signInEntryId"],
     });
-    if let Some(key) = input.key_entry {
-        let key_secret = member_secret(&key.encoded_member_secret, "key")?;
+    if let Some(key_secret) = key_secret {
         payload["auth"]["secret"] = key_secret.as_value()["content"]["value"].clone();
     }
     let payload = McpDocument::new(payload, validate_payload)?;

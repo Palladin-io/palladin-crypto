@@ -65,6 +65,18 @@ function operation({ purpose, context, issuer: expectedIssuer = issuer }: Object
   }
 }
 
+/** The core's error per vector stage; a failed decryption and a wrong signature are one error. */
+const STAGE_ERRORS: Record<string, RegExp> = {
+  shape: /^(Invalid MCP input package|cryptographic (input does not match its declared profile|suite is not supported))$/,
+  signature: /^cryptographic authentication failed$/,
+  context: /^cryptographic envelope descriptor is invalid$/,
+  decrypt: /^cryptographic authentication failed$/,
+  payload: /^cryptographic input (does not match its declared profile|has an invalid encoding)$/,
+  binding: /^cryptographic input does not match its declared profile$/,
+}
+const KEYED_REFERENCE_VECTORS = ['catalog-ref-of-other-tools', 'digest-of-another-definition', 'reduction-flag-missing']
+const errorOf = ({ name, stage }: { name: string, stage: string }) => STAGE_ERRORS[KEYED_REFERENCE_VECTORS.includes(name) ? 'decrypt' : stage]
+
 describe('MCP objects', () => {
   it.each(fixture.objects.positive as ObjectVector[])('opens $name and seals it with a fresh nonce', (vector) => {
     const { open, seal } = operation(vector)
@@ -75,8 +87,8 @@ describe('MCP objects', () => {
     expect(open(sealed)).toEqual(vector.document)
   })
 
-  it.each(fixture.objects.negative as ObjectVector[])('rejects $name', (vector) => {
-    expect(() => operation(vector).open(vector.envelope)).toThrow()
+  it.each(fixture.objects.negative as (ObjectVector & { stage: string })[])('rejects $name', (vector) => {
+    expect(() => operation(vector).open(vector.envelope)).toThrow(errorOf(vector))
   })
 
   it('creates independent keys and refuses a key of another role', () => {
@@ -161,7 +173,7 @@ describe('McpAccess package', () => {
   })
 
   it.each(fixture.packages.negative)('rejects $name', (vector) => {
-    expect(() => openAsAgent(vector.package, vector.expected)).toThrow()
+    expect(() => openAsAgent(vector.package, vector.expected)).toThrow(errorOf(vector))
   })
 
   it.each(['oauth-all', 'header-selected'])('seals, refreshes and signs %s again', (name) => {

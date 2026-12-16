@@ -16,6 +16,7 @@ use crate::mcp_objects::{
     self, McpDocument, McpEntryScope, McpObjectContext, McpReferences, McpToolAccess, decode_key,
     open_object, open_token_state, reduce_catalog, scope_includes, seal_object, tool_access,
 };
+use crate::vault_plaintext::js::zeroize_json;
 use crate::vault_plaintext::schema::is_canonical_uuid;
 use crate::{CryptoError, RecipientPublicKey, SigningKeyPublication};
 
@@ -127,10 +128,14 @@ pub fn seal(
     kind: &str,
     key: &SecretKey,
     context: &Value,
-    document: Value,
+    mut document: Value,
 ) -> Result<String, JsError> {
-    let (context, key_kind) = object_context(kind, context)?;
-    let key = key.require(&[key_kind]).map_err(handle_error)?;
+    let (context, key) = object_context(kind, context)
+        .and_then(|(context, key_kind)| {
+            let key = key.require(&[key_kind]).map_err(handle_error)?;
+            Ok((context, key))
+        })
+        .inspect_err(|_| zeroize_json(&mut document))?;
     to_json(&seal_object(key, &context, document).map_err(core_error)?)
 }
 

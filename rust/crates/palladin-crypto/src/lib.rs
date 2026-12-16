@@ -196,11 +196,11 @@ pub enum CryptoError {
     /// key before anything is sealed to it.
     #[error("key-migration-pending")]
     KeyMigrationPending,
-    /// The Vault still signs with a frozen Ed25519 key; a Member client must migrate it before
-    /// it can sign a format that has no Ed25519 form.
     /// The MCP catalog does not fit even after every reduction step.
     #[error("mcp-catalog-too-large")]
     McpCatalogTooLarge,
+    /// The Vault still signs with a frozen Ed25519 key; a Member client must migrate it before
+    /// it can sign a format that has no Ed25519 form.
     #[error("vault-signing-key-migration-required")]
     VaultSigningKeyMigrationRequired,
 }

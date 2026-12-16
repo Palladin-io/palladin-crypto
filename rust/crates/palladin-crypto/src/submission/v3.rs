@@ -12,19 +12,21 @@ pub fn build_agent_submission_v3(
     description: Option<&str>,
     content: Value,
 ) -> Result<AgentEntrySubmission, SubmissionError> {
-    if context.identity.organization_id != context.approver.organization_id {
-        return Err(SubmissionError::ContextMismatch);
-    }
     let mut payload = json!({
         "schema": SCHEMA_V3,
         "identity": context.identity.to_value(),
         "label": label,
-        "content": content,
     });
+    // Moved, because `json!` would copy it and leave the original unwiped.
+    payload["content"] = content;
     if let Some(description) = description {
         payload["description"] = json!(description);
     }
-    let valid = validate_payload_v3(&payload, &context.identity);
+    let valid = if context.identity.organization_id == context.approver.organization_id {
+        validate_payload_v3(&payload, &context.identity)
+    } else {
+        Err(SubmissionError::ContextMismatch)
+    };
     let plaintext = crate::mcp_objects::canonical(&payload);
     zeroize_json(&mut payload);
     valid?;

@@ -13,6 +13,7 @@ use crate::key_handle::{KeyKind, SecretKey};
 use crate::key_wrapper_api::{self, KeyWrapperCode, RecipientPublication};
 use crate::submission::payload_shape_v3;
 use crate::vault_object;
+use crate::vault_plaintext::js::zeroize_json;
 
 const CONTRACT_VERSION: f64 = 1.0;
 const PROTOCOL_VERSION: f64 = 2.0;
@@ -660,23 +661,32 @@ fn decrypt_payload(submission: &Value, dek: &[u8]) -> Result<Value, JsError> {
         )
         .map_err(|_| fail("payload-auth-failed"))?,
     );
-    let payload: Value = serde_json::from_slice(&plaintext).map_err(|_| fail("invalid-field"))?;
-    if mcp {
-        assert_payload_v3(&payload, &plaintext)?;
+    let mut payload: Value =
+        serde_json::from_slice(&plaintext).map_err(|_| fail("invalid-field"))?;
+    let valid = if mcp {
+        assert_payload_v3(&payload, &plaintext)
     } else {
-        assert_payload_shape(&payload)?;
-    }
+        assert_payload_shape(&payload)
+    };
+    valid
+        .and_then(|()| assert_payload_identity(&payload, &identity))
+        .inspect_err(|_| zeroize_json(&mut payload))?;
+    Ok(payload)
+}
+
+fn assert_payload_identity(payload: &Value, identity: &Value) -> Result<(), JsError> {
     let same = match (
         vault_object::canonical_json(&payload["identity"]),
-        vault_object::canonical_json(&identity),
+        vault_object::canonical_json(identity),
     ) {
         (Ok(left), Ok(right)) => left == right,
         _ => false,
     };
-    if !same {
-        return Err(fail("identity-mismatch"));
+    if same {
+        Ok(())
+    } else {
+        Err(fail("identity-mismatch"))
     }
-    Ok(payload)
 }
 
 fn payload_text(value: &Value, maximum: usize, allow_empty: bool) -> bool {

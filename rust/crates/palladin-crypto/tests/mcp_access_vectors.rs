@@ -9,8 +9,8 @@ use palladin_crypto::mcp_objects::{
     open_object, open_token_state, reduce_catalog, scope_includes, tool_access,
 };
 use palladin_crypto::{
-    AgentEncryptionKeys, CryptoError, EncryptionIdentity, RecipientKeyKind, SigningKeyPublication,
-    WrapperSuite, vault_plaintext,
+    AgentEncryptionKeys, CryptoError, EncryptionIdentity, RecipientKeyKind, SignatureProfile,
+    SigningKeyPublication, WrapperSuite, vault_plaintext, verify_vault_producer_signature,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -95,6 +95,14 @@ fn open_vector(fixture: &Value, vector: &Value) -> Result<McpDocument, CryptoErr
     }
 }
 
+/// Documents of a valid shape whose references do not match. They share the error of a failed
+/// decryption, so no other `payload` vector may return it.
+const KEYED_REFERENCE_VECTORS: [&str; 3] = [
+    "catalog-ref-of-other-tools",
+    "digest-of-another-definition",
+    "reduction-flag-missing",
+];
+
 #[test]
 fn every_object_opens_for_its_own_context_only() {
     let fixture = fixture();
@@ -113,11 +121,12 @@ fn every_object_opens_for_its_own_context_only() {
         let expected = match vector["stage"].as_str().unwrap() {
             "context" => error == CryptoError::InvalidDescriptor,
             "decrypt" => error == CryptoError::AuthenticationFailed,
+            "payload" if KEYED_REFERENCE_VECTORS.contains(&vector["name"].as_str().unwrap()) => {
+                error == CryptoError::AuthenticationFailed
+            }
             "payload" => matches!(
                 error,
-                CryptoError::InvalidProfile
-                    | CryptoError::InvalidEncoding
-                    | CryptoError::AuthenticationFailed
+                CryptoError::InvalidProfile | CryptoError::InvalidEncoding
             ),
             other => panic!("unknown stage {other}"),
         };
@@ -359,6 +368,28 @@ fn expected(fixture: &Value, context: &Value) -> ExpectedMcpAccessContext {
     }
 }
 
+fn producer_signature_verifies(
+    fixture: &Value,
+    vector: &Value,
+    package: &McpAccessPackage,
+) -> bool {
+    let mut unsigned = vector["package"].clone();
+    unsigned
+        .as_object_mut()
+        .unwrap()
+        .remove("producerSignature");
+    verify_vault_producer_signature(
+        &publication(fixture, &vector["expected"]["vaultSigningKey"]),
+        SignatureProfile::McpAccessPackage,
+        Some(&package.signature_suite_id),
+        package.vault_signing_key_version,
+        &package.vault_signing_key_fingerprint,
+        &package.producer_signature,
+        &serde_jcs::to_vec(&unsigned).unwrap(),
+    )
+    .is_ok()
+}
+
 #[test]
 fn packages_open_for_the_granted_agent_only() {
     let fixture = fixture();
@@ -399,7 +430,12 @@ fn packages_open_for_the_granted_agent_only() {
                 error,
                 CryptoError::InvalidProfile | CryptoError::UnsupportedSuite
             ),
-            "signature" | "decrypt" => error == CryptoError::AuthenticationFailed,
+            // Both stages return one error, so the signature is checked on its own.
+            "signature" | "decrypt" => {
+                error == CryptoError::AuthenticationFailed
+                    && producer_signature_verifies(&fixture, vector, &package)
+                        == (stage == "decrypt")
+            }
             "context" => error == CryptoError::InvalidDescriptor,
             "payload" | "binding" => matches!(
                 error,

@@ -33,7 +33,7 @@ d88a0b2bc42327ebf9b74e0cf532f453421cb0f2c5ea054a9ddd8a9e2d538ee2  ./key-wrapper/
 ffcd71cc171c70e9a0a2f3e5f2f85573946b1c300a906c583aeafc4c5d49d604  ./key-wrapper/v1/suites/palladin-xwing-v1.json
 9e7b296c7fe7aef90a2a3606d5784452e527067caa63c555df0d77ffa4e223f1  ./key-wrapper/v1/vectors.json
 6a001036daa05ac1749f953673df124b183ef19a21986ac8e5a87157f9f050c3  ./mcp-access/v1/contract.json
-fbbf57de279c322d0fd11cc92a31d5353807743e91b306c281b95590209cb20f  ./mcp-access/v1/fixture.json
+aaca5c94b88c3ac81bf5ad8b5f8adb7efb2a233002e68d9340b51ae128ea18e9  ./mcp-access/v1/fixture.json
 46a3bc0290eee472214fbbaf1a31a23ad51a5556d0f69d1b42ee39aae073c2cc  ./qr-sign-in/v1/contract.json
 e2a28a046db0f023310b6e871cef677115a2190506dded3324bdb0a332b25f81  ./qr-sign-in/v1/vectors.json
 fb118c15e734b3728089c9f7a9a2b8f89550fa400951cb64d1a8fd96b148c1d0  ./script-execution/v1/contract.json
