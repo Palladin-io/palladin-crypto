@@ -12,6 +12,7 @@ import type {
   OpenedScriptExecutionPackageV1, ScriptExecutionEncryptedPackageV1, ScriptExecutionPackageExpectedContextV1,
 } from './script-execution'
 import type { ReadAgentDiscoveryV1 } from './current-vault-plaintext'
+import type { CanonicalEntryEnvelopes, EntryCryptoCoordinates } from './entry-protocol'
 import { AgentSubmissionCryptoError, type AgentSubmissionErrorCode } from './approver-submission'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { ExtensionConnectError, type ExtensionConnectErrorCode } from './extension-connect'
@@ -228,6 +229,21 @@ export function openAgentDiscoveryAsAgent(
   } finally {
     if (vdk !== vaultDiscoveryKey) vdk.fill(0)
   }
+}
+
+/**
+ * The Entry key, MemberIndex and MemberSecret envelopes of plaintext the caller chose, without the
+ * plaintext contract, so a test can hold an Entry of a type this package does not know.
+ */
+export function sealEntryPlaintexts(
+  coordinates: EntryCryptoCoordinates,
+  plaintext: { memberIndex: Record<string, unknown>, memberSecret: Record<string, unknown> },
+  vaultKey: Uint8Array,
+): Omit<CanonicalEntryEnvelopes, 'agentDiscovery'> {
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+  return JSON.parse(call((vectors) => vectors.sealEntryPlaintexts(
+    toCoreJson(coordinates), bytes(plaintext.memberIndex), bytes(plaintext.memberSecret), vaultKey,
+  ))) as Omit<CanonicalEntryEnvelopes, 'agentDiscovery'>
 }
 
 function unwrapVaultDiscoveryKey({ wrappedVdk, agent, expected }: AgentVaultDiscoveryKey): Uint8Array {

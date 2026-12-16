@@ -17,8 +17,8 @@ use serde_json::{Map, Value, json};
 use zeroize::{Zeroize, Zeroizing};
 
 use js::{canonical, js_compare, js_sort, parse_json, zeroize_json};
-pub use schema::AGENT_FIELD_ACCESS;
 use schema::drop_invalid_icon;
+pub use schema::{AGENT_FIELD_ACCESS, UNSUPPORTED_ENTRY_TYPE};
 use schema::{
     validate_agent_discovery, validate_grant_payload_shape, validate_grant_payload_v2_fields,
     validate_member_index, validate_member_secret, validate_member_vault_metadata,

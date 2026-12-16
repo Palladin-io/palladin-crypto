@@ -2,6 +2,15 @@
 
 ## 0.20.0-rc.4
 
+### Added
+
+- `resealUnsupportedEntryForDeletion(coordinates, current, vaultKey)`: the `deleted` revision of an
+  Entry whose type reads as `unsupported`. The core seals the current MemberIndex and MemberSecret
+  again byte for byte under a fresh Entry DEK, so a newer client can restore them unchanged. The
+  plaintext is never returned and a known type is refused. Mobile needs no counterpart: it already
+  handles Entry plaintext as bytes through the Dart binding.
+- `@palladin/crypto-testing`: `sealEntryPlaintexts` for consumers' tests with future Entry types.
+
 ### Changed
 
 - `parseMemberIndex`, `openMemberIndex`, `parseAgentDiscovery` and the Dart `plaintextParse`

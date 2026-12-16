@@ -16,7 +16,7 @@ pub const AGENT_FIELD_ACCESS: [&str; 5] = [
 ];
 const ENTRY_TYPES: [&str; 4] = ["key", "credential", "script", "creditCard"];
 /// What a read reports for an Entry type added after this core was released.
-const UNSUPPORTED_ENTRY_TYPE: &str = "unsupported";
+pub const UNSUPPORTED_ENTRY_TYPE: &str = "unsupported";
 const TOTP_ALGORITHMS: [&str; 3] = ["SHA1", "SHA256", "SHA512"];
 
 type Checked = Result<(), PlaintextError>;

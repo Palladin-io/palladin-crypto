@@ -118,6 +118,21 @@ pub fn reseal_current_canonical_entry(
     .map_err(core_error)
 }
 
+#[wasm_bindgen(js_name = resealUnsupportedEntryForDeletion)]
+pub fn reseal_unsupported_entry_for_deletion(
+    coordinates_json: &str,
+    current_json: &str,
+    vault_key: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    vault_entry::reseal_unsupported_entry_for_deletion(
+        &json(coordinates_json),
+        &json(current_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+    )
+    .map(|envelopes| envelopes.to_string())
+    .map_err(core_error)
+}
+
 #[wasm_bindgen(js_name = openHistoricalMemberSecret)]
 pub fn open_historical_member_secret(
     entry_key_json: &str,
