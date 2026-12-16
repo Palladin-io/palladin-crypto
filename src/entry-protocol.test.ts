@@ -1,6 +1,7 @@
 import { openAgentDiscoveryAsAgent } from './test-vectors'
 import { describe, expect, it, vi } from 'vitest'
-import { openCurrentMemberSecret, openMemberIndex, openMemberSecret, sealCanonicalEntry, sealCurrentCanonicalEntry } from './entry-protocol'
+import { openCurrentMemberSecret, openHistoricalMemberSecret, openMemberIndex, openMemberSecret, resealCurrentCanonicalEntry, sealCanonicalEntry, sealCurrentCanonicalEntry } from './entry-protocol'
+import { openEntryKey, sealEntryKey } from './vault-keys'
 import { randomBytes, wipe } from './sodium'
 import type { KdfContextDescriptor } from './envelope'
 import type { EnvelopeDescriptorContract } from './vault-envelope'
@@ -194,3 +195,63 @@ describe('canonical Entry protocol', () => {
     } finally { wipe(vaultKey); wipe(discoveryKey) }
   })
 })
+
+describe('Entry envelopes across Vault-key rotation', () => {
+  const scope = {
+    organizationId: '00112233-4455-6677-8899-aabbccddeeff',
+    vaultId: '11112222-3333-4444-8555-666677778888',
+    entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+  }
+  const expected = { ...scope, revision: '3' }
+  const coordinates = (generation: number) => ({
+    ...expected, entryKeyVersion: 2, vaultKeyVersion: generation, vdkVersion: 1, memberKeyGeneration: generation,
+  })
+  const secret = (value: string): CurrentMemberSecretV1 => ({
+    schema: 'palladin.member-secret.v1', entryType: 'key', memberLabel: 'API key', agentLabel: null,
+    discoverable: false, description: null, icon: null, color: null,
+    agentFieldAccess: { memberLabel: 'never', agentLabel: 'never', description: 'never', icon: 'never', color: 'never',
+      entryType: 'never', 'key.value': 'onGrantValue', 'key.url': 'never', notes: 'never' },
+    content: { value, url: null, notes: null, customFields: [] },
+  })
+
+  it('reseals the current revision under the existing DEK and still opens older revisions', async () => {
+    const oldVault = importKey('vault-key', await randomBytes(32))
+    const newVault = importKey('vault-key', await randomBytes(32))
+    const discovery = importKey('vault-discovery-key', await randomBytes(32))
+    const history = await sealCurrentCanonicalEntry(coordinates(1), secret('v1'), oldVault, discovery, 1)
+    const dek = openEntryKey(history.entryKey, oldVault, scope)
+    const rewrap = (generation: number, keyVersion = 2) => sealEntryKey(newVault, {
+      ...history.entryKey.descriptor, keyVersion, memberKeyGeneration: generation,
+      binding: { wrappingVaultKeyVersion: generation },
+    }, dek)
+
+    const current = await resealCurrentCanonicalEntry(coordinates(2), secret('v1'), dek, newVault, discovery, 2)
+    expect(current.memberSecret.descriptor).toMatchObject({ keyVersion: 2, memberKeyGeneration: 2, resourceRevision: '3', binding: { operation: 2 } })
+    expect(JSON.stringify(current)).not.toContain('"v1"')
+    expect(openEntryKey(current.entryKey, newVault, scope).matches(dek)).toBe(true)
+    await expect(openCurrentMemberSecret(current.entryKey, current.memberSecret, newVault, expected))
+      .resolves.toMatchObject({ content: { value: 'v1' } })
+    await expect(openMemberIndex(current.entryKey, current.memberIndex, newVault, expected))
+      .resolves.toMatchObject({ memberLabel: 'API key' })
+
+    await expect(openHistoricalMemberSecret(current.entryKey, history.memberSecret, newVault, expected))
+      .resolves.toMatchObject({ content: { value: 'v1' } })
+    await expect(openCurrentMemberSecret(current.entryKey, history.memberSecret, newVault, expected)).rejects.toThrow()
+    await expect(openHistoricalMemberSecret(rewrap(0), history.memberSecret, newVault, expected)).rejects.toThrow()
+    await expect(openHistoricalMemberSecret(rewrap(2, 3), history.memberSecret, newVault, expected)).rejects.toThrow()
+    await expect(openHistoricalMemberSecret(current.entryKey, history.memberSecret, oldVault, expected)).rejects.toThrow()
+    await expect(openHistoricalMemberSecret(current.entryKey, history.memberSecret, newVault, { ...expected, entryId: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff' })).rejects.toThrow()
+    const relabelled = { ...history.memberSecret, descriptor: { ...history.memberSecret.descriptor, memberKeyGeneration: 2 } }
+    await expect(openHistoricalMemberSecret(current.entryKey, relabelled, newVault, expected)).rejects.toThrow()
+  })
+
+  it('refuses a reseal without the existing key version or with another key kind', async () => {
+    const vault = importKey('vault-key', await randomBytes(32))
+    const discovery = importKey('vault-discovery-key', await randomBytes(32))
+    const dek = importKey('entry-key', await randomBytes(32))
+    const { entryKeyVersion: _omitted, ...withoutVersion } = coordinates(2)
+    await expect(resealCurrentCanonicalEntry(withoutVersion as never, secret('v'), dek, vault, discovery, 1)).rejects.toThrow()
+    await expect(resealCurrentCanonicalEntry(coordinates(2), secret('v'), vault, vault, discovery, 1)).rejects.toThrow()
+  })
+})
+

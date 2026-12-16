@@ -25,7 +25,8 @@ describe('public Protocol 2 API', () => {
   it('exposes the handle APIs consumers migrate to in 0.19', () => {
     for (const name of ['openQrSignInMaterialHandle', 'openVaultProjectionHandle', 'openMemberVaultKeyHandle',
       'openVaultDerivedKey', 'openVaultSigningKey', 'sealVaultDerivedKey', 'openEntryKey', 'sealEntryKey',
-      'generateAgentMessageKeyPair', 'generateVaultSigningKey', 'parseScriptReferencePayload', 'openAccountPrivateKeyHandle']) {
+      'generateAgentMessageKeyPair', 'generateVaultSigningKey', 'parseScriptReferencePayload', 'openAccountPrivateKeyHandle',
+      'resealCurrentCanonicalEntry', 'openHistoricalMemberSecret']) {
       expect(publicApi).toHaveProperty(name)
     }
     for (const name of ['sealGeneratorHistory', 'openGeneratorHistory', 'generateAccountKeyPairHandle']) {

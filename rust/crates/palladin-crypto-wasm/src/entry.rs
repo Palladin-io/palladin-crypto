@@ -14,6 +14,20 @@ pub(crate) fn core_error(error_value: CoreError) -> JsError {
     error(error_value.kind, error_value.message)
 }
 
+fn checked_secret(secret_json: &str) -> Result<vault_plaintext::MemberSecret, JsError> {
+    let secret_text = Zeroizing::new(secret_json.to_owned());
+    vault_plaintext::checked_member_secret(&json(&secret_text)).map_err(|error_value| {
+        error(
+            if matches!(error_value, vault_plaintext::PlaintextError::Schema) {
+                "PlaintextSchemaError"
+            } else {
+                "Error"
+            },
+            error_value,
+        )
+    })
+}
+
 #[cfg(feature = "test-vectors")]
 fn optional(extension_json: Option<String>) -> Option<serde_json::Value> {
     extension_json.map(|text| json(&text))
@@ -67,18 +81,7 @@ pub fn seal_current_canonical_entry(
 ) -> Result<String, JsError> {
     let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
     let vault_discovery_key = vault_discovery_key.bytes(&[KeyKind::VaultDiscoveryKey])?;
-    let secret_text = Zeroizing::new(secret_json.to_owned());
-    let secret =
-        vault_plaintext::checked_member_secret(&json(&secret_text)).map_err(|error_value| {
-            error(
-                if matches!(error_value, vault_plaintext::PlaintextError::Schema) {
-                    "PlaintextSchemaError"
-                } else {
-                    "Error"
-                },
-                error_value,
-            )
-        })?;
+    let secret = checked_secret(secret_json)?;
     vault_entry::seal_current_canonical_entry(
         &json(coordinates_json),
         &secret,
@@ -87,6 +90,49 @@ pub fn seal_current_canonical_entry(
         &json(operation_json),
     )
     .map(|envelopes| envelopes.to_string())
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = resealCurrentCanonicalEntry)]
+pub fn reseal_current_canonical_entry(
+    coordinates_json: &str,
+    secret_json: &str,
+    entry_key: &SecretKeyHandle,
+    vault_key: &SecretKeyHandle,
+    vault_discovery_key: &SecretKeyHandle,
+    operation_json: &str,
+) -> Result<String, JsError> {
+    let entry_key = entry_key.bytes(&[KeyKind::EntryKey])?;
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
+    let vault_discovery_key = vault_discovery_key.bytes(&[KeyKind::VaultDiscoveryKey])?;
+    let secret = checked_secret(secret_json)?;
+    vault_entry::reseal_current_canonical_entry(
+        &json(coordinates_json),
+        &secret,
+        entry_key,
+        vault_key,
+        vault_discovery_key,
+        &json(operation_json),
+    )
+    .map(|envelopes| envelopes.to_string())
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = openHistoricalMemberSecret)]
+pub fn open_historical_member_secret(
+    entry_key_json: &str,
+    envelope_json: &str,
+    vault_key: &SecretKeyHandle,
+    expected_json: &str,
+) -> Result<String, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
+    vault_entry::open_historical_member_secret(
+        &json(entry_key_json),
+        &json(envelope_json),
+        vault_key,
+        &json(expected_json),
+    )
+    .map(|secret| secret.as_value().to_string())
     .map_err(core_error)
 }
 
@@ -115,18 +161,7 @@ pub fn build_grant_envelope(
     version: u8,
     now_ms: f64,
 ) -> Result<String, JsError> {
-    let secret_text = Zeroizing::new(secret_json.to_owned());
-    let secret =
-        vault_plaintext::checked_member_secret(&json(&secret_text)).map_err(|error_value| {
-            error(
-                if matches!(error_value, vault_plaintext::PlaintextError::Schema) {
-                    "PlaintextSchemaError"
-                } else {
-                    "Error"
-                },
-                error_value,
-            )
-        })?;
+    let secret = checked_secret(secret_json)?;
     palladin_crypto::grant_producer::build_grant_envelope(
         &json(input_json),
         &secret,

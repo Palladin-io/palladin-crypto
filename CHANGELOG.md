@@ -1,8 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.20.0-rc.3
 
 ### Added
+
+- `resealCurrentCanonicalEntry(coordinates, secret, entryKey, vaultKey, vaultDiscoveryKey, operation)`:
+  the envelope set of `sealCurrentCanonicalEntry` (Entry key, MemberIndex, MemberSecret,
+  AgentDiscovery) under the caller's existing Entry DEK handle instead of a fresh one, so a
+  Vault-key rotation can move the current revision to the new member-key generation without
+  making older revisions that share its key version unreadable. `entryKeyVersion` is required.
+  The DEK never leaves the core. Same HKDF context, canonical AAD and `{ operation }` extension.
+- `openHistoricalMemberSecret(entryKey, memberSecret, vaultKey, expected)`: opens a retained
+  MemberSecret whose Entry key was re-wrapped to a newer member-key generation by Vault-key
+  rotation. The Entry key generation may be equal to or higher than the envelope's, never lower;
+  the key version must be equal and every scope and revision check is unchanged. The envelope's
+  own generation stays bound by its KDF context and AAD. `openCurrentMemberSecret` keeps
+  requiring equal generations. Dart reads history through `openEntryKey` and
+  `openDescriptorEnvelope`, which have no generation-equality check, so it needs no counterpart.
 
 - Dart (`palladin_crypto`, `palladin-crypto-frb`): the approver side of Agent Entry Submission,
   as the wasm facade already exposes it: `assertSubmissionTransportShape`,
