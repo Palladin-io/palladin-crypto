@@ -147,26 +147,6 @@ pub fn mcp_seal_access_package(
     mcp_json::seal_access_package(&json(input_json), secrets).map_err(core_error)
 }
 
-#[wasm_bindgen(js_name = mcpRefreshAccessPackage)]
-pub fn mcp_refresh_access_package(
-    previous_json: &str,
-    input_json: &str,
-    member_secret: Vec<u8>,
-    key_member_secret: Option<Vec<u8>>,
-    recipient_public_key: &[u8],
-    vault_signing_private_key: &SecretKeyHandle,
-) -> Result<String, JsError> {
-    let member_secret = Zeroizing::new(member_secret);
-    let secrets = PackageSecrets {
-        member_secret: &member_secret,
-        key_member_secret: key_member_secret.map(Zeroizing::new),
-        recipient_public_key,
-        vault_signing_key: vault_signing_private_key.key(),
-    };
-    mcp_json::refresh_access_package(&json(previous_json), &json(input_json), secrets)
-        .map_err(core_error)
-}
-
 #[wasm_bindgen(js_name = mcpOpenAccessReason)]
 pub fn mcp_open_access_reason(
     envelope_json: &str,

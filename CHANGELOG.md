@@ -24,9 +24,8 @@
   - `reduceMcpCatalog`: the one size reduction of every catalog, proposal and submission, with the
     digest of every removed or shortened field in `reduced`; `mcp-catalog-too-large` when nothing
     fits. `mcpApprovedToolsDigest` for the tool policy and `mcpToolChanged` for the next publication.
-  - `sealMcpAccessPackage` and `refreshMcpAccessPackage` (key-wrapper purpose 11, X-Wing and
-    Ed25519 + ML-DSA-65 only). A refresh verifies the previous package with the pinned key. After a
-    signing key rotation a package is sealed anew; no operation signs an existing one.
+  - `sealMcpAccessPackage` (key-wrapper purpose 11, X-Wing and Ed25519 + ML-DSA-65 only). Every
+    revision is sealed from the current Entry; no operation reads or signs the previous package.
   - `openMcpAccessReason`: the reason and the requested tool scope of an MCP access request.
   - `openSubmissionAsApprover` opens payload v3 for `entryType` 5.
   - Dart: the same operations in `api/mcp.dart`, with JSON text and handles.

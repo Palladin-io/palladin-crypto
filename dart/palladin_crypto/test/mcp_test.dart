@@ -360,20 +360,7 @@ void main() {
       recipientPublicKey: recipient,
       vaultSigningPrivateKey: signingKey(signer),
     );
-    String refresh(
-      dynamic previous,
-      Map<String, dynamic> request, {
-      String signer = 'current',
-    }) => mcpRefreshAccessPackage(
-      previousJson: jsonEncode(previous),
-      inputJson: jsonEncode(request),
-      memberSecret: memberSecret,
-      keyMemberSecret: keySecret,
-      recipientPublicKey: recipient,
-      vaultSigningPrivateKey: signingKey(signer),
-    );
-
-    test('seals, refreshes and seals anew after a key rotation', () {
+    test('seals a package, its next revision and one after a key rotation', () {
       final sealed = jsonDecode(seal(input));
       final vector = vectors(
         fixture['packages']['positive'],
@@ -385,28 +372,21 @@ void main() {
       };
       expect(stable(sealed), stable(vector['package']));
 
-      final refreshed = jsonDecode(
-        refresh(sealed, {
+      final next = jsonDecode(
+        seal({
           ...input,
+          'packageRevision': '2',
           'scope': {'kind': 'readOnly'},
         }),
       );
-      expect(refreshed['packageRevision'], '2');
-      expect(refreshed['scopeKind'], 'readOnly');
+      expect(next['packageRevision'], '2');
+      expect(next['scopeKind'], 'readOnly');
 
       final rotated = {
         ...input,
         'packageRevision': '8',
         'vaultSigningPublication': vaultSigning['rotated']['publication'],
       };
-      expect(
-        () => refresh(sealed, rotated, signer: 'rotated'),
-        throwsCrypto('cryptographic authentication failed'),
-      );
-      expect(
-        () => refresh(null, input),
-        throwsCrypto('Invalid MCP input previous'),
-      );
       final anew = jsonDecode(seal(rotated, signer: 'rotated'));
       expect(anew['packageRevision'], '8');
       expect(anew['vaultSigningKeyVersion'], 4);

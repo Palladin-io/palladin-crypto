@@ -11,8 +11,7 @@ use crate::encoding::to_base64_url;
 use crate::key_wrapper::{RecipientKeyKind, RecipientPublicKey};
 use crate::mcp_access::{
     CONTAINER_SCHEMA, CONTRACT_VERSION, CiphertextContainer, MAX_CONTAINER_BYTES, McpAccessPackage,
-    McpAccessScope, PACKAGE_SIGNATURE_DOMAIN, PAYLOAD_SCHEMA, dek_context, revision,
-    validate_payload,
+    McpAccessScope, PACKAGE_SIGNATURE_DOMAIN, PAYLOAD_SCHEMA, dek_context, validate_payload,
 };
 use crate::mcp_objects::{McpDocument, McpEntryScope, canonical, seal_payload};
 use crate::vault_plaintext::{self, MemberSecret};
@@ -87,9 +86,9 @@ impl McpAccessVectorRandomness {
     }
 }
 
-/// Seals a package from the current Entry at `package_revision`: 1 for a new grant, or the
-/// current one + 1 after a Vault signing key rotation. A rotation never reads or signs the
-/// previous package, which a leaked old key could have produced.
+/// Seals a package from the current Entry at `package_revision`: 1 for a new grant, the current
+/// one + 1 after that. The previous package is never read or signed again: a leaked Vault key
+/// could have produced it.
 pub fn seal_package(
     input: &SealMcpAccessInput<'_>,
     signer: &VaultSigner<'_>,
@@ -106,62 +105,6 @@ pub fn seal_package_with_randomness(
     randomness: &McpAccessVectorRandomness,
 ) -> Result<McpAccessPackage, CryptoError> {
     seal_revision(input, signer, package_revision, randomness.fixed())
-}
-
-/// The next revision of the same grant: changed scope, Entry revision, API key or Agent key.
-/// `previous` supplies only its revision, and only after the signer's own key verified it.
-pub fn refresh_package(
-    previous: &McpAccessPackage,
-    input: &SealMcpAccessInput<'_>,
-    signer: &VaultSigner<'_>,
-) -> Result<McpAccessPackage, CryptoError> {
-    let revision = next_revision(previous, input, signer)?;
-    seal_revision(input, signer, revision, Randomness::default())
-}
-
-#[cfg(feature = "test-vectors")]
-pub fn refresh_package_with_randomness(
-    previous: &McpAccessPackage,
-    input: &SealMcpAccessInput<'_>,
-    signer: &VaultSigner<'_>,
-    randomness: &McpAccessVectorRandomness,
-) -> Result<McpAccessPackage, CryptoError> {
-    let revision = next_revision(previous, input, signer)?;
-    seal_revision(input, signer, revision, randomness.fixed())
-}
-
-fn next_revision(
-    previous: &McpAccessPackage,
-    input: &SealMcpAccessInput<'_>,
-    signer: &VaultSigner<'_>,
-) -> Result<u64, CryptoError> {
-    let grant = input.grant;
-    previous.validate_shape()?;
-    previous.verify_producer(signer.publication)?;
-    if previous.organization_id != grant.entry.organization_id.to_string()
-        || previous.vault_id != grant.entry.vault_id.to_string()
-        || previous.mcp_entry_id != grant.entry.entry_id.to_string()
-        || previous.grant_id != grant.grant_id.to_string()
-        || previous.agent_id != grant.agent_id.to_string()
-        || previous.agent_access_epoch != grant.agent_access_epoch
-    {
-        return Err(CryptoError::InvalidDescriptor);
-    }
-    if revision(&previous.mcp_revision)? > grant.mcp_revision {
-        return Err(CryptoError::StaleInput);
-    }
-    if let Some(key) = input.key_entry {
-        for scope in previous.scopes.iter().filter(|scope| !scope.is_mcp) {
-            if scope.entry_id == key.entry_id.to_string()
-                && revision(&scope.entry_revision)? > key.entry_revision
-            {
-                return Err(CryptoError::StaleInput);
-            }
-        }
-    }
-    revision(&previous.package_revision)?
-        .checked_add(1)
-        .ok_or(CryptoError::InvalidDescriptor)
 }
 
 fn member_secret(encoded: &[u8], entry_type: &str) -> Result<MemberSecret, CryptoError> {

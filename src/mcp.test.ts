@@ -13,7 +13,7 @@ import { toBase64Url } from './encoding'
 import type { SecretKeyHandle } from './key-handle'
 import {
   generateMcpKeys, listMcpTools, mcpApprovedToolsDigest, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpServerOrigin, mcpToolAccess, mcpToolChanged, mcpToolDigest, mcpToolRef, openApprovedMcpCatalog, openMcpAccessReason,
-  openMcpCatalog, openMcpCatalogProposal, openMcpGrantScope, openMcpTokenState, openMcpToolPolicy, reduceMcpCatalog, refreshMcpAccessPackage,
+  openMcpCatalog, openMcpCatalogProposal, openMcpGrantScope, openMcpTokenState, openMcpToolPolicy, reduceMcpCatalog,
   sealMcpAccessPackage, sealMcpCatalog, sealMcpCatalogProposal, sealMcpGrantScope, sealMcpTokenState, sealMcpToolPolicy,
   type McpAccessPackageV1, type McpCatalogV1, type McpObjectEnvelope, type McpListedTool, type McpToolList, type McpScope, type McpToolAccess, type McpAccessPackageInput, type McpReducedTool,
 } from './mcp'
@@ -87,7 +87,6 @@ const STAGE_ERRORS: Record<string, RegExp> = {
   reference: /^cryptographic authentication failed$/,
   approval: /^cryptographic authentication failed$/,
   binding: /^cryptographic input does not match its declared profile$/,
-  stale: /^cryptographic input is stale$/,
 }
 const errorOf = ({ stage }: { stage: string }) => STAGE_ERRORS[stage]
 
@@ -281,35 +280,22 @@ describe('McpAccess package', () => {
     expect(() => openAsAgent(expanded(vector.package, (vector as { fill?: Fill }).fill), vector.expected)).toThrow(errorOf(vector))
   })
 
-  it.each(['oauth-all', 'header-selected'])('seals %s, refreshes it and seals it anew after a key rotation', (name) => {
+  it.each(['oauth-all', 'header-selected'])('seals %s, its next revision and one after a key rotation', (name) => {
     const vector = packageVector(name)
     const input = sealInput(name)
     const sealed = sealMcpAccessPackage({ ...input, packageRevision: '1' })
     expect(openAsAgent(sealed, vector.expected)).toEqual(vector.payload)
 
-    const refreshed = refreshMcpAccessPackage(sealed, { ...input, scope: { kind: 'readOnly' } })
-    expect(refreshed).toMatchObject({ packageRevision: '2', scopeKind: 'readOnly', grantId: sealed.grantId })
-    expect(refreshed.encodedPackageCiphertext).not.toBe(sealed.encodedPackageCiphertext)
-    expect(openAsAgent(refreshed, { ...vector.expected, packageRevision: '2' }).scope).toEqual({ kind: 'readOnly' })
-    expect(() => refreshMcpAccessPackage(sealed, { ...input, agentAccessEpoch: 9 })).toThrow()
+    const next = sealMcpAccessPackage({ ...input, packageRevision: '2', scope: { kind: 'readOnly' } })
+    expect(next).toMatchObject({ packageRevision: '2', scopeKind: 'readOnly', grantId: sealed.grantId })
+    expect(next.encodedPackageCiphertext).not.toBe(sealed.encodedPackageCiphertext)
+    expect(openAsAgent(next, { ...vector.expected, packageRevision: '2' }).scope).toEqual({ kind: 'readOnly' })
+    expect(() => openAsAgent(sealed, { ...vector.expected, packageRevision: '2' })).toThrow(STAGE_ERRORS.context)
 
-    const next = signer('rotated')
-    expect(() => refreshMcpAccessPackage(sealed, { ...input, ...next })).toThrow(STAGE_ERRORS.signature)
-    const rotated = sealMcpAccessPackage({ ...input, ...next, packageRevision: '8' })
+    const rotated = sealMcpAccessPackage({ ...input, ...signer('rotated'), packageRevision: '8' })
     expect(rotated).toMatchObject({ packageRevision: '8', vaultSigningKeyVersion: 4 })
     expect(openAsAgent(rotated, { ...vector.expected, packageRevision: '8', vaultSigningKey: 'rotated' }).server).toEqual(vector.payload.server)
-    expect(() => refreshMcpAccessPackage(undefined as never, { ...input, packageRevision: '5' } as never)).toThrow('Invalid MCP input previous')
     for (const packageRevision of ['0', undefined]) expect(() => sealMcpAccessPackage({ ...input, packageRevision: packageRevision as never })).toThrow('packageRevision')
-  })
-
-  it.each(fixture.packages.refreshNegative)('refuses to refresh $name', ({ stage, memberSecret, scope, vaultSigningKey, grant, previous }) => {
-    const keyScope = grant.scopes.find(({ isMcp }) => !isMcp)
-    const input: McpAccessPackageInput = {
-      ...sealInput(memberSecret === 'header' ? 'header-selected' : 'oauth-all'), ...signer(vaultSigningKey as 'current' | 'rotated'),
-      scope: scope as McpScope, mcpRevision: grant.mcpRevision, grantId: grant.grantId, agentId: grant.agentId, agentAccessEpoch: grant.agentAccessEpoch,
-    }
-    if (keyScope) input.keyEntry = { ...input.keyEntry!, entryRevision: keyScope.entryRevision }
-    expect(() => refreshMcpAccessPackage(previous as McpAccessPackageV1, input)).toThrow(stage === 'shape' ? 'Invalid MCP input previous' : STAGE_ERRORS[stage])
   })
 
   it('names the migration a legacy key needs', () => {

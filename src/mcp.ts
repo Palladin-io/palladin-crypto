@@ -337,21 +337,13 @@ function packageArguments({ encodedMemberSecret, keyEntry, recipientAgentKey, va
 
 /**
  * Seals a package from the current Entry at `packageRevision`: '1' for a new grant, the current
- * revision + 1 after a Vault signing key rotation. Never read the previous package then: whoever
- * held the old key could have made it. An Agent with an X25519 key fails with
+ * revision + 1 after any change. The previous package is never read: whoever held an old Vault
+ * signing key could have made it. An Agent with an X25519 key fails with
  * `key-migration-pending`, a Vault with an Ed25519 signing key with
  * `vault-signing-key-migration-required`.
  */
 export const sealMcpAccessPackage = (input: McpAccessPackageInput & { packageRevision: string }): McpAccessPackageV1 =>
   JSON.parse(withKey(input.vaultSigningPrivateKey, (key) => call((core) => core.mcpSealAccessPackage(...packageArguments(input), key), mcpError))) as McpAccessPackageV1
-
-/**
- * The next revision of the same grant, after a change of scope, Entry, API key or Agent key.
- * `previous` must verify with `vaultSigningPublication`, the pinned current key, and supplies
- * only its revision. An older `mcpRevision` or Key revision is refused.
- */
-export const refreshMcpAccessPackage = (previous: McpAccessPackageV1, input: McpAccessPackageInput): McpAccessPackageV1 =>
-  JSON.parse(withKey(input.vaultSigningPrivateKey, (key) => call((core) => core.mcpRefreshAccessPackage(json(previous), ...packageArguments(input), key), mcpError))) as McpAccessPackageV1
 
 /** `openEncryptedReason` for an MCP access request: the reason and the tool scope the Agent asks for. */
 export function openMcpAccessReason(

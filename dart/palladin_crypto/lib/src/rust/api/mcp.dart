@@ -144,7 +144,7 @@ bool mcpScopeIncludes({
 );
 
 /// Seals an McpAccess package at `packageRevision`: 1 for a new grant, the current one + 1 after
-/// a Vault signing key rotation.
+/// that. The previous package is never read.
 String mcpSealAccessPackage({
   required String inputJson,
   required List<int> memberSecret,
@@ -152,23 +152,6 @@ String mcpSealAccessPackage({
   required List<int> recipientPublicKey,
   required SecretKeyHandle vaultSigningPrivateKey,
 }) => RustLib.instance.api.crateApiMcpMcpSealAccessPackage(
-  inputJson: inputJson,
-  memberSecret: memberSecret,
-  keyMemberSecret: keyMemberSecret,
-  recipientPublicKey: recipientPublicKey,
-  vaultSigningPrivateKey: vaultSigningPrivateKey,
-);
-
-/// Verifies the previous package with `vaultSigningPublication` and seals the revision after it.
-String mcpRefreshAccessPackage({
-  required String previousJson,
-  required String inputJson,
-  required List<int> memberSecret,
-  Uint8List? keyMemberSecret,
-  required List<int> recipientPublicKey,
-  required SecretKeyHandle vaultSigningPrivateKey,
-}) => RustLib.instance.api.crateApiMcpMcpRefreshAccessPackage(
-  previousJson: previousJson,
   inputJson: inputJson,
   memberSecret: memberSecret,
   keyMemberSecret: keyMemberSecret,

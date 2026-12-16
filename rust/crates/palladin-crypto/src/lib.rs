@@ -359,10 +359,5 @@ impl<const N: usize> Fixed<'_, N> {
 #[cfg_attr(feature = "test-vectors", doc = "```no_run")]
 #[doc = "let _ = palladin_crypto::mcp_access_producer::seal_package_with_randomness;"]
 #[doc = "```"]
-///
-#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
-#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
-#[doc = "let _ = palladin_crypto::mcp_access_producer::refresh_package_with_randomness;"]
-#[doc = "```"]
 #[doc(hidden)]
 pub mod test_vectors_gate {}

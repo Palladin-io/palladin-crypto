@@ -7,9 +7,9 @@ use zeroize::Zeroizing;
 
 use crate::canonical_aad::JsError;
 use crate::key_handle::{KeyHandleError, KeyKind, SecretKey};
-use crate::mcp_access::{McpAccessPackage, revision};
+use crate::mcp_access::revision;
 use crate::mcp_access_producer::{
-    McpAccessGrant, McpKeyEntry, SealMcpAccessInput, VaultSigner, refresh_package, seal_package,
+    McpAccessGrant, McpKeyEntry, SealMcpAccessInput, VaultSigner, seal_package,
 };
 use crate::mcp_objects::{
     self, ApprovedCatalog, ExpectedTokenState, McpDocument, McpEntryScope, McpObjectContext,
@@ -292,31 +292,6 @@ pub struct PackageSecrets<'a> {
 /// Seals a package at `input.packageRevision`.
 pub fn seal_access_package(input: &Value, secrets: PackageSecrets<'_>) -> Result<String, JsError> {
     let revision = u64_field(input, "packageRevision")?;
-    with_seal_input(input, secrets, |seal_input, signer| {
-        seal_package(seal_input, signer, revision)
-    })
-}
-
-/// Verifies `previous` with the signer's publication and seals the revision after it.
-pub fn refresh_access_package(
-    previous: &Value,
-    input: &Value,
-    secrets: PackageSecrets<'_>,
-) -> Result<String, JsError> {
-    let previous = typed(previous, "previous")?;
-    with_seal_input(input, secrets, |seal_input, signer| {
-        refresh_package(&previous, seal_input, signer)
-    })
-}
-
-fn with_seal_input(
-    input: &Value,
-    secrets: PackageSecrets<'_>,
-    seal: impl FnOnce(
-        &SealMcpAccessInput<'_>,
-        &VaultSigner<'_>,
-    ) -> Result<McpAccessPackage, CryptoError>,
-) -> Result<String, JsError> {
     let grant = McpAccessGrant {
         entry: entry_scope(input)?,
         mcp_revision: u64_field(input, "mcpRevision")?,
@@ -350,7 +325,7 @@ fn with_seal_input(
     };
     let publication = typed(&input["vaultSigningPublication"], "vaultSigningPublication")?;
     let signer = signer(&publication, secrets.vault_signing_key)?;
-    to_json(&seal(&seal_input, &signer).map_err(core_error)?)
+    to_json(&seal_package(&seal_input, &signer, revision).map_err(core_error)?)
 }
 
 fn signer<'a>(

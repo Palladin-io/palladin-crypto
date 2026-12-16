@@ -13,6 +13,7 @@ use crate::mcp_objects::{canonical, field_digest};
 use crate::submission::is_instant;
 
 const MAX_URL_BYTES: usize = 2048;
+const MAX_HOST_BYTES: usize = 253;
 const MAX_EXTRA_HEADERS: usize = 16;
 pub(crate) const MAX_TOOLS: usize = 1000;
 const MAX_REMOVED_TOOLS: usize = 500;
@@ -57,7 +58,9 @@ fn public_https_host(text: &str) -> Option<String> {
         || text.len() > MAX_URL_BYTES
         || !is_nfc(text)
         || text.contains('#')
-        || text.chars().any(|c| c.is_whitespace() || c.is_control())
+        || text
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '\u{feff}')
     {
         return None;
     }
@@ -73,7 +76,7 @@ fn public_https_host(text: &str) -> Option<String> {
         || [".localhost", ".local", ".internal"]
             .iter()
             .any(|suffix| name.ends_with(suffix));
-    (!local).then(|| host.to_owned())
+    (!local && host.len() <= MAX_HOST_BYTES).then(|| host.to_owned())
 }
 
 /// `https://host[:port]` of a public HTTPS URL: lowercase ASCII host, no default port, no slash.
@@ -82,13 +85,21 @@ pub(crate) fn server_origin(text: &str) -> Option<String> {
     Some(Url::parse(text).ok()?.origin().ascii_serialization())
 }
 
+/// A stored host must already be what the URL standard gives for it, so it is ASCII.
+fn stored_host(value: &Value) -> Checked {
+    let host = string(value)?;
+    ensure(public_https_host(&format!("https://{host}")).as_deref() == Some(host))
+}
+
 fn https_url(value: &Value) -> Checked {
     ensure(public_https_host(string(value)?).is_some())
 }
 
 pub(crate) fn server(value: &Value) -> Checked {
     let object = strict(value, &["url", "host"], &[])?;
-    ensure(public_https_host(string(&object["url"])?).as_deref() == object["host"].as_str())
+    // Both sides are required: a refused URL must not equal a host that is not a text.
+    let host = string(&object["host"])?;
+    ensure(public_https_host(string(&object["url"])?).as_deref() == Some(host))
 }
 
 fn is_token(text: &str) -> bool {
@@ -152,8 +163,9 @@ fn key_bytes(value: &Value) -> Checked {
 
 fn instant(value: &Value) -> Checked {
     let text = string(value)?;
-    // Vault protocol 2 writes one instant in exactly one way: no trailing zero in the fraction.
-    ensure(is_instant(text) && !(text.contains('.') && text.ends_with("0Z")))
+    // One instant has exactly one form: no trailing zero in the fraction and no leap second.
+    let one_form = !(text.contains('.') && text.ends_with("0Z")) && text.get(17..19) != Some("60");
+    ensure(is_instant(text) && one_form)
 }
 
 /// Where the API key of an `auth.kind: "header"` server is.
@@ -317,7 +329,7 @@ pub(super) fn member_index(index: &Map<String, Value>) -> Checked {
         return Ok(());
     }
     ensure(index["username"].is_null())?;
-    nfc(&index["urlDomain"], 1, 253)
+    stored_host(&index["urlDomain"])
 }
 
 pub(super) fn agent_discovery(discovery: &Map<String, Value>) -> Checked {
@@ -342,7 +354,7 @@ pub(super) fn agent_discovery(discovery: &Map<String, Value>) -> Checked {
     )?;
     one_of(&fields[0]["value"], &["header", "oauth"])?;
     key_bytes(&fields[1]["value"])?;
-    nfc(&fields[2]["value"], 1, 253)
+    stored_host(&fields[2]["value"])
 }
 
 pub(crate) fn token_state(value: &Value) -> Checked {
@@ -640,4 +652,20 @@ pub(crate) fn access_reason(value: &Value) -> Checked {
     let length = js_length(string(&object["reason"])?);
     ensure((1..=4096).contains(&length))?;
     scope(&object["mcpScope"])
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// The instant rule of released objects, such as approver manifests, must not change with MCP.
+    #[test]
+    fn a_leap_second_is_refused_in_mcp_documents_only() {
+        let leap_second = "2016-12-31T23:59:60Z";
+        assert!(is_instant(leap_second));
+        assert!(instant(&json!(leap_second)).is_err());
+        assert!(instant(&json!("2016-12-31T23:59:59Z")).is_ok());
+    }
 }

@@ -755,8 +755,7 @@ mod producer {
     use palladin_crypto::RecipientPublicKey;
     use palladin_crypto::mcp_access_producer::{
         McpAccessGrant, McpAccessVectorRandomness, McpKeyEntry, SealMcpAccessInput, VaultSigner,
-        refresh_package, refresh_package_with_randomness, seal_package,
-        seal_package_with_randomness,
+        seal_package, seal_package_with_randomness,
     };
     use palladin_crypto::mcp_objects::seal_object_with_nonce;
     use zeroize::Zeroizing;
@@ -765,14 +764,6 @@ mod producer {
 
     fn array<const N: usize>(value: &Value) -> [u8; N] {
         bytes(value).try_into().unwrap()
-    }
-
-    fn package(fixture: &Value, name: &Value) -> McpAccessPackage {
-        let vector = items(fixture, "/packages/positive")
-            .iter()
-            .find(|vector| &vector["name"] == name)
-            .unwrap();
-        serde_json::from_value(vector["package"].clone()).unwrap()
     }
 
     /// The producer inputs of one vector, as a Member client holds them.
@@ -872,21 +863,12 @@ mod producer {
         for vector in items(&fixture, "/packages/positive") {
             let inputs = Inputs::new(&fixture, vector);
             let input = inputs.seal(&vector["scope"]);
-            let sealed = if let Some(previous) = vector.get("refreshOf") {
-                refresh_package_with_randomness(
-                    &package(&fixture, previous),
-                    &input,
-                    &inputs.signer(),
-                    &inputs.randomness,
-                )
-            } else {
-                seal_package_with_randomness(
-                    &input,
-                    &inputs.signer(),
-                    revision(&vector["package"]["packageRevision"]),
-                    &inputs.randomness,
-                )
-            }
+            let sealed = seal_package_with_randomness(
+                &input,
+                &inputs.signer(),
+                revision(&vector["package"]["packageRevision"]),
+                &inputs.randomness,
+            )
             .unwrap();
             assert!(
                 serde_json::to_value(&sealed).unwrap() == vector["package"],
@@ -901,8 +883,10 @@ mod producer {
         let fixture = fixture();
         let vector = &items(&fixture, "/packages/positive")[3];
         let inputs = Inputs::new(&fixture, vector);
-        let seal = || seal_package(&inputs.seal(&vector["scope"]), &inputs.signer(), 1).unwrap();
-        let (first, second) = (seal(), seal());
+        let seal = |revision| {
+            seal_package(&inputs.seal(&vector["scope"]), &inputs.signer(), revision).unwrap()
+        };
+        let (first, second) = (seal(1), seal(1));
         assert_ne!(
             first.encoded_package_ciphertext,
             second.encoded_package_ciphertext
@@ -912,10 +896,9 @@ mod producer {
         let opened = mcp_access::open(&first, &keys, &context).unwrap();
         assert_eq!(opened.payload(), &vector["payload"]);
 
-        let refreshed =
-            refresh_package(&first, &inputs.seal(&vector["scope"]), &inputs.signer()).unwrap();
+        let next = seal(2);
         context.package_revision = 2;
-        assert!(mcp_access::open(&refreshed, &keys, &context).is_ok());
+        assert!(mcp_access::open(&next, &keys, &context).is_ok());
         assert_eq!(
             mcp_access::open(&first, &keys, &context).unwrap_err(),
             CryptoError::InvalidDescriptor
@@ -992,7 +975,7 @@ mod producer {
     }
 
     /// Whoever holds a leaked Vault key can seal a package for another server. Rotating the key
-    /// must end that: nothing reads the old package, and a refresh refuses it.
+    /// must end that: the Agent refuses the old package and nothing reads it.
     #[test]
     fn a_rotation_never_carries_over_a_package_of_the_old_key() {
         let fixture = fixture();
@@ -1015,10 +998,6 @@ mod producer {
 
         let rotated = Inputs::new(&fixture, &vectors[5]);
         assert_eq!(vectors[5]["vaultSigningKey"], "rotated");
-        assert_eq!(
-            refresh_package(&forged, &rotated.seal(scope), &rotated.signer()).unwrap_err(),
-            CryptoError::AuthenticationFailed
-        );
         let mut context = expected(&fixture, &vectors[5]["expected"]);
         let keys = agent_keys(&fixture);
         assert_eq!(
@@ -1029,31 +1008,5 @@ mod producer {
         context.package_revision = 7;
         let opened = mcp_access::open(&sealed, &keys, &context).unwrap();
         assert_eq!(opened.payload()["server"]["host"], "mcp.example.com");
-    }
-
-    #[test]
-    fn a_refresh_refuses_every_untrusted_or_newer_previous_package() {
-        let fixture = fixture();
-        for vector in items(&fixture, "/packages/refreshNegative") {
-            let name = vector["name"].as_str().unwrap();
-            let stage = vector["stage"].as_str().unwrap();
-            let Ok(previous) = serde_json::from_value(vector["previous"].clone()) else {
-                assert_eq!(stage, "shape", "{name}");
-                continue;
-            };
-            let mut vector = vector.clone();
-            vector["package"] = vector["grant"].clone();
-            vector["randomness"] = items(&fixture, "/packages/positive")[0]["randomness"].clone();
-            let inputs = Inputs::new(&fixture, &vector);
-            let refresh =
-                refresh_package(&previous, &inputs.seal(&vector["scope"]), &inputs.signer());
-            let expected = match stage {
-                "signature" => CryptoError::AuthenticationFailed,
-                "context" => CryptoError::InvalidDescriptor,
-                "stale" => CryptoError::StaleInput,
-                other => panic!("unknown stage {other}"),
-            };
-            assert_eq!(refresh.unwrap_err(), expected, "{name}");
-        }
     }
 }

@@ -250,7 +250,18 @@ pub fn open_mcp_access(
         return Err(error("Encrypted reason is not an MCP access request"));
     }
     let plaintext = open_plaintext(envelope, private_keys, vault_key, agent_signing, expected)?;
-    McpDocument::parse(&plaintext, schema::access_reason).map_err(|_| invalid_plaintext())
+    parse_mcp_access(&plaintext)
+}
+
+/// What a writer can seal, so the reader enforces the same limit: 4096 bytes with the AEAD tag.
+/// An ordinary reason keeps its own released limit.
+const MAX_MCP_ACCESS_PLAINTEXT_BYTES: usize = 4080;
+
+fn parse_mcp_access(plaintext: &[u8]) -> Result<McpDocument, JsError> {
+    if plaintext.len() > MAX_MCP_ACCESS_PLAINTEXT_BYTES {
+        return Err(invalid_plaintext());
+    }
+    McpDocument::parse(plaintext, schema::access_reason).map_err(|_| invalid_plaintext())
 }
 
 fn invalid_plaintext() -> JsError {
@@ -460,6 +471,17 @@ fn strip_undefined(value: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_mcp_access_reason_is_read_up_to_the_limit_of_its_writer() {
+        let document = |bytes: usize| {
+            let text =
+                |reason: &str| format!(r#"{{"mcpScope":{{"kind":"all"}},"reason":"{reason}"}}"#);
+            text(&"x".repeat(bytes - text("").len()))
+        };
+        assert!(parse_mcp_access(document(4080).as_bytes()).is_ok());
+        assert!(parse_mcp_access(document(4081).as_bytes()).is_err());
+    }
 
     #[test]
     fn hybrid_transcript_carries_the_signing_key_before_the_descriptor() {

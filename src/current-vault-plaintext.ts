@@ -23,8 +23,8 @@ export const AGENT_FIELD_ACCESS = [
 export type AgentFieldAccess = (typeof AGENT_FIELD_ACCESS)[number]
 export type VaultEntryTypeName = 'key' | 'credential' | 'script' | 'creditCard' | 'passkey' | 'mcp'
 /**
- * A passkey is used, never read, and an MCP server is granted only by an McpAccess package: no
- * GrantPayload version or Entry share carries either.
+ * A passkey is used, never read: no GrantPayload version or Entry share carries one. An MCP server
+ * is granted only by an McpAccess package.
  */
 export type GrantEntryTypeName = Exclude<VaultEntryTypeName, 'passkey' | 'mcp'>
 /**

@@ -156,7 +156,7 @@ pub fn mcp_scope_includes(scope_json: String, tool: String, access: String) -> C
 }
 
 /// Seals an McpAccess package at `packageRevision`: 1 for a new grant, the current one + 1 after
-/// a Vault signing key rotation.
+/// that. The previous package is never read.
 #[frb(sync)]
 pub fn mcp_seal_access_package(
     input_json: String,
@@ -173,27 +173,6 @@ pub fn mcp_seal_access_package(
         vault_signing_key: vault_signing_private_key.key(),
     };
     mcp_json::seal_access_package(&json(&input_json), secrets).map_err(core_error)
-}
-
-/// Verifies the previous package with `vaultSigningPublication` and seals the revision after it.
-#[frb(sync)]
-pub fn mcp_refresh_access_package(
-    previous_json: String,
-    input_json: String,
-    member_secret: Vec<u8>,
-    key_member_secret: Option<Vec<u8>>,
-    recipient_public_key: Vec<u8>,
-    vault_signing_private_key: &SecretKeyHandle,
-) -> CryptoResult<String> {
-    let member_secret = Zeroizing::new(member_secret);
-    let secrets = PackageSecrets {
-        member_secret: &member_secret,
-        key_member_secret: key_member_secret.map(Zeroizing::new),
-        recipient_public_key: &recipient_public_key,
-        vault_signing_key: vault_signing_private_key.key(),
-    };
-    mcp_json::refresh_access_package(&json(&previous_json), &json(&input_json), secrets)
-        .map_err(core_error)
 }
 
 /// The `{ reason, mcpScope }` of an MCP access request, with every check of the reason contract.
