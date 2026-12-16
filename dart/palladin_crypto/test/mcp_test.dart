@@ -17,6 +17,19 @@ Matcher throwsCrypto([String? message]) => throwsA(
 List<Map<String, dynamic>> vectors(dynamic list) =>
     (list as List).cast<Map<String, dynamic>>();
 
+/// The core's error per vector stage. A wrong reference, a missing approval and a failed
+/// decryption share one error; the Rust vector tests tell them apart.
+const stageErrors = {
+  'context': ['cryptographic envelope descriptor is invalid'],
+  'decrypt': ['cryptographic authentication failed'],
+  'reference': ['cryptographic authentication failed'],
+  'approval': ['cryptographic authentication failed'],
+  'payload': [
+    'cryptographic input does not match its declared profile',
+    'cryptographic input has an invalid encoding',
+  ],
+};
+
 void main() {
   final fixture = readVector('protocol/mcp-access/v1/fixture.json');
   final ids = fixture['ids'] as Map<String, dynamic>;
@@ -106,7 +119,16 @@ void main() {
     }
     for (final vector in vectors(fixture['objects']['negative'])) {
       test('rejects ${vector['name']}', () {
-        expect(() => open(vector, vector['envelope']), throwsCrypto());
+        expect(
+          () => open(vector, vector['envelope']),
+          throwsA(
+            isA<PalladinCryptoException>().having(
+              (error) => error.message,
+              'message',
+              isIn(stageErrors[vector['stage']]!),
+            ),
+          ),
+        );
       });
     }
   });
