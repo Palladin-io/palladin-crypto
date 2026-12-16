@@ -204,10 +204,7 @@ void main() {
       final vector = vectors(
         fixture['packages']['positive'],
       ).firstWhere((vector) => vector['name'] == 'header-read-write');
-      const random = [
-        'encodedPackageCiphertext',
-        'producerSignature',
-      ];
+      const random = ['encodedPackageCiphertext', 'producerSignature'];
       Map<String, dynamic> stable(dynamic package) => {
         for (final entry in (package as Map<String, dynamic>).entries)
           if (!random.contains(entry.key)) entry.key: entry.value,
@@ -258,6 +255,82 @@ void main() {
         throwsCrypto('vault-signing-key-migration-required'),
       );
     });
+  });
+
+  test('opens an access reason only for the request it was signed for', () {
+    const suite = 'palladin-xwing-v1';
+    final vaultKey = SecretKeyHandle.generate(kindName: 'vault-key');
+    final message = generateAgentMessageKeyPair(suiteId: suite);
+    final vaultScope = {
+      'organizationId': ids['organizationId'],
+      'vaultId': ids['vaultId'],
+    };
+    final request = {
+      ...vaultScope,
+      'entryId': ids['entryId'],
+      'grantId': ids['grantId'],
+      'agentId': ids['agentId'],
+    };
+    final privateEnvelope = jsonDecode(
+      sealVaultDerivedKey(
+        vaultKey: vaultKey,
+        descriptorJson: jsonEncode({
+          'protocolVersion': 2,
+          'cryptoSuiteId': 'palladin-vault-xchacha-v1',
+          'purpose': 3,
+          'scope': vaultScope,
+          'resourceRevision': '1',
+          'keyVersion': 4,
+          'memberKeyGeneration': 1,
+          'binding': {'wrappingVaultKeyVersion': 1},
+        }),
+        key: message.takePrivateKey(),
+      ),
+    );
+    final mcpScope = {
+      'kind': 'selected',
+      'tools': ['delete_all', 'query-run'],
+    };
+    final sealed = jsonDecode(
+      mcpSealAccessReason(
+        reason: 'Synthetic reason',
+        scopeJson: jsonEncode(mcpScope),
+        contextJson: jsonEncode({
+          ...request,
+          'memberKeyGeneration': 1,
+          'agentMessageKeyVersion': 4,
+        }),
+        vaultMessagePublicKey: message.publicKey,
+      ),
+    );
+    dynamic open([
+      Map<String, dynamic> expected = const {},
+      Map<String, dynamic> envelope = const {},
+    ]) => jsonDecode(
+      mcpOpenAccessReason(
+        envelopeJson: jsonEncode({...sealed['envelope'] as Map, ...envelope}),
+        privateKeysJson: jsonEncode([privateEnvelope]),
+        vaultKey: vaultKey,
+        agentSigningJson: jsonEncode({'current': sealed['agentSigningKey']}),
+        expectedJson: jsonEncode({
+          ...request,
+          'vaultAgentMessageKeySuiteId': suite,
+          ...expected,
+        }),
+      ),
+    );
+    expect(open(), {'reason': 'Synthetic reason', 'mcpScope': mcpScope});
+    for (final field in ['organizationId', 'entryId', 'grantId', 'agentId']) {
+      expect(() => open({field: ids['otherId']}), throwsCrypto());
+    }
+    final signature = sealed['envelope']['agentSignature'] as String;
+    expect(
+      () => open(const {}, {
+        'agentSignature':
+            '${signature[0] == 'A' ? 'B' : 'A'}${signature.substring(1)}',
+      }),
+      throwsCrypto('verification-failed'),
+    );
   });
 
   test('opens every MCP proposal and refuses every negative one', () {

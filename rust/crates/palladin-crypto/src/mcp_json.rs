@@ -327,7 +327,8 @@ pub mod test_vectors {
     }
 
     /// `{ envelope, agentSigningKey }` from a fresh hybrid Agent key. `context` holds the scope,
-    /// `grantId`, `agentId`, `memberKeyGeneration` and `agentMessageKeyVersion`.
+    /// `grantId`, `agentId`, `memberKeyGeneration` and `agentMessageKeyVersion`. Purposes and key
+    /// kinds are registry numbers, as clients map them before opening.
     pub fn seal_access_reason(
         reason: &str,
         mcp_scope: &Value,
@@ -364,6 +365,12 @@ pub mod test_vectors {
             &AgentSigningIdentity::new(ed25519, Some(hybrid)),
         )
         .map_err(core_error)?;
-        Ok(serde_json::json!({ "envelope": envelope, "agentSigningKey": publication }))
+        let mut sealed =
+            serde_json::json!({ "envelope": envelope, "agentSigningKey": publication });
+        sealed["envelope"]["descriptor"]["purpose"] = 9.into();
+        let wrapper = &mut sealed["envelope"]["wrappedReasonDek"]["descriptor"];
+        wrapper["purpose"] = 3.into();
+        wrapper["recipientKeyKind"] = 4.into();
+        Ok(sealed)
     }
 }

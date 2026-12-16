@@ -22,7 +22,8 @@
   - Dart: the same operations in `api/mcp.dart`, with JSON text and handles.
   - Rust, for the Agent runtime: `mcp_access::open`, `mcp_objects`, `seal_mcp_access_reason` and
     `build_agent_submission_v3`; `CryptoError::VaultSigningKeyMigrationRequired`.
-  - `@palladin/crypto-testing`: `openMcpAccessPackageAsAgent` and `sealMcpAccessReason`.
+  - `@palladin/crypto-testing`: `openMcpAccessPackageAsAgent` and `sealMcpAccessReason`;
+    `package:palladin_crypto/test_vectors.dart`: `mcpSealAccessReason`.
 
 ## 0.21.0-rc.1
 

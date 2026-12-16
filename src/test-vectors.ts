@@ -182,14 +182,9 @@ export function sealMcpAccessReason(
   context: McpEntryScope & { grantId: string, agentId: string, memberKeyGeneration: number, agentMessageKeyVersion: number },
   vaultMessagePublicKey: Uint8Array,
 ): { envelope: EncryptedReasonContract, agentSigningKey: SigningKeyPublication } {
-  const sealed = JSON.parse(call((vectors) => vectors.mcpSealAccessReason(reason, toCoreJson(scope), toCoreJson(context), vaultMessagePublicKey))) as {
+  return JSON.parse(call((vectors) => vectors.mcpSealAccessReason(reason, toCoreJson(scope), toCoreJson(context), vaultMessagePublicKey))) as {
     envelope: EncryptedReasonContract, agentSigningKey: SigningKeyPublication
   }
-  // The wire names purposes and key kinds; the Member contract uses the registry numbers.
-  const wrapper = sealed.envelope.wrappedReasonDek.descriptor
-  Object.assign(sealed.envelope.descriptor, { purpose: 9 })
-  Object.assign(wrapper, { purpose: 3, recipientKeyKind: 4 })
-  return sealed
 }
 
 /** The bindings the agent expects for one delivery-bound GRANULAR Grant envelope. */

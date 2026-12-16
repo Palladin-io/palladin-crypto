@@ -969,6 +969,30 @@ pub fn passkey_sign_for_vectors(
     unavailable()
 }
 
+/// `{ envelope, agentSigningKey }`: an MCP access request sealed to the Vault Agent message key by
+/// a fresh hybrid Agent key, for `mcpOpenAccessReason`.
+#[frb(sync)]
+pub fn mcp_seal_access_reason(
+    reason: String,
+    scope_json: String,
+    context_json: String,
+    vault_message_public_key: Vec<u8>,
+) -> CryptoResult<String> {
+    #[cfg(feature = "test-vectors")]
+    {
+        palladin_crypto::mcp_json::test_vectors::seal_access_reason(
+            &reason,
+            &json(&scope_json),
+            &json(&context_json),
+            &vault_message_public_key,
+        )
+        .map(|sealed| sealed.to_string())
+        .map_err(core_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
 /// The submission signed again by the Agent key after a test edited its fields.
 #[frb(sync)]
 pub fn resign_test_agent_submission(

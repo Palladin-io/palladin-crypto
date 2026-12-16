@@ -494,6 +494,20 @@ String passkeySignForVectors({
   randomness: randomness,
 );
 
+/// `{ envelope, agentSigningKey }`: an MCP access request sealed to the Vault Agent message key by
+/// a fresh hybrid Agent key, for `mcpOpenAccessReason`.
+String mcpSealAccessReason({
+  required String reason,
+  required String scopeJson,
+  required String contextJson,
+  required List<int> vaultMessagePublicKey,
+}) => RustLib.instance.api.crateApiTestVectorsMcpSealAccessReason(
+  reason: reason,
+  scopeJson: scopeJson,
+  contextJson: contextJson,
+  vaultMessagePublicKey: vaultMessagePublicKey,
+);
+
 /// The submission signed again by the Agent key after a test edited its fields.
 String resignTestAgentSubmission({
   required String submissionJson,
