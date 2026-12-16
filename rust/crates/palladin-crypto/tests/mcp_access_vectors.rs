@@ -43,6 +43,17 @@ fn bytes(value: &Value) -> Vec<u8> {
     hex::decode(value.as_str().unwrap()).unwrap()
 }
 
+/// A vector may name a field that is too long to store: `text` repeated `count` times.
+fn expanded(vector: &Value, member: &str) -> Value {
+    let mut value = vector[member].clone();
+    if let Some(fill) = vector.get("fill") {
+        let count = usize::try_from(fill["count"].as_u64().unwrap()).unwrap();
+        value[fill["field"].as_str().unwrap()] =
+            fill["text"].as_str().unwrap().repeat(count).into();
+    }
+    value
+}
+
 fn items<'a>(value: &'a Value, pointer: &str) -> &'a Vec<Value> {
     value.pointer(pointer).unwrap().as_array().unwrap()
 }
@@ -166,6 +177,7 @@ fn every_object_opens_for_its_own_context_only() {
         let error = open_vector(&fixture, vector).expect_err(vector["name"].as_str().unwrap());
         let expected = match vector["stage"].as_str().unwrap() {
             "context" => error == CryptoError::InvalidDescriptor,
+            "size" => error == CryptoError::InvalidLength,
             "decrypt" => error == CryptoError::AuthenticationFailed,
             // The error of a failed decryption too, so prove that the document itself opens and
             // only the approval refuses it.
@@ -433,6 +445,91 @@ fn every_client_lists_the_same_tools() {
     }
 }
 
+/// The normative bytes of `envelopeEncoding`, also for the reason envelope of an access request.
+#[test]
+fn envelope_encodings_match_byte_for_byte() {
+    let fixture = fixture();
+    for vector in items(&fixture, "/encodings") {
+        let name = vector["name"].as_str().unwrap();
+        let descriptor = &vector["descriptor"];
+        let scope = &descriptor["scope"];
+        let optional = |field: &str| scope.get(field).map(|value| id(value).into_bytes());
+        let binding = &descriptor["binding"];
+        let descriptor = EnvelopeDescriptor {
+            protocol_version: PROTOCOL_VERSION,
+            crypto_suite_id: VAULT_XCHACHA_V1.to_owned(),
+            purpose: match descriptor["purpose"].as_str().unwrap() {
+                "mcpTokenState" => EnvelopePurpose::McpTokenState,
+                "mcpGrantScope" => EnvelopePurpose::McpGrantScope,
+                "encryptedReason" => EnvelopePurpose::EncryptedReason,
+                other => panic!("unknown purpose {other}"),
+            },
+            scope: EnvelopeScope {
+                organization_id: id(&scope["organizationId"]).into_bytes(),
+                vault_id: id(&scope["vaultId"]).into_bytes(),
+                entry_id: optional("entryId"),
+                grant_or_request_id: optional("grantOrRequestId"),
+                agent_id: optional("agentId"),
+                member_id: None,
+            },
+            resource_revision: revision(&descriptor["resourceRevision"]),
+            key_version: number(&descriptor["keyVersion"]),
+            member_key_generation: descriptor.get("memberKeyGeneration").map(number),
+            binding: if name == "access-reason" {
+                EnvelopeBinding::Reason {
+                    wrapper_suite_id: binding["wrapperSuiteId"].as_str().unwrap().to_owned(),
+                    agent_message_key_version: number(&binding["recipientKeyVersion"]),
+                    recipient_vault_message_key_fingerprint: palladin_crypto::decode_base64url(
+                        binding["recipientKeyFingerprint"].as_str().unwrap(),
+                    )
+                    .unwrap()
+                    .try_into()
+                    .unwrap(),
+                    requested_methods: 8,
+                }
+            } else {
+                EnvelopeBinding::None
+            },
+        };
+        assert_eq!(
+            descriptor.canonical_aad().unwrap(),
+            bytes(&vector["aadHex"]),
+            "{name}"
+        );
+        let key = XChaChaVaultSuite::derive_key(&bytes(&vector["keyHex"]), &descriptor).unwrap();
+        assert_eq!(
+            secrecy::ExposeSecret::expose_secret(&key).as_slice(),
+            bytes(&vector["payloadKeyHex"]),
+            "{name}"
+        );
+    }
+}
+
+#[cfg(feature = "test-vectors")]
+#[test]
+fn access_reasons_follow_the_shared_cases() {
+    let fixture = fixture();
+    let mut context = fixture["ids"].clone();
+    context["memberKeyGeneration"] = 1.into();
+    context["agentMessageKeyVersion"] = 4.into();
+    let message_key = EncryptionIdentity::generate().unwrap();
+    for vector in items(&fixture, "/accessReasons") {
+        let document = &vector["document"];
+        let sealed = palladin_crypto::mcp_json::test_vectors::seal_access_reason(
+            document["reason"].as_str().unwrap(),
+            &document["mcpScope"],
+            &context,
+            message_key.public_key(),
+        );
+        assert_eq!(
+            sealed.is_ok(),
+            vector["accepted"] == true,
+            "{}",
+            vector["name"]
+        );
+    }
+}
+
 #[test]
 fn a_tool_of_any_depth_is_skipped_or_read() {
     let list = |value: &str| {
@@ -606,7 +703,7 @@ fn packages_open_for_the_granted_agent_only() {
     for vector in items(&fixture, "/packages/negative") {
         let name = vector["name"].as_str().unwrap();
         let stage = vector["stage"].as_str().unwrap();
-        let Ok(package) = serde_json::from_value::<McpAccessPackage>(vector["package"].clone())
+        let Ok(package) = serde_json::from_value::<McpAccessPackage>(expanded(vector, "package"))
         else {
             assert_eq!(stage, "shape", "{name}");
             continue;
@@ -625,6 +722,7 @@ fn packages_open_for_the_granted_agent_only() {
                         == (stage == "decrypt")
             }
             "context" => error == CryptoError::InvalidDescriptor,
+            "size" => error == CryptoError::InvalidLength,
             "payload" | "binding" => matches!(
                 error,
                 CryptoError::InvalidProfile | CryptoError::InvalidEncoding

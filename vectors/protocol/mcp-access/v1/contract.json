@@ -20,7 +20,7 @@
       { "data": "tool arguments and results", "server": false, "agentWithDiscovery": false, "agentWithMcpAccessOrFull": "locally", "vaultMember": false }
     ],
     "backendPlaintextVisibility": [],
-    "hostDisclosure": "Only a member client calling POST api/public-assets/website-icons/ensure sends a bare hostname, without entryId and without saying that it is an MCP server. An Agent submission discloses entryType 5."
+    "hostDisclosure": "A member client may ask the backend for a website icon by bare hostname. That request must not carry entryId or say that the host is an MCP server. An Agent submission discloses entryType 5."
   },
   "enums": {
     "EntryType": { "id": 5, "name": "mcp", "reserved": [{ "id": 4, "name": "passkey" }] },
@@ -34,7 +34,7 @@
     "McpRuntimeKind": [{ "id": 1, "name": "cli" }, { "id": 2, "name": "enclave" }],
     "McpToolCallOutcome": [{ "id": 1, "name": "called" }, { "id": 2, "name": "failed" }, { "id": 3, "name": "denied" }],
     "NotificationType": [{ "id": 13, "name": "mcp_catalog_pending" }, { "id": 14, "name": "mcp_reconnect_required" }, { "id": 15, "name": "mcp_reconnected" }],
-    "wireEncoding": "camelCase member name, as every Palladin HTTP enum; envelope descriptor purposes are the camelCase purpose name in HTTP and the numeric id in the AAD",
+    "wireEncoding": "the camelCase member name; envelope descriptor purposes are the camelCase purpose name in HTTP and the numeric id in the AAD",
     "unknownValues": "reject"
   },
   "suites": {
@@ -61,12 +61,30 @@
     { "id": 15, "name": "mcpGrantScope", "key": "McpPolicyKey", "scope": ["organization", "vault", "entry", "grantOrRequest"], "resourceRevision": "packageRevision", "keyVersion": "stateKey.version of the opened MemberSecret or package", "plaintextBytes": 262144, "schema": "palladin.mcp-grant-scope.v1" }
   ],
   "envelopeEncoding": {
-    "protocolVersion": 2,
-    "binding": "empty",
-    "memberKeyGeneration": "absent",
-    "aad": "PLDNENV2, unchanged from Vault protocol 2",
-    "keyDerivation": "HKDF-SHA256(ikm = key, salt = empty, info = PLDNKDF2 context, L = 32), unchanged from Vault protocol 2",
-    "payload": "nonce[24] || ciphertext || tag[16]"
+    "normative": "this section and the encodings in fixture.json; the older PLDNV2AD and PLDNV2HK encodings of contracts/vault-v2 do not apply to these envelopes",
+    "integers": "unsigned, big-endian, of the stated size",
+    "aad": [
+      { "field": "magic", "bytes": "8", "value": "ASCII PLDNENV2" },
+      { "field": "protocolVersion", "bytes": "2", "value": "u16, 2" },
+      { "field": "cryptoSuiteId", "bytes": "2 + n", "value": "u16 length n, then n ASCII bytes" },
+      { "field": "purpose", "bytes": "2", "value": "u16, the purpose id" },
+      { "field": "scopeBitmap", "bytes": "2", "value": "u16, the sum of the bits of the scope members the purpose has" },
+      { "field": "scope", "bytes": "16 each", "value": "the UUID of every scope member whose bit is set, in ascending bit order, as 16 bytes in RFC 9562 network order" },
+      { "field": "resourceRevision", "bytes": "8", "value": "u64" },
+      { "field": "keyVersion", "bytes": "4", "value": "u32" },
+      { "field": "memberKeyGeneration", "bytes": "1 or 5", "value": "0x00 when absent, else 0x01 and a u32; absent for purposes 11 to 15" },
+      { "field": "binding", "bytes": "0 for purposes 11 to 15", "value": "nothing is written for an empty binding" }
+    ],
+    "kdfInfo": "the same bytes with two differences: the magic is ASCII PLDNKDF2, and resourceRevision and binding are left out",
+    "scopeBits": [
+      { "bit": 1, "name": "organization" }, { "bit": 2, "name": "vault" }, { "bit": 4, "name": "entry" },
+      { "bit": 8, "name": "grantOrRequest" }, { "bit": 16, "name": "agent" }, { "bit": 32, "name": "member" }
+    ],
+    "absentValues": "a scope member the purpose does not have has no bit and no bytes; there is no placeholder",
+    "keyDerivation": "payloadKey = HKDF-SHA256(ikm = the 32-byte key of the purpose, salt = empty, info = kdfInfo, L = 32)",
+    "encryption": "XChaCha20-Poly1305 with payloadKey, a random 24-byte nonce and aad",
+    "payload": "encodedSuitePayload = base64url(nonce[24] || ciphertext || tag[16])",
+    "httpDescriptor": "{ protocolVersion, cryptoSuiteId, purpose, scope, resourceRevision, keyVersion, binding: {} }; the purpose is its name and resourceRevision a decimal string"
   },
   "expectedValueSources": {
     "organizationId, vaultId, entryId": "caller token or profile, and the request route",
@@ -102,12 +120,15 @@
     "numbers": "the IEEE 754 value, as JSON.parse in ECMAScript reads it"
   },
   "plaintext": {
-    "rules": "RFC 8785, closed objects, lowercase UUIDs, u64 as decimal strings, unpadded base64url, Vault protocol 2 instants; structural strings in NFC; secret values byte for byte without normalization",
+    "rules": "RFC 8785, closed objects, lowercase UUIDs, u64 as decimal strings, unpadded base64url with one encoding per value; no unpaired surrogate and no byte order mark; secret values byte for byte without normalization",
+    "instants": "YYYY-MM-DDTHH:MM:SS[.f]Z in UTC, where f has 1 to 6 digits and no trailing zero",
+    "structuralText": "the members of textUtf16Units, URLs, hosts, scopes and the discovery description are in NFC; every text of an MCP server is kept as sent",
+    "textUtf16Units": { "accountLabel": 256, "tokenEndpointAuthMethod": 64, "protocolVersion": 64 },
     "memberSecretContent": {
       "schema": "palladin.member-secret.v1",
       "entryType": "mcp",
       "requiredFields": ["server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId", "notes", "customFields"],
-      "server": { "requiredFields": ["url", "host"], "url": "absolute https, no userinfo, no fragment, at most 2048 bytes, host not an IP literal, localhost, .local or .internal", "host": "equals the ASCII hostname of url" },
+      "server": { "requiredFields": ["url", "host"], "urlUtf8Bytes": 2048, "url": "absolute https, no userinfo, no fragment, no whitespace or control character, host not an IP literal, localhost, .local or .internal", "host": "equals the ASCII hostname of url" },
       "auth": {
         "oauth": { "requiredFields": ["kind", "issuer", "resource", "scopes", "preRegisteredClient", "subject", "accountLabel"], "scopes": "sorted and unique", "preRegisteredClient": "null or { clientId, clientSecret, tokenEndpointAuthMethod }" },
         "header": { "requiredFields": ["kind", "headerName", "prefix", "keyEntryId"], "keyEntryId": "a key Entry of the same Vault" }
@@ -118,8 +139,8 @@
       "policyKey": ["value"],
       "agentFieldAccess": { "mcp.host": ["never", "discovery"], "mcp.authKind": ["never", "discovery"], "mcp.catalogKey": ["never", "discovery"], "mcp.connection": ["never", "onGrantRuntime"], "notes": ["never"], "description": ["never", "discovery"], "custom fields": ["never"], "rule": "the three discovery fields follow discoverable; no MCP field is grantable through GrantPayload" }
     },
-    "memberIndex": { "entryType": "mcp", "urlDomain": "server.host", "username": null },
-    "agentDiscovery": { "entryType": "mcp", "capabilities": [], "fields": ["mcp.authKind", "mcp.catalogKey", "mcp.host"], "optionalFields": { "description": "present exactly when its access is discovery and it is not empty" }, "descriptionUtf8Bytes": 2048, "order": "strictly ascending by id" },
+    "memberIndex": { "entryType": "mcp", "urlDomain": "server.host, at most agentDiscovery.hostBytes", "username": null },
+    "agentDiscovery": { "entryType": "mcp", "capabilities": [], "fields": ["mcp.authKind", "mcp.catalogKey", "mcp.host"], "optionalFields": { "description": "present exactly when its access is discovery and it is not empty" }, "descriptionUtf8Bytes": 2048, "hostBytes": 253, "order": "strictly ascending by id" },
     "tokenState": { "schema": "palladin.mcp-token-state.v1", "requiredFields": ["schema", "issuer", "serverOrigin", "clientId", "clientSecret", "accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt", "obtainedAt", "scopes", "subject"], "issuer": "must equal MemberSecret.auth.issuer", "serverOrigin": "the origin of the server.url used at sign-in: https://host[:port], lowercase ASCII host, no default port, no trailing slash. It must equal the origin of server.url in the opened package, MemberSecret or submission before any use; both are expected inputs of the opening" },
     "listing": {
       "input": "the raw JSON texts of the JSON-RPC responses to tools/list, one per page, never parsed values",
@@ -169,18 +190,29 @@
       }
     },
     "toolPolicy": { "schema": "palladin.mcp-tool-policy.v1", "requiredFields": ["schema", "autoApproveToolChanges", "agentsCanReconnect", "approvedCatalogRef", "approvedToolsDigest", "classifications"], "approvedCatalogRef, approvedToolsDigest": "both required when autoApproveToolChanges is false, both null otherwise", "access": ["read", "write", "destructive"], "order": "strictly ascending UTF-8 bytes of tool" },
-    "grantScope": { "schema": "palladin.mcp-grant-scope.v1", "kind": ["all", "readOnly", "readWrite", "selected"], "tools": "1 to 1000, strictly ascending, present only for selected" },
-    "accessReason": { "requiredFields": ["reason", "mcpScope"], "ciphertextBytes": 4096, "requestedMethods": 8, "existingReasonFunctions": "reject mcpScope" }
+    "grantScope": { "schema": "palladin.mcp-grant-scope.v1", "kind": ["all", "readOnly", "readWrite", "selected"], "maximumTools": 1000, "tools": "1 to maximumTools, strictly ascending UTF-8 bytes, present only for selected" },
+    "accessReason": {
+      "requiredFields": ["reason", "mcpScope"],
+      "reason": "non-empty; a writer removes leading and trailing whitespace, a reader does not check it",
+      "reasonUtf16Units": 4096,
+      "mcpScope": "{ kind, tools } under the rules of grantScope, without schema",
+      "plaintextBytes": 4080,
+      "requestedMethods": 8,
+      "envelope": "the encryptedReason envelope of agent-structure-signatures/v1: purpose 9 with a random 32-byte reason key in place of a Vault key, scope organization, vault, entry, grantOrRequest and agent, memberKeyGeneration present. Its binding bytes are u16 length and ASCII of wrapperSuiteId, u32 recipientKeyVersion, recipientKeyFingerprint[32], u16 requestedMethods. The rest of envelopeEncoding applies",
+      "plainReasonReaders": "a reader of an ordinary reason refuses this plaintext, and a reader of this one refuses other requestedMethods"
+    }
   },
   "package": {
     "maximumCiphertextContainerBytes": 1048576,
     "transportFields": ["contractVersion", "organizationId", "vaultId", "mcpEntryId", "grantId", "agentId", "agentAccessEpoch", "mcpRevision", "packageRevision", "scopeKind", "scopes", "recipientAgentKeyVersion", "recipientAgentKeyFingerprint", "wrapperSuiteId", "encodedPackageCiphertext", "vaultSigningKeyVersion", "vaultSigningKeyFingerprint", "signatureSuiteId", "producerSignature"],
     "scopes": { "fields": ["entryId", "entryRevision", "isMcp"], "count": "1 or 2, strictly ascending by the lowercase entryId text, exactly one isMcp; the other is keyEntryId" },
     "transportAad": "RFC8785(transportFields without encodedPackageCiphertext, vaultSigningKeyVersion, vaultSigningKeyFingerprint, signatureSuiteId, producerSignature)",
-    "dek": { "bytes": 32, "perPackageRevision": true, "wrapperPurpose": 11, "resourceRevision": "packageRevision", "wrappedKeyVersion": 1, "parentDescriptorHash": "SHA-256(PLDNMCPAAD1 || transportAad)" },
+    "dek": { "bytes": 32, "perPackageRevision": true, "wrapperPurpose": 11, "resourceRevision": "packageRevision", "wrappedKeyVersion": 1, "recipientKeyKind": 1, "scope": "organization, vault, entry = mcpEntryId, grantOrRequest = grantId and agent", "memberKeyGeneration": "absent", "parentDescriptorHash": "SHA-256(PLDNMCPAAD1 || transportAad)", "context": "encoded as in contracts/key-wrapper/v1" },
+    "payloadEncryption": "XChaCha20-Poly1305 with the package DEK itself, without key derivation, a random 24-byte nonce and the UTF-8 bytes of transportAad; encodedSuitePayload = base64url(nonce[24] || ciphertext || tag[16])",
+    "containerEncoding": "encodedPackageCiphertext = base64url(RFC8785(container)); its decoded size is checked against maximumCiphertextContainerBytes before it is parsed",
     "container": { "schema": "palladin.mcp-access-ciphertext.v1", "requiredFields": ["schema", "contractVersion", "packageRevision", "encodedSealedPackageDek", "encodedSuitePayload"] },
     "payload": { "schema": "palladin.mcp-access-payload.v1", "requiredFields": ["schema", "binding", "scope", "server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId"], "bindingFields": ["organizationId", "vaultId", "mcpEntryId", "mcpRevision", "grantId", "agentId", "agentAccessEpoch", "packageRevision", "scopes"], "headerAuth": "adds secret, the key.value of the revision named in scopes", "mutableGrantLifecycleInsideCiphertext": "forbidden" },
-    "signature": { "signedBytes": "PLDNV2SIG:MCP-ACCESS-PACKAGE: || u16be(2) || RFC8785(package without producerSignature)", "key": "pinned Vault signing key publication, key kind 3" },
+    "signature": { "signedBytes": "PLDNV2SIG:MCP-ACCESS-PACKAGE: || u16be(2) || RFC8785(package without producerSignature)", "key": "pinned Vault signing key publication, key kind 3; signature and fingerprint as in contracts/signature-suite/v1" },
     "verificationOrder": ["shape", "signature", "fields equal the request context", "package DEK", "payload", "binding and scopeKind equal the transport"],
     "refresh": "needs the previous package; a missing one is an error and never a first package. It verifies the signature of the previous package with the pinned current key and its coordinates, refuses a lower mcpRevision or a lower revision of the same Key, then seals packageRevision + 1 with a new DEK; the content never comes from the previous package",
     "signingKeyRotation": "a new package from the current MemberSecret, Key and member grant scope at the current packageRevision + 1; the previous package is not read and is never signed again",
@@ -199,5 +231,5 @@
   "reconnectFailureCodes": ["sign-in-failed", "sign-in-timeout", "provider-error", "mcp-pkce-unsupported", "mcp-resource-mismatch", "mcp-issuer-mismatch", "mcp-scope-exceeded", "mcp-account-mismatch", "mcp-account-unverifiable", "mcp-sign-in-entry-unavailable"],
   "reconnectRequiredFields": { "invalidGrant": ["reason", "stateRevision", "leaseToken"], "credentialRejected": ["reason", "keyRevision"], "otherFields": "reject" },
   "refreshLease": { "holder": "one process, not an Agent or a member", "renewal": "the current leaseToken extends the lease with the same token, also after expiry while nobody has taken it over; a stale token is ignored; renewals are accepted for 10 minutes from the first issue", "reconnectPurpose": "an Agent gets and renews it only with agentsCanReconnect and its own attempt of the last 15 minutes; a member takes over an Agent lease first issued more than 60 seconds ago" },
-  "limits": { "refreshLeaseSeconds": 60, "refreshLeaseRenewalSeconds": 600, "reconnectAttemptSeconds": 900, "reconnectionAttemptSeconds": 1500, "proposalReplacementSeconds": 600, "recheckAfterSeconds": 300, "offlineSeconds": 3600, "eventsPerBatch": 200, "eventAgeDays": 30, "eventFutureSkewSeconds": 300 }
+  "limits": { "enforcedBy": "the backend and the runtime; the reference in test/ has no clock and does not check these values", "refreshLeaseSeconds": 60, "refreshLeaseRenewalSeconds": 600, "reconnectAttemptSeconds": 900, "reconnectionAttemptSeconds": 1500, "proposalReplacementSeconds": 600, "recheckAfterSeconds": 300, "offlineSeconds": 3600, "eventsPerBatch": 200, "eventAgeDays": 30, "eventFutureSkewSeconds": 300 }
 }

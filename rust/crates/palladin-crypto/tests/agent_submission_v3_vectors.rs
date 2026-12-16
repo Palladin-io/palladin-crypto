@@ -9,6 +9,13 @@ use palladin_crypto::encoding::from_base64_url;
 use palladin_crypto::{AgentEntrySubmission, SubmissionEntryType, SubmissionError};
 use serde_json::{Value, json};
 
+/// Refused from the transport alone, so the Agent side refuses them too.
+const SHAPE_CODES: [&str; 3] = [
+    "unsupported-version",
+    "unsupported-entry-type",
+    "invalid-target",
+];
+
 fn fixture() -> Value {
     serde_json::from_slice(include_bytes!(
         "../../../../vectors/protocol/agent-submission/v3/fixture.json"
@@ -61,7 +68,19 @@ fn approvers_open_valid_proposals_and_reject_every_negative_vector() {
         }
     }
     for vector in fixture["negative"].as_array().unwrap() {
-        let error = open(&fixture, &vector["submission"], &vector["expected"]).unwrap_err();
+        let mut submission = vector["submission"].clone();
+        if let Some(fill) = vector.get("fill") {
+            let count = usize::try_from(fill["count"].as_u64().unwrap()).unwrap();
+            let text = fill["text"].as_str().unwrap().repeat(count);
+            submission[fill["field"].as_str().unwrap()] = text.into();
+        }
+        assert!(
+            AgentEntrySubmission::from_value(&submission).is_err()
+                || !SHAPE_CODES.contains(&vector["code"].as_str().unwrap()),
+            "{}",
+            vector["name"]
+        );
+        let error = open(&fixture, &submission, &vector["expected"]).unwrap_err();
         assert_eq!(error.message, vector["code"], "{}", vector["name"]);
     }
 }

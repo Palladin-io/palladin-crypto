@@ -21,6 +21,7 @@ List<Map<String, dynamic>> vectors(dynamic list) =>
 /// decryption share one error; the Rust vector tests tell them apart.
 const stageErrors = {
   'context': ['cryptographic envelope descriptor is invalid'],
+  'size': ['cryptographic input has an invalid length'],
   'decrypt': ['cryptographic authentication failed'],
   'reference': ['cryptographic authentication failed'],
   'approval': ['cryptographic authentication failed'],
@@ -538,8 +539,13 @@ void main() {
       );
     }
     for (final vector in vectors(v3['negative'])) {
+      final submission = {...vector['submission'] as Map<String, dynamic>};
+      if (vector['fill'] case final Map<String, dynamic> fill) {
+        submission[fill['field'] as String] =
+            (fill['text'] as String) * (fill['count'] as int);
+      }
       expect(
-        () => open(vector['submission'], vector['expected']),
+        () => open(submission, vector['expected']),
         throwsCrypto(vector['code'] as String),
         reason: vector['name'] as String,
       );

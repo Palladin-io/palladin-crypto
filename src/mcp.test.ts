@@ -31,6 +31,10 @@ const origin = mcpServerOriginOf('oauth')
 function mcpServerOriginOf(name: 'oauth' | 'previousServer') { return mcpServerOrigin(fixture.entry.memberSecrets[name].content.server.url) }
 const handles = () => mcpKeyHandles(fixture.entry.memberSecrets.oauth.content)
 
+interface Fill { field: string, text: string, count: number }
+/** A vector may name a field that is too long to store. */
+const expanded = (value: unknown, fill?: Fill): unknown => fill ? { ...value as object, [fill.field]: fill.text.repeat(fill.count) } : value
+
 interface ObjectVector {
   name: string
   purpose: string
@@ -77,6 +81,7 @@ const STAGE_ERRORS: Record<string, RegExp> = {
   shape: /^(Invalid MCP input package|cryptographic (input does not match its declared profile|suite is not supported))$/,
   signature: /^cryptographic authentication failed$/,
   context: /^cryptographic envelope descriptor is invalid$/,
+  size: /^cryptographic input has an invalid length$/,
   decrypt: /^cryptographic authentication failed$/,
   payload: /^cryptographic input (does not match its declared profile|has an invalid encoding)$/,
   reference: /^cryptographic authentication failed$/,
@@ -273,7 +278,7 @@ describe('McpAccess package', () => {
   })
 
   it.each(fixture.packages.negative)('rejects $name', (vector) => {
-    expect(() => openAsAgent(vector.package, vector.expected)).toThrow(errorOf(vector))
+    expect(() => openAsAgent(expanded(vector.package, (vector as { fill?: Fill }).fill), vector.expected)).toThrow(errorOf(vector))
   })
 
   it.each(['oauth-all', 'header-selected'])('seals %s, refreshes it and seals it anew after a key rotation', (name) => {
@@ -374,7 +379,7 @@ describe('MCP submission payload v3', () => {
     const { payload, firstPublication } = submissions.positive.find(({ name }) => name === 'false-shortened-description')!
     expect(mcpToolChanged(payload.content.catalog.tools[0] as McpReducedTool, firstPublication!.definition as McpListedTool)).toBe(true)
   })
-  it.each(submissions.negative)('rejects $name', async ({ submission, expected, code }) => {
-    await expect(open(submission, expected)).rejects.toMatchObject({ code })
+  it.each(submissions.negative)('rejects $name', async ({ submission, expected, code, ...vector }) => {
+    await expect(open(expanded(submission, (vector as { fill?: Fill }).fill), expected)).rejects.toMatchObject({ code })
   })
 })
