@@ -12,6 +12,7 @@ mod extension_connect;
 mod generators;
 mod handle;
 mod identity;
+mod mcp;
 mod passkey;
 mod plaintext;
 mod primitives;

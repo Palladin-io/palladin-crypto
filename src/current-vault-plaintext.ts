@@ -10,6 +10,7 @@
  */
 import { toCoreJson } from './core/json'
 import { call } from './core/wasm'
+import type { McpAuth, McpKeyValues } from './mcp'
 import type { ScriptExecutionMetadataV1 } from './script-execution-metadata'
 
 export const AGENT_FIELD_ACCESS = [
@@ -20,9 +21,12 @@ export const AGENT_FIELD_ACCESS = [
   'onGrantRuntime',
 ] as const
 export type AgentFieldAccess = (typeof AGENT_FIELD_ACCESS)[number]
-export type VaultEntryTypeName = 'key' | 'credential' | 'script' | 'creditCard' | 'passkey'
-/** A passkey is used, never read: no GrantPayload version or Entry share carries one. */
-export type GrantEntryTypeName = Exclude<VaultEntryTypeName, 'passkey'>
+export type VaultEntryTypeName = 'key' | 'credential' | 'script' | 'creditCard' | 'passkey' | 'mcp'
+/**
+ * A passkey is used, never read, and an MCP server is granted only by an McpAccess package: no
+ * GrantPayload version or Entry share carries either.
+ */
+export type GrantEntryTypeName = Exclude<VaultEntryTypeName, 'passkey' | 'mcp'>
 /**
  * What `parseMemberIndex`, `openMemberIndex` and `parseAgentDiscovery` report for an Entry type
  * added after this release. Such an Entry can be listed, but its MemberSecret and grants do not
@@ -118,6 +122,14 @@ export type MemberSecretV1 = MemberSecretCommonV1 & (
     customFields: CustomFieldV1[]
   } }
   | { entryType: 'passkey', content: PasskeyContentV1 }
+  | { entryType: 'mcp', content: McpKeyValues & {
+    server: { url: string, host: string }
+    auth: McpAuth
+    extraHeaders: { name: string, value: string }[]
+    signInEntryId: string | null
+    notes: string | null
+    customFields: CustomFieldV1[]
+  } }
 )
 
 export interface MemberVaultMetadataV1 {
