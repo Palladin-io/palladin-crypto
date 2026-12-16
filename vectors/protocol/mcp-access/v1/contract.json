@@ -69,7 +69,7 @@
   },
   "expectedValueSources": {
     "organizationId, vaultId, entryId": "caller token or profile, and the request route",
-    "stateRevision": "the field next to the envelope; a reader rejects a revision lower than one it has seen in this session",
+    "stateRevision": "the field next to the envelope, which keeps the last written revision after resetConnection deletes the state; a writer seals the next one, or 1 when it is null; a reader rejects a revision lower than one it has seen in this session",
     "catalogRevision, policyRevision, baseCatalogRevision": "the field next to the envelope",
     "stateKeyVersion": "stateKey.version of the opened MemberSecret or package, never the envelope",
     "grantId, packageRevision": "the grant row",
