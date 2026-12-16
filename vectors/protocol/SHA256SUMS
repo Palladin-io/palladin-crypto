@@ -34,7 +34,7 @@ ffcd71cc171c70e9a0a2f3e5f2f85573946b1c300a906c583aeafc4c5d49d604  ./key-wrapper/
 9e7b296c7fe7aef90a2a3606d5784452e527067caa63c555df0d77ffa4e223f1  ./key-wrapper/v1/vectors.json
 dd329ef67f5ce6d62a91c2b7f7fd511673326dce66743386d102b4cc46f43855  ./mcp-access/v1/contract.json
 85e961cc026287ec2934f96eb02318f0124330567e770d3495ba962148a0d777  ./mcp-access/v1/fixture.json
-b82c032a9e3ea0250f9424e29d8da0be615fb9fb7be95c114bd0a3a50016aa7e  ./mcp-access/v1/tools-list.json
+146c6f79d3f658dea5e7c590bc9de754ee9b4da977a01e76cf348e257a6ec0ce  ./mcp-access/v1/tools-list.json
 46a3bc0290eee472214fbbaf1a31a23ad51a5556d0f69d1b42ee39aae073c2cc  ./qr-sign-in/v1/contract.json
 e2a28a046db0f023310b6e871cef677115a2190506dded3324bdb0a332b25f81  ./qr-sign-in/v1/vectors.json
 fb118c15e734b3728089c9f7a9a2b8f89550fa400951cb64d1a8fd96b148c1d0  ./script-execution/v1/contract.json

@@ -4,7 +4,7 @@ import toolLists from '../vectors/protocol/mcp-access/v1/tools-list.json'
 import submissions from '../vectors/protocol/agent-submission/v3/fixture.json'
 import { openSubmissionAsApprover } from './approver-submission'
 import {
-  encodeAgentDiscovery, encodeMemberIndex, encodeMemberSecret, listGrantableFieldIds, projectAgentDiscovery, projectGrantPayloadV3,
+  encodeAgentDiscovery, encodeMemberIndex, encodeMemberSecret, listGrantableFieldIds, parseAgentDiscovery, parseGrantPayloadV3, parseMemberIndex, parseMemberSecret, projectAgentDiscovery, projectGrantPayloadV3,
   projectMemberIndex, type MemberSecretV1,
 } from './current-vault-plaintext'
 import { fromBase64Url, toBase64 } from './encoding'
@@ -212,6 +212,17 @@ describe('MCP references and tool scope', () => {
 })
 
 describe('MCP Entry plaintext', () => {
+  // A client released before this type runs the same reader with one name fewer in its list.
+  it.each(['oauth', 'described', 'header'] as const)('lets a client without the type list the %s Entry but open nothing', (name) => {
+    const unknown = (value: object) => new TextEncoder().encode(JSON.stringify({ ...value, entryType: 'mcpOfALaterRelease' }))
+    const index = fixture.entry.memberIndexes[name]
+    expect(parseMemberIndex(unknown(index))).toEqual({ ...index, entryType: 'unsupported' })
+    const discovery = fixture.entry.agentDiscovery[name]
+    if (discovery) expect(parseAgentDiscovery(unknown(discovery))).toEqual({ ...discovery, entryType: 'unsupported' })
+    expect(() => parseMemberSecret(unknown(secrets[name]))).toThrow()
+    expect(() => parseGrantPayloadV3(unknown({ schema: 'palladin.grant-payload.v3', fields: [] }))).toThrow()
+  })
+
   it.each(['oauth', 'described', 'header'] as const)('projects the %s Entry and grants no field', async (name) => {
     expect(JSON.parse(new TextDecoder().decode(encodeMemberSecret(secrets[name])))).toEqual(secrets[name])
     const index = projectMemberIndex(secrets[name])
