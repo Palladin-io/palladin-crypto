@@ -22,6 +22,8 @@ import { aeadXChaChaSealWithNonce, x25519SeedKeyPair } from '@palladin/crypto-te
 | `xwingEncapsulateWithRandomness(publicKey, randomness)` | X-Wing encapsulation |
 | `sealXWingPackageWithRandomness(…)` | Key-wrapper package |
 | `compositeSignWithRandomness(…)` | Ed25519 + ML-DSA-65 composite signature |
+| `createPasskeyWithRandomness(input, credentialId, privateKey)` | `createPasskey` with a fixed credential ID and PKCS#8 key |
+| `signPasskeyAssertionWithRandomness(…)` | `signPasskeyAssertion` with fixed ML-DSA-65 randomness |
 | `sharedUnlockSealWithNonce(…)` | Shared unlock Master Key envelope |
 | `nfcNormalizeAll(strings)` | The core's NFC check and normalization |
 

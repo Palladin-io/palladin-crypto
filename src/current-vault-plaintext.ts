@@ -20,7 +20,9 @@ export const AGENT_FIELD_ACCESS = [
   'onGrantRuntime',
 ] as const
 export type AgentFieldAccess = (typeof AGENT_FIELD_ACCESS)[number]
-export type VaultEntryTypeName = 'key' | 'credential' | 'script' | 'creditCard'
+export type VaultEntryTypeName = 'key' | 'credential' | 'script' | 'creditCard' | 'passkey'
+/** A passkey is used, never read: no GrantPayload version or Entry share carries one. */
+export type GrantEntryTypeName = Exclude<VaultEntryTypeName, 'passkey'>
 /**
  * What `parseMemberIndex`, `openMemberIndex` and `parseAgentDiscovery` report for an Entry type
  * added after this release. Such an Entry can be listed, but its MemberSecret and grants do not
@@ -49,6 +51,25 @@ interface TotpValueV1 {
   period: number
   issuer: string | null
   account: string | null
+}
+/** Bytes are canonical unpadded base64url. */
+export interface PasskeyContentV1 {
+  credentialId: string
+  rpId: string
+  rpName: string | null
+  userHandle: string | null
+  username: string
+  userDisplayName: string | null
+  /** COSE identifier: ES256 (-7) or ML-DSA-65 (-49). */
+  algorithm: -7 | -49
+  /** PKCS#8 DER; writers store one canonical encoding. */
+  privateKey: string
+  /** Kept as imported, never interpreted. */
+  fido2Extensions?: Record<string, unknown>
+  /** RFC 3339 UTC instant. */
+  createdAt: string | null
+  notes: string | null
+  customFields: CustomFieldV1[]
 }
 interface ScriptRefV1 {
   env: string
@@ -96,6 +117,7 @@ export type MemberSecretV1 = MemberSecretCommonV1 & (
     notes: string | null
     customFields: CustomFieldV1[]
   } }
+  | { entryType: 'passkey', content: PasskeyContentV1 }
 )
 
 export interface MemberVaultMetadataV1 {
@@ -147,20 +169,20 @@ interface GrantFieldV1 {
 
 export interface GrantPayloadV1 {
   schema: 'palladin.grant-payload.v1'
-  entryType: VaultEntryTypeName
+  entryType: GrantEntryTypeName
   fields: GrantFieldV1[]
 }
 
 export interface GrantPayloadV2 {
   schema: 'palladin.grant-payload.v2'
-  entryType: VaultEntryTypeName
+  entryType: GrantEntryTypeName
   fields: GrantFieldV1[]
 }
 
 /** v2 plus the Member's label on every granted custom field; a label only selects among granted fields. */
 export interface GrantPayloadV3 {
   schema: 'palladin.grant-payload.v3'
-  entryType: VaultEntryTypeName
+  entryType: GrantEntryTypeName
   fields: (GrantFieldV1 & { label?: string })[]
 }
 

@@ -51,7 +51,8 @@ MCP-agent clients can decrypt it.
   session objects. Keys leave as bytes only in the owner-approved exceptions:
   the Master Key device envelope, the Account Secret and Emergency Kit, the
   one-time X-Wing seeds for QR sign-in and device pairing, and the Entry share
-  link key from the URL. Byte-key forms for fixtures exist only in the
+  link key from the URL. A passkey's private key is not a Palladin key but Entry content, like a
+  password: it crosses inside the MemberSecret. Byte-key forms for fixtures exist only in the
   `test-vectors` build and `@palladin/crypto-testing`.
 
 ## Test-only companion package
@@ -91,6 +92,7 @@ src/
   passphrase-generator.ts  # CSPRNG Diceware-style passphrase generator
   totp.ts                  # RFC 6238 TOTP + otpauth parsing
   payload-types.ts         # crypto payload types
+  passkey.ts               # WebAuthn registration and assertion with a stored passkey (docs/passkeys.md)
 ```
 
 ## Build & test

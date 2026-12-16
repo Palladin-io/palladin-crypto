@@ -2,7 +2,7 @@
 //! only with the `test-vectors` feature, never into the published package.
 
 use palladin_crypto::{
-    device_pairing, key_wrapper_api, qr_sign_in, signature_suite_api, vault_entry,
+    device_pairing, key_wrapper_api, passkey, qr_sign_in, signature_suite_api, vault_entry,
 };
 use palladin_crypto_primitives::xwing;
 use wasm_bindgen::prelude::*;
@@ -10,6 +10,8 @@ use zeroize::Zeroizing;
 
 use crate::entry::{core_error, pairing_session, qr_session};
 use crate::error;
+use crate::passkey::passkey_error;
+use crate::plaintext::plaintext_error;
 use crate::primitives::primitive_error;
 use crate::protocol::{composite_error, json, publication, suite_error, wrapper_error};
 
@@ -41,6 +43,33 @@ pub fn mldsa65_sign_with_randomness(
     palladin_mldsa::SigningKey::from_seed(seed)
         .and_then(|key| key.sign_with_randomness(message, context, &randomness))
         .map_err(|error_value| error("Error", error_value))
+}
+
+#[wasm_bindgen(js_name = passkeyCreateWithRandomness)]
+pub fn passkey_create_with_randomness(
+    input_json: &str,
+    credential_id: &[u8],
+    private_key: &[u8],
+) -> Result<String, JsError> {
+    let credential_id = fixed::<32>(credential_id, "credential ID")?;
+    passkey::create_credential_with_randomness(&json(input_json), &credential_id, private_key)
+        .map(|created| created.as_value().to_string())
+        .map_err(passkey_error)
+}
+
+#[wasm_bindgen(js_name = passkeySignWithRandomness)]
+pub fn passkey_sign_with_randomness(
+    secret_json: &str,
+    expected_rp_id: &str,
+    client_data_hash: &[u8],
+    randomness: &[u8],
+) -> Result<String, JsError> {
+    let randomness = fixed::<32>(randomness, "ML-DSA randomness")?;
+    let secret = palladin_crypto::vault_plaintext::checked_member_secret(&json(secret_json))
+        .map_err(plaintext_error)?;
+    passkey::sign_assertion_with_randomness(&secret, expected_rp_id, client_data_hash, &randomness)
+        .map(|assertion| assertion.to_string())
+        .map_err(passkey_error)
 }
 
 /// Seals key bytes for any purpose, to build fixtures; production seals only handles of the

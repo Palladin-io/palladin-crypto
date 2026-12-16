@@ -28,6 +28,7 @@ hmac.workspace = true
 icu_normalizer.workspace = true
 palladin-crypto-primitives = { workspace = true, features = ["std"] }
 palladin-mldsa.workspace = true
+pkcs8.workspace = true
 salsa20.workspace = true
 secrecy.workspace = true
 serde.workspace = true

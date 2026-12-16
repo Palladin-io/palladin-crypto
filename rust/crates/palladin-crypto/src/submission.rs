@@ -1804,7 +1804,7 @@ fn base64_exact(
 }
 
 /// `YYYY-MM-DDTHH:mm:ss[.f{1,6}]Z` that is also a real calendar instant.
-fn is_instant(value: &str) -> bool {
+pub(crate) fn is_instant(value: &str) -> bool {
     let bytes = value.as_bytes();
     let digits = |range: std::ops::Range<usize>| {
         bytes

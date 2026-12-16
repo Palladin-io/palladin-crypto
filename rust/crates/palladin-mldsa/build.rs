@@ -15,10 +15,14 @@ const VENDOR_SHA256: &str = "514c3a3cf183bf0de8218d49c8d5c1e847782af3721bb2a8060
 const BINDING: &str = "native/palladin_mldsa65.c";
 const BINDING_SHA256: &str = "44089123af742945b3263e8826e13f1fa1d40b6c90436366967a797d6c9e84df";
 
+const EXPANDED: &str = "native/palladin_mldsa65_expanded.c";
+const EXPANDED_SHA256: &str = "5d7c9bf49d86a806f6e7f1d42d69dced49aeb5cf021b126ecde86c4d1ad9573d";
+
 fn main() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     verify_vendor(&root.join(VENDOR));
     verify_file(&root.join(BINDING), BINDING_SHA256);
+    verify_file(&root.join(EXPANDED), EXPANDED_SHA256);
 
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").expect("target arch");
     let os = std::env::var("CARGO_CFG_TARGET_OS").expect("target os");
@@ -27,6 +31,7 @@ fn main() {
     let mut build = cc::Build::new();
     build
         .file(root.join(BINDING))
+        .file(root.join(EXPANDED))
         .file(mldsa.join("mldsa_native.c"))
         .include(&mldsa)
         .define("MLD_CONFIG_PARAMETER_SET", "65")
@@ -60,6 +65,7 @@ fn main() {
 
     println!("cargo:rerun-if-changed={VENDOR}");
     println!("cargo:rerun-if-changed={BINDING}");
+    println!("cargo:rerun-if-changed={EXPANDED}");
     println!("cargo:rerun-if-changed=native/wasm-shim");
 }
 

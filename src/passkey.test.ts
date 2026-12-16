@@ -1,0 +1,192 @@
+import { p256 } from '@noble/curves/nist.js'
+import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js'
+import { verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server'
+import { describe, expect, it } from 'vitest'
+import fixture from '../vectors/local/passkey-v1/vectors.json'
+import * as plaintext from './current-vault-plaintext'
+import type { MemberSecretV1, PasskeyContentV1 } from './current-vault-plaintext'
+import { fromBase64Url, toBase64, toBase64Url } from './encoding'
+import { parseEntryShareSnapshot } from './entry-share'
+import { createEntryShareSnapshot, entryShareFields } from './entry-share-selection'
+import { buildCanonicalGrantEnvelope, buildCanonicalGrantEnvelopeV2 } from './grant-protocol'
+import { createPasskey, normalizePasskeyPrivateKey, PasskeyError, selectPasskeyAlgorithm, signPasskeyAssertion, type CreatedPasskey, type CreatePasskeyInput, type PasskeyAssertion } from './passkey'
+import { sha256Digest } from './portable-sha256'
+import { createPasskeyWithRandomness, signPasskeyAssertionWithRandomness } from './test-vectors'
+import { generateRecipientKeyPair } from './testing/legacy/bytes'
+
+const code = (operation: () => unknown): string | undefined => {
+  try {
+    operation()
+    return undefined
+  } catch (error) {
+    expect(error).toBeInstanceOf(PasskeyError)
+    return (error as PasskeyError).code
+  }
+}
+const template = fixture.memberSecrets[0].memberSecret as MemberSecretV1
+const secretWith = (content: unknown): MemberSecretV1 => ({ ...template, content } as MemberSecretV1)
+const encoded = (created: CreatedPasskey) => ({
+  content: created.content, attestationObject: toBase64Url(created.attestationObject),
+  authenticatorData: toBase64Url(created.authenticatorData), publicKey: toBase64Url(created.publicKey),
+  publicKeyAlgorithm: created.publicKeyAlgorithm,
+})
+const encodedAssertion = (signed: PasskeyAssertion) => ({
+  credentialId: toBase64Url(signed.credentialId), authenticatorData: toBase64Url(signed.authenticatorData),
+  signature: toBase64Url(signed.signature), userHandle: signed.userHandle && toBase64Url(signed.userHandle),
+})
+
+describe('passkey vectors', () => {
+  it('selects the algorithm', () => {
+    for (const { algorithms, algorithm, error } of fixture.algorithmSelection) {
+      if (error) expect(code(() => selectPasskeyAlgorithm(algorithms))).toBe(error)
+      else expect(selectPasskeyAlgorithm(algorithms)).toBe(algorithm)
+    }
+  })
+
+  it.each(fixture.keys)('imports a key: $name', ({ pkcs8, algorithm, privateKey, error }) => {
+    const bytes = fromBase64Url(pkcs8)
+    if (error) expect(code(() => normalizePasskeyPrivateKey(bytes))).toBe(error)
+    else expect(normalizePasskeyPrivateKey(bytes)).toEqual({ algorithm, privateKey })
+  })
+
+  it.each(fixture.creations)('creates $name', ({ input, credentialId, privateKey, expected }) => {
+    const created = createPasskeyWithRandomness(input, fromBase64Url(credentialId), fromBase64Url(privateKey))
+    expect(encoded(created)).toEqual(expected)
+  })
+
+  it.each(fixture.rejectedCreations)('refuses to create: $name', ({ input, error }) => {
+    expect(code(() => createPasskey(input as CreatePasskeyInput))).toBe(error)
+  })
+
+  it.each(fixture.assertions)('signs $name', ({ content, rpId, clientDataHash, deterministic, expected }) => {
+    const [secret, hash] = [secretWith(content), fromBase64Url(clientDataHash)]
+    expect(encodedAssertion(signPasskeyAssertionWithRandomness(secret, rpId, hash, new Uint8Array(32)))).toEqual(expected)
+    if (!deterministic) expect(encodedAssertion(signPasskeyAssertion(secret, rpId, hash))).toEqual(expected)
+  })
+
+  it.each(fixture.memberSecrets)('stores and projects $name', ({ memberSecret, stored, memberIndex, agentDiscovery }) => {
+    const secret = memberSecret as MemberSecretV1
+    expect(plaintext.parseMemberSecret(new TextEncoder().encode(JSON.stringify(secret)))).toEqual(secret)
+    expect(plaintext.parseMemberSecret(plaintext.encodeMemberSecret(secret))).toEqual(stored)
+    expect(plaintext.projectMemberIndex(secret)).toEqual(memberIndex)
+    expect(plaintext.projectAgentDiscovery(secret)).toEqual(agentDiscovery)
+  })
+
+  it.each(fixture.rejectedMemberSecrets)('refuses a MemberSecret: $name', ({ memberSecret }) => {
+    expect(() => plaintext.encodeMemberSecret(memberSecret as never)).toThrow()
+    expect(() => plaintext.parseMemberSecret(new TextEncoder().encode(JSON.stringify(memberSecret)))).toThrow()
+  })
+})
+
+describe('a passkey is used, never read', () => {
+  const secret = fixture.memberSecrets[2].memberSecret as MemberSecretV1
+  const granted = Object.entries(secret.agentFieldAccess).filter(([, mode]) => mode.startsWith('onGrant')).map(([id]) => id)
+
+  it('has no grantable field in any GrantPayload version or Script reference', async () => {
+    expect(granted).toContain('passkey.privateKey')
+    expect(plaintext.listGrantableFieldIds(secret)).toEqual([])
+    const agent = await generateRecipientKeyPair()
+    for (const id of granted) {
+      for (const project of [plaintext.projectGrantPayload, plaintext.projectGrantPayloadV2, plaintext.projectGrantPayloadV3, plaintext.projectScriptReferencePayload]) {
+        await expect(project(secret, [id])).rejects.toThrow('not registered')
+      }
+      const input = {
+        organizationId: '00112233-4455-6677-8899-aabbccddeeff', vaultId: '11112222-3333-4444-8555-666677778888',
+        entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', grantId: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff',
+        agentId: 'cccccccc-dddd-4eee-8fff-000000000000', entryRevision: '1', memberKeyGeneration: 1,
+        agentPublicKey: toBase64(agent.publicKey), agentKeySuiteId: agent.keySuiteId, recipientKeyVersion: 1,
+        grantEnvelopeRevision: '1', grantKeyVersion: 1, approvedFieldIds: [id], approvedMethods: 4, secret,
+      }
+      await expect(buildCanonicalGrantEnvelope(input)).rejects.toThrow('not registered')
+      await expect(buildCanonicalGrantEnvelopeV2(input)).rejects.toThrow('not registered')
+    }
+  })
+
+  it('has no shareable field in palladin.entry-share.v1', () => {
+    expect(entryShareFields(secret)).toEqual({ fields: [], unsupported: [] })
+    expect(() => createEntryShareSnapshot(secret)).toThrow('cannot be shared')
+    expect(() => parseEntryShareSnapshot({
+      schema: 'palladin.entry-share.v1', title: 'T', entryType: 'passkey', fields: [{ id: 'notes', label: '', type: 'multiline', value: 'x' }],
+    })).toThrow()
+  })
+
+  it('signs only for the authorized rpId and a 32-byte hash', () => {
+    const sign = (rpId: string, length = 32, from = secret) => code(() => signPasskeyAssertion(from, rpId, new Uint8Array(length)))
+    expect(sign('login.example.com')).toBeUndefined()
+    for (const rpId of ['example.com', 'evil.login.example.com', '']) expect(sign(rpId)).toBe('rp-id-mismatch')
+    for (const length of [0, 31, 33]) expect(sign('login.example.com', length)).toBe('invalid-client-data-hash')
+    expect(() => signPasskeyAssertion({ ...secret, unexpected: true } as never, 'login.example.com', new Uint8Array(32)))
+      .toThrow(plaintext.PlaintextSchemaError)
+  })
+})
+
+// ML-DSA reached WebCrypto in Node 24.7; on older versions only the @noble check below covers it.
+const serverVerifiesMlDsa = await globalThis.crypto.subtle
+  .importKey('jwk', { kty: 'AKP', alg: 'ML-DSA-65', pub: toBase64Url(ml_dsa65.keygen(new Uint8Array(32)).publicKey) } as JsonWebKey, 'ML-DSA-65', true, ['verify'])
+  .then(() => true, () => false)
+
+describe.each([
+  { name: 'ES256', algorithm: -7, algorithms: [-7, -257], serverVerifies: true },
+  { name: 'ML-DSA-65', algorithm: -49, algorithms: [-7, -49], serverVerifies: serverVerifiesMlDsa },
+])('a fresh $name passkey', ({ algorithm, algorithms, serverVerifies }) => {
+  const [origin, rpId] = ['https://login.example.com', 'example.com']
+  const clientData = (type: string, challenge: string) => new TextEncoder().encode(JSON.stringify({ type, challenge, origin, crossOrigin: false }))
+  const create = () => createPasskey({
+    rpId, rpName: 'Example', userHandle: toBase64Url(new Uint8Array(16).fill(5)), username: 'user@example.com',
+    userDisplayName: null, algorithms, createdAt: '2026-12-16T10:20:30Z',
+  })
+  // As a client does: the content goes through the sealed plaintext before it signs.
+  const stored = (content: PasskeyContentV1) => plaintext.parseMemberSecret(plaintext.encodeMemberSecret(secretWith(content)))
+
+  it.runIf(serverVerifies)('registers and signs in with an independent WebAuthn server', async () => {
+    const created = create()
+    const id = created.content.credentialId
+    const registration = await verifyRegistrationResponse({
+      response: {
+        id, rawId: id, type: 'public-key', clientExtensionResults: {},
+        response: { clientDataJSON: toBase64Url(clientData('webauthn.create', 'cmVnaXN0ZXI')), attestationObject: toBase64Url(created.attestationObject) },
+      },
+      expectedChallenge: 'cmVnaXN0ZXI', expectedOrigin: origin, expectedRPID: rpId, supportedAlgorithmIDs: [-7, -49], requireUserVerification: true,
+    })
+    expect(registration).toMatchObject({
+      verified: true,
+      registrationInfo: {
+        fmt: 'none', aaguid: fixture.aaguid, credentialDeviceType: 'multiDevice', credentialBackedUp: true, userVerified: true,
+        credential: { id, counter: 0 },
+      },
+    })
+    const json = clientData('webauthn.get', 'bG9naW4')
+    const signed = signPasskeyAssertion(stored(created.content), rpId, sha256Digest(json))
+    const login = (signature: Uint8Array, expectedRPID = rpId) => verifyAuthenticationResponse({
+      response: {
+        id, rawId: id, type: 'public-key', clientExtensionResults: {},
+        response: {
+          clientDataJSON: toBase64Url(json), authenticatorData: toBase64Url(signed.authenticatorData),
+          signature: toBase64Url(signature), userHandle: toBase64Url(signed.userHandle!),
+        },
+      },
+      expectedChallenge: 'bG9naW4', expectedOrigin: origin, expectedRPID,
+      credential: registration.registrationInfo!.credential, requireUserVerification: true,
+    })
+    await expect(login(signed.signature)).resolves.toMatchObject({
+      verified: true, authenticationInfo: { newCounter: 0, userVerified: true, credentialDeviceType: 'multiDevice', credentialBackedUp: true },
+    })
+    const forged = signPasskeyAssertion(stored(created.content), rpId, new Uint8Array(32)).signature
+    await expect(login(forged)).resolves.toMatchObject({ verified: false })
+    await expect(login(signed.signature, 'example.org')).rejects.toThrow()
+  })
+
+  it('signs authenticatorData || clientDataHash verifiably with @noble', () => {
+    const created = create()
+    expect(created.publicKeyAlgorithm).toBe(algorithm)
+    const hash = sha256Digest(clientData('webauthn.get', 'bG9naW4'))
+    const { authenticatorData, signature } = signPasskeyAssertion(stored(created.content), rpId, hash)
+    const message = new Uint8Array([...authenticatorData, ...hash])
+    const verify = (data: Uint8Array) => algorithm === -7
+      ? p256.verify(signature, data, created.publicKey.slice(26), { format: 'der', lowS: false })
+      : ml_dsa65.verify(signature, data, created.publicKey.slice(22))
+    expect(verify(message)).toBe(true)
+    message[0] ^= 1
+    expect(verify(message)).toBe(false)
+  })
+})

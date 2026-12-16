@@ -1686,6 +1686,14 @@ fn validate_full_script_member_secret(plaintext: &[u8]) -> Result<(), CryptoErro
 
     let object = secret.0.as_object().ok_or(CryptoError::InvalidEncoding)?;
     match object.get("schema") {
+        // A passkey is neither a Script nor a Script reference.
+        Some(_)
+            if object
+                .get("entryType")
+                .is_some_and(|kind| kind == "passkey") =>
+        {
+            Err(CryptoError::InvalidDescriptor)
+        }
         Some(Value::String(schema)) if schema == "palladin.member-secret.v1" => {
             validate_raw_member_secret(plaintext)
         }
@@ -3235,6 +3243,27 @@ mod tests {
                 .expect("legacy normalized plaintext")
                 .as_bytes()
         );
+    }
+
+    #[test]
+    fn a_passkey_is_refused_by_full_grants_and_script_execution() {
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../../../../vectors/local/passkey-v1/vectors.json"
+        ))
+        .expect("passkey vectors");
+        for case in vectors["memberSecrets"].as_array().expect("cases") {
+            let plaintext = serde_json::to_vec(&case["memberSecret"]).expect("plaintext");
+            for method in [1, 2, 4] {
+                assert!(matches!(
+                    normalize_full_member_secret(&plaintext, method, 0),
+                    Err(CryptoError::InvalidDescriptor)
+                ));
+            }
+            assert_eq!(
+                super::validate_full_script_member_secret(&plaintext),
+                Err(CryptoError::InvalidDescriptor)
+            );
+        }
     }
 
     #[test]

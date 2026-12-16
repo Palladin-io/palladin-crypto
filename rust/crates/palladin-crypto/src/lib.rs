@@ -27,6 +27,7 @@ pub mod key_wrapper_api;
 mod manifest;
 pub mod member_search_index;
 mod pairing;
+pub mod passkey;
 pub mod presentation_asset;
 pub mod qr_sign_in;
 mod reason;
@@ -264,6 +265,16 @@ impl<const N: usize> Fixed<'_, N> {
 #[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
 #[cfg_attr(feature = "test-vectors", doc = "```no_run")]
 #[doc = "let _ = palladin_crypto::xwing_encapsulate_deterministic;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::passkey::create_credential_with_randomness;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::passkey::sign_assertion_with_randomness;"]
 #[doc = "```"]
 ///
 #[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]

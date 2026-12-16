@@ -3,7 +3,7 @@
 //!
 //! The 32-byte FIPS 204 seed is the only stored private form. The expanded secret key exists
 //! only on the C stack for one operation and is wiped there. This is the only crate in the
-//! workspace with `unsafe` code: the three FFI calls below.
+//! workspace with `unsafe` code: the four FFI calls below.
 #![no_std]
 #![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks)]
 
@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 
 pub const SEED_BYTES: usize = 32;
 pub const PUBLIC_KEY_BYTES: usize = 1952;
+pub const EXPANDED_KEY_BYTES: usize = 4032;
 pub const SIGNATURE_BYTES: usize = 3309;
 pub const RANDOMNESS_BYTES: usize = 32;
 pub const MAX_CONTEXT_BYTES: usize = 255;
@@ -60,6 +61,7 @@ unsafe extern "C" {
         context_length: usize,
         pk: *const u8,
     ) -> i32;
+    fn palladin_mldsa65_expanded_key_differs(expanded: *const u8, seed: *const u8) -> i32;
 }
 
 /// An ML-DSA-65 signing key held as its FIPS 204 seed.
@@ -86,6 +88,19 @@ impl SigningKey {
     /// The raw FIPS 204 public key encoding.
     pub fn public_key(&self) -> Result<[u8; PUBLIC_KEY_BYTES], MlDsaError> {
         Ok(self.public_key)
+    }
+
+    /// Whether `expanded` is the FIPS 204 private key encoding this seed expands to.
+    #[must_use]
+    pub fn matches_expanded(&self, expanded: &[u8]) -> bool {
+        if expanded.len() != EXPANDED_KEY_BYTES {
+            return false;
+        }
+        // SAFETY: `expanded` is readable for EXPANDED_KEY_BYTES (checked above) and `seed` for
+        // SEED_BYTES, the exact sizes the binding reads; neither is retained.
+        let status =
+            unsafe { palladin_mldsa65_expanded_key_differs(expanded.as_ptr(), self.seed.as_ptr()) };
+        status == 0
     }
 
     /// Hedged pure ML-DSA-65 `Sign(sk, message, context)` with fresh system randomness.

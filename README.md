@@ -35,6 +35,8 @@ link key.
 - **Key wrapper** — algorithm-neutral `sealKey` / `openKeyHandle` over the key-wrapper v1 suite
   registry (`palladin-xwing-v1` active, `palladin-x25519-sealed-box-v1` read-only).
 - **Grants, reasons, approver submissions and Script execution packages.**
+- **Passkeys** — `createPasskey`, `signPasskeyAssertion` and key import for the `passkey` Entry
+  type (ML-DSA-65 and ES256). Origin checks are the caller's duty: [docs/passkeys.md](docs/passkeys.md).
 - **Account recovery challenge** — `openAccountRecoveryChallenge` (v1) and
   `openAccountRecoveryChallengeV2` (X-Wing) return the `recoveryProof` secret.
 - **TOTP and generators** — RFC 6238 (`generateTotp`, `parseOtpauthUri`), `generatePassword`,

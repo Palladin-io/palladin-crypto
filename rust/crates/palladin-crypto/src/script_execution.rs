@@ -1641,6 +1641,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_reference_payload_of_a_passkey_is_refused() {
+        let payload = |entry_type: &str| {
+            format!(
+                r#"{{"entryType":"{entry_type}","fields":[{{"id":"notes","kind":"multiline","mode":"runtime","value":"x"}}],"schema":"palladin.grant-payload.v1"}}"#
+            )
+        };
+        assert!(super::grant_payload_field_ids(payload("creditCard").as_bytes()).is_ok());
+        assert_eq!(
+            super::grant_payload_field_ids(payload("passkey").as_bytes()).err(),
+            Some(CryptoError::InvalidProfile)
+        );
+    }
+
     /// The production package type, transport AAD and producer check reproduce the
     /// client-signing-keys v1 package vectors and reject every negative one; an explicit `null`
     /// suite is malformed.
