@@ -19,7 +19,8 @@
   - `mcpToolRef`, `mcpToolDigest`, `mcpCatalogRef`, `mcpToolAccess` and `mcpScopeIncludes`, so every
     client derives the same references and the same tool scope.
   - `listMcpTools`: which tools of raw `tools/list` responses exist for members and Agents. A broken
-    entry is skipped and counted; a repeated name refuses the list.
+    entry is skipped and counted; a repeated name and an incomplete, contradictory or oversized
+    response refuse the list.
   - `reduceMcpCatalog`: the one size reduction of every catalog, proposal and submission, with the
     digest of every removed or shortened field in `reduced`; `mcp-catalog-too-large` when nothing
     fits. `mcpApprovedToolsDigest` for the tool policy and `mcpToolChanged` for the next publication.

@@ -615,14 +615,17 @@ impl McpReferences {
 
 /// The digest of one member of a definition, numbered from 1 in the contract's order.
 pub(crate) fn field_digest(field: &str, value: &Value) -> Result<[u8; 32], CryptoError> {
+    encoded_field_digest(field, &canonical(value)?)
+}
+
+fn encoded_field_digest(field: &str, canonical: &[u8]) -> Result<[u8; 32], CryptoError> {
     let number = schema::DEFINITION_FIELDS
         .iter()
         .zip(1_u8..)
         .find_map(|(name, number)| (*name == field).then_some(number))
         .ok_or(CryptoError::InvalidProfile)?;
-    let canonical = canonical(value)?;
     Ok(hash::sha256(
-        &[DEFINITION_FIELD_DOMAIN, &[number], &canonical].concat(),
+        &[DEFINITION_FIELD_DOMAIN, &[number], canonical].concat(),
     ))
 }
 
@@ -695,16 +698,31 @@ pub fn reduce_catalog(listed: &Value, max_bytes: usize) -> Result<Value, CryptoE
         (medium, true, true),
         (short, true, true),
     ];
-    let mut tools: Vec<&Value> = schema::listed_tools(listed)
+    let mut tools = schema::listed_tools(listed)
         .map_err(|_| CryptoError::InvalidProfile)?
         .iter()
-        .collect();
-    tools.sort_by_key(|tool| tool["name"].as_str());
+        .map(MeasuredTool::new)
+        .collect::<Result<Vec<_>, _>>()?;
+    tools.sort_by_key(|tool| tool.full["name"].as_str());
 
     for (description_bytes, drop_output, drop_input) in steps {
+        // A schema is encoded once, however many steps run: an MCP server chooses its size.
+        let schema_bytes: usize = tools
+            .iter()
+            .flat_map(|tool| [(&tool.input, drop_input), (&tool.output, drop_output)])
+            .filter_map(|(schema, drop)| {
+                schema
+                    .as_ref()
+                    .filter(|schema| !drop && schema.within_depth)
+            })
+            .map(|schema| schema.bytes)
+            .sum();
+        if schema_bytes > max_bytes {
+            continue;
+        }
         let reduced = tools
             .iter()
-            .map(|tool| reduce_tool(tool, description_bytes, drop_output, drop_input))
+            .map(|tool| tool.reduce(description_bytes, drop_output, drop_input))
             .collect::<Result<Vec<_>, _>>()?;
         let reduced = Value::Array(reduced);
         if canonical(&reduced)?.len() <= max_bytes {
@@ -715,40 +733,83 @@ pub fn reduce_catalog(listed: &Value, max_bytes: usize) -> Result<Value, CryptoE
     Err(CryptoError::McpCatalogTooLarge)
 }
 
-fn reduce_tool(
-    full: &Value,
-    description_bytes: usize,
-    drop_output: bool,
-    drop_input: bool,
-) -> Result<Value, CryptoError> {
-    let drops = |field: &str, drop: bool| {
-        let schema = &full[field];
-        (!schema.is_null() && (drop || !schema::within_depth(schema, schema::MAX_DEPTH)))
-            .then_some(Value::Null)
-    };
-    let mut tool = full.clone();
-    let mut digests = Map::new();
-    for (field, stored) in [
-        ("title", shorten(&full["title"], schema::MAX_TITLE_BYTES)),
-        (
-            "description",
-            shorten(&full["description"], description_bytes),
-        ),
-        ("outputSchema", drops("outputSchema", drop_output)),
-        ("inputSchema", drops("inputSchema", drop_input)),
-    ] {
-        if let Some(stored) = stored {
-            let digest = to_base64_url(&field_digest(field, &full[field])?);
-            digests.insert(field.to_owned(), json!(digest));
-            tool[field] = stored;
+struct MeasuredSchema {
+    bytes: usize,
+    digest: String,
+    within_depth: bool,
+}
+
+impl MeasuredSchema {
+    fn new(field: &str, value: &Value) -> Result<Option<Self>, CryptoError> {
+        if value.is_null() {
+            return Ok(None);
         }
+        let canonical = canonical(value)?;
+        Ok(Some(Self {
+            bytes: canonical.len(),
+            digest: to_base64_url(&encoded_field_digest(field, &canonical)?),
+            within_depth: schema::within_depth(value, schema::MAX_DEPTH),
+        }))
     }
-    tool["reduced"] = if digests.is_empty() {
-        Value::Null
-    } else {
-        Value::Object(digests)
-    };
-    Ok(tool)
+}
+
+struct MeasuredTool<'a> {
+    full: &'a Value,
+    input: Option<MeasuredSchema>,
+    output: Option<MeasuredSchema>,
+}
+
+impl<'a> MeasuredTool<'a> {
+    fn new(full: &'a Value) -> Result<Self, CryptoError> {
+        Ok(Self {
+            full,
+            input: MeasuredSchema::new("inputSchema", &full["inputSchema"])?,
+            output: MeasuredSchema::new("outputSchema", &full["outputSchema"])?,
+        })
+    }
+
+    fn reduce(
+        &self,
+        description_bytes: usize,
+        drop_output: bool,
+        drop_input: bool,
+    ) -> Result<Value, CryptoError> {
+        let mut tool =
+            json!({ "name": self.full["name"], "annotations": self.full["annotations"] });
+        let mut digests = Map::new();
+        for (field, limit) in [
+            ("title", schema::MAX_TITLE_BYTES),
+            ("description", description_bytes),
+        ] {
+            let text = &self.full[field];
+            tool[field] = match shorten(text, limit) {
+                Some(shortened) => {
+                    let digest = to_base64_url(&field_digest(field, text)?);
+                    digests.insert(field.to_owned(), json!(digest));
+                    shortened
+                }
+                None => text.clone(),
+            };
+        }
+        for (field, schema, drop) in [
+            ("inputSchema", &self.input, drop_input),
+            ("outputSchema", &self.output, drop_output),
+        ] {
+            tool[field] = match schema {
+                Some(schema) if drop || !schema.within_depth => {
+                    digests.insert(field.to_owned(), json!(schema.digest));
+                    Value::Null
+                }
+                _ => self.full[field].clone(),
+            };
+        }
+        tool["reduced"] = if digests.is_empty() {
+            Value::Null
+        } else {
+            Value::Object(digests)
+        };
+        Ok(tool)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

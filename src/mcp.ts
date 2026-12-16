@@ -278,7 +278,9 @@ export function mcpToolDigest(catalogKey: SecretKeyHandle, scope: McpEntryScope,
  * The one decision which tools of a server exist for members and Agents. Pass the raw text of
  * every `tools/list` response, one per page. Never parse and encode it first: JavaScript drops
  * repeated keys and changes numbers, so this client could show a tool another one refuses.
- * Throws when the list itself is unusable or repeats a name; offer no tool then.
+ * Throws when the list is incomplete, contradictory, too large or repeats a name; offer no tool
+ * then. Up to 8 MiB of text takes noticeable time: call this and {@link reduceMcpCatalog} outside
+ * the interface thread.
  */
 export function listMcpTools(messages: string[]): McpToolList {
   return JSON.parse(call((core) => core.mcpListTools(messages), mcpError)) as McpToolList

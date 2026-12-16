@@ -163,7 +163,8 @@ describe('MCP references and tool scope', () => {
     expect(mcpApprovedToolsDigest(document.tools)).toBe(approved.toolsDigest)
   })
 
-  it.each(toolLists.cases)('lists the tools of $name', ({ messages, expected, error }) => {
+  it.each(toolLists.cases)('lists the tools of $name', ({ messages: templates, expected, error, fill }) => {
+    const messages = fill ? templates.map((message) => message.replaceAll(fill.marker, fill.text.repeat(fill.count))) : templates
     if (error) {
       expect(() => listMcpTools(messages)).toThrow(error === 'list' ? STAGE_ERRORS.binding : error)
       return

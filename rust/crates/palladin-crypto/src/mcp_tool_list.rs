@@ -16,6 +16,11 @@ use crate::CryptoError;
 use crate::vault_plaintext::js::parse_json;
 use crate::vault_plaintext::schema::mcp as schema;
 
+const MAX_RESPONSES: usize = 100;
+const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+/// Of the raw values of the six members of one entry, checked before they are parsed.
+const MAX_TOOL_BYTES: usize = 256 * 1024;
+
 /// The members of one object in their order, also repeated ones, with unparsed values. A key
 /// whose text cannot be read is `None`; it cannot be any key this contract names.
 struct RawObject<'a>(Vec<(Option<String>, &'a RawValue)>);
@@ -54,21 +59,56 @@ impl<'a> RawObject<'a> {
             .map(|(_, value)| value.get())
     }
 
-    /// The value of a key that must be there exactly once.
-    fn only(&self, key: &str) -> Option<&'a str> {
+    /// The value of a key that may be absent. A repeated one is contradictory.
+    fn only(&self, key: &str) -> Result<Option<&'a str>, CryptoError> {
         let mut values = self.values(key);
-        values.next().filter(|_| values.next().is_none())
+        let value = values.next();
+        if values.next().is_some() {
+            return Err(CryptoError::InvalidProfile);
+        }
+        Ok(value)
     }
 }
 
-fn entries(message: &str) -> Option<Vec<&RawValue>> {
-    let result = RawObject::parse(message)?.only("result")?;
-    let tools = RawObject::parse(result)?.only("tools")?;
-    serde_json::from_str(tools).ok()
+/// The entries of one complete response. `last` is the page after which no other one may follow:
+/// a list cut short would hide from members what the runtime still offers.
+fn entries(message: &str, last: bool) -> Result<Vec<&RawValue>, CryptoError> {
+    let invalid = CryptoError::InvalidProfile;
+    let response = RawObject::parse(message).ok_or(invalid)?;
+    if response.only("error")?.is_some_and(|error| error != "null") {
+        return Err(invalid);
+    }
+    let result = response.only("result")?.ok_or(invalid)?;
+    let result = RawObject::parse(result).ok_or(invalid)?;
+    if let Some(kind) = result.only("resultType")?
+        && text(kind).as_deref() != Some("complete")
+    {
+        return Err(invalid);
+    }
+    let cursor = result
+        .only("nextCursor")?
+        .filter(|cursor| *cursor != "null");
+    if cursor.is_some() == last || cursor.is_some_and(|cursor| text(cursor).is_none()) {
+        return Err(invalid);
+    }
+    let tools = result.only("tools")?.ok_or(invalid)?;
+    serde_json::from_str(tools).map_err(|_| invalid)
+}
+
+fn text(raw: &str) -> Option<String> {
+    serde_json::from_str(raw).ok()
 }
 
 /// The six definition members of one entry, or `None` when the entry must be skipped.
 fn definition(entry: &RawObject<'_>) -> Option<Value> {
+    let bytes: usize = schema::DEFINITION_FIELDS
+        .iter()
+        .flat_map(|field| entry.values(field))
+        .map(str::len)
+        .sum();
+    if bytes > MAX_TOOL_BYTES {
+        return None;
+    }
     let mut tool = Map::new();
     for field in schema::DEFINITION_FIELDS {
         let mut values = entry.values(field);
@@ -95,19 +135,24 @@ fn definition(entry: &RawObject<'_>) -> Option<Value> {
 /// itself; a repeated name refuses the list, because a member's decision about that name could
 /// not say which tool it means.
 pub fn list_tools<T: AsRef<str>>(messages: &[T]) -> Result<Value, CryptoError> {
-    if messages.is_empty() {
-        return Err(CryptoError::InvalidProfile);
+    let bytes: usize = messages.iter().map(|message| message.as_ref().len()).sum();
+    if messages.len() > MAX_RESPONSES || bytes > MAX_RESPONSE_BYTES {
+        return Err(CryptoError::McpCatalogTooLarge);
     }
+    let last = messages
+        .len()
+        .checked_sub(1)
+        .ok_or(CryptoError::InvalidProfile)?;
     let mut names = BTreeSet::new();
     let mut tools = Vec::new();
     let mut skipped: u32 = 0;
-    for message in messages {
-        for entry in entries(message.as_ref()).ok_or(CryptoError::InvalidProfile)? {
+    for (index, message) in messages.iter().enumerate() {
+        for entry in entries(message.as_ref(), index == last)? {
             let object = RawObject::parse(entry.get());
             let own_names: BTreeSet<String> = object
                 .iter()
                 .flat_map(|object| object.values("name"))
-                .filter_map(|name| serde_json::from_str(name).ok())
+                .filter_map(text)
                 .collect();
             for name in own_names {
                 if !names.insert(name) {

@@ -382,9 +382,21 @@ fn every_client_lists_the_same_tools() {
     .unwrap();
     for vector in items(&lists, "/cases") {
         let name = vector["name"].as_str().unwrap();
-        let messages: Vec<&str> = items(vector, "/messages")
+        let messages: Vec<String> = items(vector, "/messages")
             .iter()
-            .map(|message| message.as_str().unwrap())
+            .map(|message| {
+                let message = message.as_str().unwrap();
+                vector.get("fill").map_or_else(
+                    || message.to_owned(),
+                    |fill| {
+                        let count = usize::try_from(fill["count"].as_u64().unwrap()).unwrap();
+                        message.replace(
+                            fill["marker"].as_str().unwrap(),
+                            &fill["text"].as_str().unwrap().repeat(count),
+                        )
+                    },
+                )
+            })
             .collect();
         let result = list_tools(&messages);
         match vector["error"].as_str() {

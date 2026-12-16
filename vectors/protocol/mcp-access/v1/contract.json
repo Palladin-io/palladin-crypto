@@ -125,11 +125,15 @@
       "input": "the raw JSON texts of the JSON-RPC responses to tools/list, one per page, never parsed values",
       "output": "{ tools, skippedToolCount }; tools in the order of the server, each with exactly the six definition members",
       "users": "the runtime, every member client and every producer of a catalog; nobody filters or measures tools on their own",
-      "listErrors": ["no response", "a response without exactly one result.tools array", "one readable name in two entries, checked before anything is skipped and also for names outside namePattern; every name key of an entry counts"],
+      "responseBytes": 8388608,
+      "maximumResponses": 100,
+      "toolBytes": 262144,
+      "sizes": "UTF-8 bytes; responseBytes is the sum of all responses and is checked before any parsing; toolBytes is the sum of the raw values of the six members of one entry, checked before they are parsed",
+      "listErrors": ["no response", "a response without exactly one result.tools array", "an error member other than null, also next to a result", "a resultType other than complete", "a nextCursor other than null in the last response, or one that is not a string in an earlier response", "a repeated result, error, tools, resultType or nextCursor key", "one readable name in two entries, checked before anything is skipped and also for names outside namePattern; every name key of an entry counts"],
       "ignored": "members of an entry other than the six",
-      "skipped": ["an entry that is not an object", "a repeated definition member, or a repeated key inside one", "a name outside namePattern", "a title or description that is neither a string nor null", "a schema or annotations that are neither an object nor null", "a member that cannot be read: more than readableDepth levels, an unpaired surrogate or a number outside IEEE 754", "annotations over annotationsBytes in RFC 8785 or over maximumDepth"],
+      "skipped": ["an entry that is not an object", "a repeated definition member, or a repeated key inside one", "a name outside namePattern", "members over toolBytes", "a title or description that is neither a string nor null", "a schema or annotations that are neither an object nor null", "a member that cannot be read: more than readableDepth levels, an unpaired surrogate or a number outside IEEE 754", "annotations over annotationsBytes in RFC 8785 or over maximumDepth"],
       "readableDepth": 124,
-      "tooLarge": "more than maximumTools after skipping is mcp-catalog-too-large",
+      "tooLarge": "over responseBytes or maximumResponses, or more than maximumTools after skipping, is mcp-catalog-too-large; a client that stops paging at a limit reports the same and never passes on a part of the list",
       "skippedToolCount": "u32, shown to the member; in neither catalogRef nor approvedToolsDigest"
     },
     "catalog": {

@@ -274,8 +274,18 @@ void main() {
   final lists = readVector('protocol/mcp-access/v1/tools-list.json');
   for (final vector in vectors(lists['cases'])) {
     test('lists the tools of ${vector['name']}', () {
-      String list() =>
-          mcpListTools(messages: (vector['messages'] as List).cast<String>());
+      final fill = vector['fill'];
+      final messages = [
+        for (final message in (vector['messages'] as List).cast<String>())
+          if (fill == null)
+            message
+          else
+            message.replaceAll(
+              fill['marker'] as String,
+              (fill['text'] as String) * (fill['count'] as int),
+            ),
+      ];
+      String list() => mcpListTools(messages: messages);
       if (vector['error'] != null) {
         final limit = vector['error'] == 'mcp-catalog-too-large';
         expect(
