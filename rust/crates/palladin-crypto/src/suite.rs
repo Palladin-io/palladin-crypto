@@ -40,6 +40,11 @@ pub enum EnvelopePurpose {
     EntryDekByVaultKey = 8,
     EncryptedReason = 9,
     GrantPayload = 10,
+    McpTokenState = 11,
+    McpCatalog = 12,
+    McpToolPolicy = 13,
+    McpCatalogProposal = 14,
+    McpGrantScope = 15,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -351,6 +356,17 @@ fn validate_descriptor(descriptor: &EnvelopeDescriptor) -> Result<(), CryptoErro
         ) => actual_scope == SCOPE_ORGANIZATION | SCOPE_VAULT,
         (EnvelopePurpose::MemberIndex | EnvelopePurpose::AgentDiscovery, EnvelopeBinding::None) => {
             actual_scope == entry_scope
+        }
+        (
+            EnvelopePurpose::McpTokenState
+            | EnvelopePurpose::McpCatalog
+            | EnvelopePurpose::McpToolPolicy
+            | EnvelopePurpose::McpCatalogProposal,
+            EnvelopeBinding::None,
+        ) => actual_scope == entry_scope && descriptor.member_key_generation.is_none(),
+        (EnvelopePurpose::McpGrantScope, EnvelopeBinding::None) => {
+            actual_scope == entry_scope | SCOPE_GRANT_OR_REQUEST
+                && descriptor.member_key_generation.is_none()
         }
         (EnvelopePurpose::MemberSecret, EnvelopeBinding::MemberSecret { .. })
         | (EnvelopePurpose::EntryDekByVaultKey, EnvelopeBinding::VaultKey { .. }) => {

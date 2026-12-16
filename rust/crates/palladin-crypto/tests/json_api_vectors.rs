@@ -89,7 +89,7 @@ fn key_wrapper_vectors() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 74);
+    assert_eq!(checked, 75);
 }
 
 #[test]

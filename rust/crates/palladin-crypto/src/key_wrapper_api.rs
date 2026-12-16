@@ -110,7 +110,7 @@ fn suite_of(id: &Value) -> Option<WrapperSuite> {
 
 fn suite_allows(suite: WrapperSuite, purpose: u16) -> bool {
     match suite {
-        WrapperSuite::XWingV1 => (1..=10).contains(&purpose),
+        WrapperSuite::XWingV1 => (1..=11).contains(&purpose),
         WrapperSuite::X25519SealedBoxV1 => (1..=9).contains(&purpose),
     }
 }
@@ -130,7 +130,7 @@ fn purpose_rule(purpose: u16) -> (u16, &'static [u16], &'static str, bool) {
         3 => (31, &[4], "optional", true),
         4 => (31, &[1], "optional", true),
         5 => (27, &[1], "forbidden", false),
-        6 => (31, &[1], "forbidden", true),
+        6 | 11 => (31, &[1], "forbidden", true),
         7 => (25, &[1, 6], "forbidden", true),
         _ => (33, &[5], "forbidden", false),
     }
@@ -159,7 +159,7 @@ fn resolve(
     }
     let purpose = u16::try_from(purpose_value)
         .ok()
-        .filter(|purpose| (1..=10).contains(purpose))
+        .filter(|purpose| (1..=11).contains(purpose))
         .ok_or(KeyWrapperCode::UnsupportedPurpose)?;
     if !suite_allows(suite, purpose) {
         return Err(KeyWrapperCode::SuiteNotAllowedForPurpose);

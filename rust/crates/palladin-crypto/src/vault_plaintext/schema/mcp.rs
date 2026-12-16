@@ -1,0 +1,524 @@
+//! palladin-protocol `contracts/mcp-access/v1`: the content of an `mcp` Entry and the documents
+//! encrypted under its state and catalog keys.
+
+use url::{Host, Url};
+
+use super::{
+    Checked, Map, PlaintextError, Value, array, boolean, custom_fields, ensure, fail,
+    is_canonical_uuid, is_nfc, js_length, literal, nfc, nullable, one_of, safe_integer, strict,
+    string, value_any, value_text,
+};
+use crate::submission::is_instant;
+
+const MAX_URL_BYTES: usize = 2048;
+const MAX_EXTRA_HEADERS: usize = 16;
+const MAX_TOOLS: usize = 1000;
+const MAX_REMOVED_TOOLS: usize = 500;
+const MAX_DESCRIPTION_BYTES: usize = 8192;
+const FORBIDDEN_HEADERS: [&str; 6] = [
+    "host",
+    "accept",
+    "cookie",
+    "connection",
+    "transfer-encoding",
+    "origin",
+];
+const FORBIDDEN_HEADER_PREFIXES: [&str; 2] = ["content-", "mcp-"];
+pub(super) const DISCOVERY_FIELDS: [&str; 3] = ["mcp.authKind", "mcp.catalogKey", "mcp.host"];
+
+/// The ASCII hostname of a public HTTPS URL without userinfo or fragment.
+fn public_https_host(text: &str) -> Option<String> {
+    let absolute = text
+        .get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"));
+    if !absolute
+        || text.len() > MAX_URL_BYTES
+        || !is_nfc(text)
+        || text.contains('#')
+        || text.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return None;
+    }
+    let url = Url::parse(text).ok()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let Some(Host::Domain(host)) = url.host() else {
+        return None;
+    };
+    let name = host.trim_end_matches('.');
+    let local = name == "localhost"
+        || [".localhost", ".local", ".internal"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix));
+    (!local).then(|| host.to_owned())
+}
+
+fn https_url(value: &Value) -> Checked {
+    ensure(public_https_host(string(value)?).is_some())
+}
+
+pub(crate) fn server(value: &Value) -> Checked {
+    let object = strict(value, &["url", "host"], &[])?;
+    ensure(public_https_host(string(&object["url"])?).as_deref() == object["host"].as_str())
+}
+
+fn is_token(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+}
+
+fn header_name(value: &Value) -> Checked {
+    let name = string(value)?.to_ascii_lowercase();
+    ensure(
+        is_token(&name)
+            && !FORBIDDEN_HEADERS.contains(&name.as_str())
+            && !FORBIDDEN_HEADER_PREFIXES
+                .iter()
+                .any(|prefix| name.starts_with(prefix)),
+    )
+}
+
+/// A header value may hold any text except the control characters that could end the header.
+fn header_value(value: &Value) -> Checked {
+    ensure(string(value)?.chars().all(|c| c == '\t' || !c.is_control()))
+}
+
+/// Sorted, unique RFC 6749 scope tokens.
+fn scopes(value: &Value) -> Checked {
+    let scopes = array(value)?
+        .iter()
+        .map(string)
+        .collect::<Result<Vec<_>, _>>()?;
+    let valid = scopes.iter().all(|scope| {
+        !scope.is_empty()
+            && scope
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() && byte != b'"' && byte != b'\\')
+    });
+    ensure(valid && strictly_ascending(&scopes))
+}
+
+fn strictly_ascending(values: &[&str]) -> bool {
+    values
+        .windows(2)
+        .all(|pair| pair[0].as_bytes() < pair[1].as_bytes())
+}
+
+fn non_empty(value: &Value) -> Checked {
+    value_text(value, 1, usize::MAX)
+}
+
+fn canonical_uuid(value: &Value) -> Checked {
+    ensure(string(value).is_ok_and(is_canonical_uuid))
+}
+
+fn key_bytes(value: &Value) -> Checked {
+    ensure(
+        crate::encoding::from_base64_url(string(value)?, Some(32))
+            .is_ok_and(|bytes| zeroize::Zeroizing::new(bytes).len() == 32),
+    )
+}
+
+fn instant(value: &Value) -> Checked {
+    let text = string(value)?;
+    // Vault protocol 2 writes one instant in exactly one way: no trailing zero in the fraction.
+    ensure(is_instant(text) && !(text.contains('.') && text.ends_with("0Z")))
+}
+
+/// Where the API key of an `auth.kind: "header"` server is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeaderSecret {
+    /// `keyEntryId` names the Key Entry (MemberSecret).
+    KeyEntry,
+    /// `keyEntryId` and the key itself as `secret` (McpAccess package).
+    KeyEntryAndValue,
+    /// Neither: the submission carries the key as `apiKey`.
+    Separate,
+}
+
+/// `auth` and the `extraHeaders` allowed next to it.
+pub(crate) fn auth_and_headers(
+    auth: &Value,
+    extra_headers: &Value,
+    secret: HeaderSecret,
+) -> Checked {
+    let reserved = match auth.get("kind").and_then(Value::as_str) {
+        Some("oauth") => {
+            let object = strict(
+                auth,
+                &[
+                    "kind",
+                    "issuer",
+                    "resource",
+                    "scopes",
+                    "preRegisteredClient",
+                    "subject",
+                    "accountLabel",
+                ],
+                &[],
+            )?;
+            https_url(&object["issuer"])?;
+            https_url(&object["resource"])?;
+            scopes(&object["scopes"])?;
+            nullable(&object["preRegisteredClient"], |client| {
+                let client = strict(
+                    client,
+                    &["clientId", "clientSecret", "tokenEndpointAuthMethod"],
+                    &[],
+                )?;
+                non_empty(&client["clientId"])?;
+                nullable(&client["clientSecret"], non_empty)?;
+                nfc(&client["tokenEndpointAuthMethod"], 1, 64)
+            })?;
+            nullable(&object["subject"], non_empty)?;
+            nullable(&object["accountLabel"], |label| nfc(label, 1, 256))?;
+            "authorization".to_owned()
+        }
+        Some("header") => {
+            let mut required = vec!["kind", "headerName", "prefix"];
+            match secret {
+                HeaderSecret::KeyEntry => required.push("keyEntryId"),
+                HeaderSecret::KeyEntryAndValue => required.extend(["keyEntryId", "secret"]),
+                HeaderSecret::Separate => {}
+            }
+            let object = strict(auth, &required, &[])?;
+            header_name(&object["headerName"])?;
+            header_value(&object["prefix"])?;
+            object.get("keyEntryId").map_or(Ok(()), canonical_uuid)?;
+            if let Some(secret) = object.get("secret") {
+                api_key(secret)?;
+            }
+            string(&object["headerName"])?.to_ascii_lowercase()
+        }
+        _ => return fail(),
+    };
+    let headers = array(extra_headers)?;
+    ensure(headers.len() <= MAX_EXTRA_HEADERS)?;
+    let mut names = std::collections::BTreeSet::from([reserved]);
+    headers.iter().try_for_each(|header| {
+        let header = strict(header, &["name", "value"], &[])?;
+        header_name(&header["name"])?;
+        header_value(&header["value"])?;
+        ensure(names.insert(string(&header["name"])?.to_ascii_lowercase()))
+    })
+}
+
+/// An API key that can be sent as a header value.
+pub(crate) fn api_key(value: &Value) -> Checked {
+    non_empty(value)?;
+    header_value(value)
+}
+
+pub(crate) fn state_key(value: &Value) -> Checked {
+    let object = strict(value, &["version", "value"], &[])?;
+    ensure(
+        safe_integer(&object["version"])
+            .is_some_and(|version| version > 0 && u32::try_from(version).is_ok()),
+    )?;
+    key_bytes(&object["value"])
+}
+
+pub(crate) fn catalog_key(value: &Value) -> Checked {
+    key_bytes(&strict(value, &["value"], &[])?["value"])
+}
+
+pub(crate) fn sign_in_entry_id(value: &Value) -> Checked {
+    nullable(value, canonical_uuid)
+}
+
+pub(super) fn content(value: &Value) -> Checked {
+    let object = strict(
+        value,
+        &[
+            "server",
+            "auth",
+            "extraHeaders",
+            "stateKey",
+            "catalogKey",
+            "signInEntryId",
+            "notes",
+            "customFields",
+        ],
+        &[],
+    )?;
+    server(&object["server"])?;
+    auth_and_headers(
+        &object["auth"],
+        &object["extraHeaders"],
+        HeaderSecret::KeyEntry,
+    )?;
+    state_key(&object["stateKey"])?;
+    catalog_key(&object["catalogKey"])?;
+    sign_in_entry_id(&object["signInEntryId"])?;
+    nullable(&object["notes"], value_any)?;
+    custom_fields(&object["customFields"])
+}
+
+/// The catalog key and host reach Agents exactly when the Entry is discoverable; AgentDiscovery
+/// carries those three fields and nothing else.
+pub(super) fn field_access(secret: &Value) -> Checked {
+    let discovery = if secret["discoverable"] == true {
+        "discovery"
+    } else {
+        "never"
+    };
+    let access = secret["agentFieldAccess"]
+        .as_object()
+        .ok_or(PlaintextError::Schema)?;
+    for (field, mode) in access {
+        let allowed = match field.as_str() {
+            field if DISCOVERY_FIELDS.contains(&field) => mode == discovery,
+            "agentLabel" | "entryType" | "mcp.connection" => true,
+            _ => mode == "never",
+        };
+        if !allowed {
+            return Err(PlaintextError::UnsafeAccess(field.clone()));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn member_index(index: &Map<String, Value>) -> Checked {
+    if index["entryType"] != "mcp" {
+        return Ok(());
+    }
+    ensure(index["username"].is_null())?;
+    nfc(&index["urlDomain"], 1, 253)
+}
+
+pub(super) fn agent_discovery(discovery: &Map<String, Value>) -> Checked {
+    if discovery["entryType"] != "mcp" {
+        return Ok(());
+    }
+    let fields = array(&discovery["fields"])?;
+    ensure(
+        array(&discovery["capabilities"])?.is_empty()
+            && !discovery.contains_key("execution")
+            && fields
+                .iter()
+                .map(|field| field["id"].as_str())
+                .eq(DISCOVERY_FIELDS.map(Some)),
+    )?;
+    one_of(&fields[0]["value"], &["header", "oauth"])?;
+    key_bytes(&fields[1]["value"])?;
+    nfc(&fields[2]["value"], 1, 253)
+}
+
+pub(crate) fn token_state(value: &Value) -> Checked {
+    let object = strict(
+        value,
+        &[
+            "schema",
+            "issuer",
+            "clientId",
+            "clientSecret",
+            "accessToken",
+            "accessTokenExpiresAt",
+            "refreshToken",
+            "refreshTokenExpiresAt",
+            "obtainedAt",
+            "scopes",
+            "subject",
+        ],
+        &[],
+    )?;
+    literal(&object["schema"], "palladin.mcp-token-state.v1")?;
+    https_url(&object["issuer"])?;
+    non_empty(&object["clientId"])?;
+    nullable(&object["clientSecret"], non_empty)?;
+    api_key(&object["accessToken"])?;
+    nullable(&object["accessTokenExpiresAt"], instant)?;
+    nullable(&object["refreshToken"], non_empty)?;
+    nullable(&object["refreshTokenExpiresAt"], instant)?;
+    instant(&object["obtainedAt"])?;
+    scopes(&object["scopes"])?;
+    nullable(&object["subject"], non_empty)
+}
+
+fn tool_name(value: &Value) -> Result<&str, PlaintextError> {
+    let name = string(value)?;
+    ensure(
+        (1..=128).contains(&name.len())
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte)),
+    )?;
+    Ok(name)
+}
+
+fn object_or_null(value: &Value) -> Checked {
+    ensure(value.is_null() || value.is_object())
+}
+
+/// Titles, descriptions, schemas and annotations are the MCP server's own text, kept byte for
+/// byte: normalizing them would change `toolDigest`.
+fn definition<'a>(value: &'a Value, additional: &[&str]) -> Result<&'a str, PlaintextError> {
+    let required = [
+        &[
+            "name",
+            "title",
+            "description",
+            "inputSchema",
+            "outputSchema",
+            "annotations",
+        ],
+        additional,
+    ]
+    .concat();
+    let object = strict(value, &required, &[])?;
+    nullable(&object["title"], value_any)?;
+    ensure(string(&object["description"])?.len() <= MAX_DESCRIPTION_BYTES)?;
+    for field in ["inputSchema", "outputSchema", "annotations"] {
+        object_or_null(&object[field])?;
+    }
+    boolean(&object["schemaOmitted"])?;
+    ensure(object["schemaOmitted"] == false || object["inputSchema"].is_null())?;
+    tool_name(&object["name"])
+}
+
+fn catalog_tool(value: &Value) -> Result<&str, PlaintextError> {
+    let name = definition(value, &["toolDigest", "schemaOmitted", "change"])?;
+    key_bytes(&value["toolDigest"])?;
+    nullable(&value["change"], |change| {
+        let change = strict(change, &["kind", "at"], &[])?;
+        one_of(&change["kind"], &["added", "changed"])?;
+        instant(&change["at"])
+    })?;
+    Ok(name)
+}
+
+/// The catalog and its proposal; `catalogRef` is recomputed by the caller, which holds the key.
+pub(crate) fn catalog(value: &Value) -> Checked {
+    let object = strict(
+        value,
+        &[
+            "schema",
+            "catalogRef",
+            "protocolVersion",
+            "tools",
+            "removedTools",
+        ],
+        &[],
+    )?;
+    literal(&object["schema"], "palladin.mcp-catalog.v1")?;
+    key_bytes(&object["catalogRef"])?;
+    nfc(&object["protocolVersion"], 1, 64)?;
+    let tools = array(&object["tools"])?
+        .iter()
+        .map(catalog_tool)
+        .collect::<Result<Vec<_>, _>>()?;
+    ensure(tools.len() <= MAX_TOOLS && strictly_ascending(&tools))?;
+    let removed = array(&object["removedTools"])?;
+    ensure(removed.len() <= MAX_REMOVED_TOOLS)?;
+    removed.iter().try_for_each(|removed| {
+        let removed = strict(removed, &["name", "at"], &[])?;
+        tool_name(&removed["name"])?;
+        instant(&removed["at"])
+    })
+}
+
+pub(crate) fn tool_policy(value: &Value) -> Checked {
+    let object = strict(
+        value,
+        &[
+            "schema",
+            "autoApproveToolChanges",
+            "agentsCanReconnect",
+            "approvedCatalogRef",
+            "classifications",
+        ],
+        &[],
+    )?;
+    literal(&object["schema"], "palladin.mcp-tool-policy.v1")?;
+    boolean(&object["autoApproveToolChanges"])?;
+    boolean(&object["agentsCanReconnect"])?;
+    if object["autoApproveToolChanges"] == true {
+        ensure(object["approvedCatalogRef"].is_null())?;
+    } else {
+        key_bytes(&object["approvedCatalogRef"])?;
+    }
+    let tools = array(&object["classifications"])?
+        .iter()
+        .map(|item| {
+            let item = strict(item, &["tool", "access"], &[])?;
+            one_of(&item["access"], &["read", "write", "destructive"])?;
+            tool_name(&item["tool"])
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    ensure(strictly_ascending(&tools))
+}
+
+pub(crate) fn grant_scope(value: &Value) -> Checked {
+    let object = strict(value, &["schema", "kind"], &["tools"])?;
+    literal(&object["schema"], "palladin.mcp-grant-scope.v1")?;
+    scope_tools(object)
+}
+
+/// `{ kind, tools? }`, as a package payload and an access reason carry it.
+pub(crate) fn scope(value: &Value) -> Checked {
+    scope_tools(strict(value, &["kind"], &["tools"])?)
+}
+
+fn scope_tools(object: &Map<String, Value>) -> Checked {
+    one_of(
+        &object["kind"],
+        &["all", "readOnly", "readWrite", "selected"],
+    )?;
+    let Some(tools) = object.get("tools") else {
+        return ensure(object["kind"] != "selected");
+    };
+    let tools = array(tools)?
+        .iter()
+        .map(tool_name)
+        .collect::<Result<Vec<_>, _>>()?;
+    ensure(
+        object["kind"] == "selected"
+            && (1..=MAX_TOOLS).contains(&tools.len())
+            && strictly_ascending(&tools),
+    )
+}
+
+/// `content` of `palladin.agent-submission-payload.v3`. The approver creates the state and
+/// catalog keys, so the proposed catalog carries plain definitions without keyed references.
+pub(crate) fn submission_content(value: &Value) -> Checked {
+    let object = strict(
+        value,
+        &["server", "auth", "extraHeaders", "signInEntryId", "catalog"],
+        &["apiKey", "tokenState"],
+    )?;
+    server(&object["server"])?;
+    auth_and_headers(
+        &object["auth"],
+        &object["extraHeaders"],
+        HeaderSecret::Separate,
+    )?;
+    ensure(object["signInEntryId"].is_null())?;
+    let header = object["auth"]["kind"] == "header";
+    ensure(object.contains_key("apiKey") == header)?;
+    if let Some(key) = object.get("apiKey") {
+        api_key(&strict(key, &["value"], &[])?["value"])?;
+    }
+    if let Some(state) = object.get("tokenState") {
+        ensure(!header)?;
+        token_state(state)?;
+        ensure(state["issuer"] == object["auth"]["issuer"])?;
+    }
+    let catalog = strict(&object["catalog"], &["protocolVersion", "tools"], &[])?;
+    nfc(&catalog["protocolVersion"], 1, 64)?;
+    let tools = array(&catalog["tools"])?
+        .iter()
+        .map(|tool| definition(tool, &["schemaOmitted"]))
+        .collect::<Result<Vec<_>, _>>()?;
+    ensure(tools.len() <= MAX_TOOLS && strictly_ascending(&tools))
+}
+
+/// The reason text of an access request, with the limit of the existing reason contract.
+pub(crate) fn access_reason(value: &Value) -> Checked {
+    let object = strict(value, &["reason", "mcpScope"], &[])?;
+    let length = js_length(string(&object["reason"])?);
+    ensure((1..=4096).contains(&length))?;
+    scope(&object["mcpScope"])
+}

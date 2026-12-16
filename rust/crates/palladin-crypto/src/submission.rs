@@ -19,10 +19,13 @@ use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
 mod v2;
+mod v3;
 pub use v2::{
     OpenedSubmissionV2, SubmissionContentV2, SubmissionCustomFieldV2, build_agent_submission_v2,
     open_agent_submission_v2,
 };
+pub use v3::build_agent_submission_v3;
+pub(crate) use v3::payload_shape_v3;
 
 use crate::{
     AgentEncryptionKeys, AgentSigningAuthority, AgentSigningIdentity, DecryptedCredential,
@@ -63,7 +66,7 @@ const NOTES_MAX_BYTES: usize = 8192;
 const PAYLOAD_PLAINTEXT_MAX_BYTES: usize = 32_768;
 /// Decoding bound for hostile input; anything above the contract limit is rejected as too large.
 const MAX_TRANSPORT_PAYLOAD_BYTES: usize = 1024 * 1024;
-const MAX_ENCODED_PAYLOAD_BYTES: usize = PAYLOAD_PLAINTEXT_MAX_BYTES + NONCE_BYTES + TAG_BYTES;
+const MCP_PAYLOAD_PLAINTEXT_MAX_BYTES: usize = 262_144;
 
 const TRANSPORT_FIELDS: [&str; 20] = [
     "schema",
@@ -267,13 +270,22 @@ impl SubmissionKind {
 pub enum SubmissionEntryType {
     Key,
     Credential,
+    Mcp,
 }
 
 impl SubmissionEntryType {
+    const fn maximum_plaintext_bytes(self) -> usize {
+        match self {
+            Self::Key | Self::Credential => PAYLOAD_PLAINTEXT_MAX_BYTES,
+            Self::Mcp => MCP_PAYLOAD_PLAINTEXT_MAX_BYTES,
+        }
+    }
+
     const fn wire(self) -> u64 {
         match self {
             Self::Key => 0,
             Self::Credential => 1,
+            Self::Mcp => 5,
         }
     }
 
@@ -282,6 +294,7 @@ impl SubmissionEntryType {
         match self {
             Self::Key => "key",
             Self::Credential => "credential",
+            Self::Mcp => "mcp",
         }
     }
 }
@@ -449,6 +462,15 @@ impl AgentEntrySubmission {
         let (agent_suite, approver_suite) =
             wrapped_dek_suites.unwrap_or((WrapperSuite::LEGACY, WrapperSuite::LEGACY));
         let identity = identity_from_object(object)?;
+        if identity.entry_type == SubmissionEntryType::Mcp {
+            // An MCP server is proposed as a new Entry, in the hybrid format only.
+            if !hybrid {
+                return Err(SubmissionError::UnsupportedEntryType);
+            }
+            if identity.kind() != SubmissionKind::New {
+                return Err(SubmissionError::InvalidTarget);
+            }
+        }
         let submission_revision = positive_decimal(object, "submissionRevision")?;
         let agent_access_epoch = positive_decimal(object, "agentAccessEpoch")?;
         let approver_manifest_revision = positive_decimal(object, "approverManifestRevision")?;
@@ -478,7 +500,9 @@ impl AgentEntrySubmission {
             return Err(SubmissionError::InvalidField);
         }
         // Larger ciphertext cannot hold a plaintext within the contract limit.
-        if encoded_payload.len() > MAX_ENCODED_PAYLOAD_BYTES {
+        if encoded_payload.len()
+            > identity.entry_type.maximum_plaintext_bytes() + NONCE_BYTES + TAG_BYTES
+        {
             return Err(SubmissionError::FieldTooLarge);
         }
         Ok(Self {
@@ -766,6 +790,7 @@ impl SubmissionContent {
                 (&["password"], &["username", "url", "notes"])
             }
             (_, SubmissionEntryType::Key) => (&["value"], &["url", "notes"]),
+            (_, SubmissionEntryType::Mcp) => return Err(SubmissionError::UnsupportedEntryType),
         };
         check_fields(object, required, optional)?;
         for (key, value) in object {
@@ -802,6 +827,7 @@ impl SubmissionContent {
                 url,
                 notes,
             },
+            SubmissionEntryType::Mcp => return Err(SubmissionError::UnsupportedEntryType),
         })
     }
 }
@@ -1244,12 +1270,20 @@ pub fn build_agent_submission(
     if plaintext.len() > PAYLOAD_PLAINTEXT_MAX_BYTES {
         return Err(SubmissionError::InvalidInput);
     }
+    seal_first_revision(context, &plaintext)
+}
+
+/// Encrypts a validated plaintext under a fresh DEK and nonce as submission revision 1.
+fn seal_first_revision(
+    context: &SubmissionBuildContext<'_>,
+    plaintext: &[u8],
+) -> Result<AgentEntrySubmission, SubmissionError> {
     let mut dek = Zeroizing::new([0_u8; 32]);
     let mut nonce = [0_u8; NONCE_BYTES];
     getrandom::fill(dek.as_mut()).map_err(|_| SubmissionError::RandomGenerationFailed)?;
     getrandom::fill(&mut nonce).map_err(|_| SubmissionError::RandomGenerationFailed)?;
     let dek = SecretBox::new(Box::new(*dek));
-    let encoded_payload = encrypt_payload(&context.identity, &dek, &nonce, plaintext.as_slice())?;
+    let encoded_payload = encrypt_payload(&context.identity, &dek, &nonce, plaintext)?;
     seal_revision(
         context.identity.clone(),
         encoded_payload,
@@ -1372,7 +1406,7 @@ fn decrypt_submission_payload(
             )
             .map_err(|_| SubmissionError::PayloadAuthFailed)?,
     );
-    if plaintext.len() > PAYLOAD_PLAINTEXT_MAX_BYTES {
+    if plaintext.len() > submission.identity.entry_type.maximum_plaintext_bytes() {
         return Err(SubmissionError::FieldTooLarge);
     }
     serde_json::from_slice(&plaintext).map_err(|_| SubmissionError::InvalidField)
@@ -1542,6 +1576,7 @@ fn identity_from_object(
     let entry_type = match object.get("entryType").and_then(Value::as_u64) {
         Some(0) => SubmissionEntryType::Key,
         Some(1) => SubmissionEntryType::Credential,
+        Some(5) => SubmissionEntryType::Mcp,
         _ => return Err(SubmissionError::UnsupportedEntryType),
     };
     let target = match kind {
@@ -2016,7 +2051,12 @@ pub mod test_vectors {
         let manifest = OrganizationApproverManifest::from_value(approver_manifest)?;
         let approver = verify_approver_manifest_chain(&[manifest], identity.organization_id, None)?
             .ok_or(SubmissionError::InvalidInput)?;
-        let mut payload = json!({ "schema": PAYLOAD_SCHEMA, "identity": identity.to_value(), "content": content });
+        let schema = match identity.entry_type {
+            SubmissionEntryType::Mcp => v3::SCHEMA_V3,
+            SubmissionEntryType::Key | SubmissionEntryType::Credential => PAYLOAD_SCHEMA,
+        };
+        let mut payload =
+            json!({ "schema": schema, "identity": identity.to_value(), "content": content });
         if let (Some(label), Value::Object(object)) = (label, &mut payload) {
             object.insert("label".into(), json!(label));
         }

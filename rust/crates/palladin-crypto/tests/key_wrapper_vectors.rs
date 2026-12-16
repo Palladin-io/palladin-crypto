@@ -190,11 +190,11 @@ fn vendored_contract_files_match_pinned_digests() {
     let digest = |bytes: &str| hex::encode(Sha256::digest(bytes.as_bytes()));
     assert_eq!(
         digest(REGISTRY),
-        "8075b416878e6d6f86bf9a2f6809fa23e19188f3b04f030753078b4f19f9039c"
+        "d88a0b2bc42327ebf9b74e0cf532f453421cb0f2c5ea054a9ddd8a9e2d538ee2"
     );
     assert_eq!(
         digest(VECTORS),
-        "a404e632895f299a0388bd8b1dd3c66fb61906aa2ed7990731adc3d44d4375aa"
+        "9e7b296c7fe7aef90a2a3606d5784452e527067caa63c555df0d77ffa4e223f1"
     );
     assert_eq!(
         digest(XWING_SUITE),
@@ -253,7 +253,7 @@ fn every_positive_vector_opens_and_active_suites_round_trip() {
     let vectors: Value = serde_json::from_str(VECTORS).expect("vectors");
     let positives = vectors["positive"].as_array().expect("positive");
     let legacy = vectors["legacy"].as_array().expect("legacy");
-    assert_eq!(positives.len(), 21);
+    assert_eq!(positives.len(), 22);
     for vector in positives.iter().chain(legacy) {
         let name = vector["name"].as_str().expect("name");
         let opened = open(vector).unwrap_or_else(|error| panic!("{name}: {error}"));

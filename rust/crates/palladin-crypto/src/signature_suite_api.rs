@@ -154,7 +154,7 @@ pub fn sign_with_suite_with_randomness(
     )
 }
 
-fn sign_with_suite_inner(
+pub(crate) fn sign_with_suite_inner(
     suite_id: &Value,
     private_key: &[u8],
     context: &Value,

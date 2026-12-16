@@ -387,6 +387,9 @@ fn raw_field_value<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> 
             secret.0.get(id)
         }
         "notes" => content(secret).get("notes"),
+        "mcp.authKind" => content(secret).get("auth")?.get("kind"),
+        "mcp.catalogKey" => content(secret).get("catalogKey")?.get("value"),
+        "mcp.host" => content(secret).get("server")?.get("host"),
         custom if custom.starts_with("custom:") => {
             custom_field(secret, custom).map(|field| &field["value"])
         }
@@ -432,12 +435,13 @@ pub fn project_member_index(secret: &MemberSecret) -> Result<VaultJson, Plaintex
         .map(|field| json!({ "id": field["id"], "label": field["label"], "value": field["value"] }))
         .collect();
     let mut custom_index = Sensitive(Value::Array(custom_index));
+    let content = content(secret);
     let (username, url_domain) = match entry_type(secret) {
-        "credential" => ("username", "urlDomain"),
-        "passkey" => ("username", "rpId"),
-        _ => ("", ""),
+        "credential" => (content["username"].clone(), content["urlDomain"].clone()),
+        "passkey" => (content["username"].clone(), content["rpId"].clone()),
+        "mcp" => (Value::Null, content["server"]["host"].clone()),
+        _ => (Value::Null, Value::Null),
     };
-    let site = |field: &str| content(secret).get(field).cloned().unwrap_or(Value::Null);
     let mut index = Sensitive(json!({
         "schema": "palladin.member-index.v1",
         "entryType": secret.field("entryType"),
@@ -445,8 +449,8 @@ pub fn project_member_index(secret: &MemberSecret) -> Result<VaultJson, Plaintex
         "description": secret.field("description"),
         "icon": secret.field("icon"),
         "color": secret.field("color"),
-        "username": site(username),
-        "urlDomain": site(url_domain),
+        "username": username,
+        "urlDomain": url_domain,
         "customIndex": custom_index.take(),
     }));
     validate_member_index(&mut index.0)?;
@@ -491,6 +495,7 @@ pub fn project_agent_discovery(secret: &MemberSecret) -> Result<Option<VaultJson
     let capabilities = match entry_type(secret) {
         "script" => json!(["exec"]),
         "creditCard" | "passkey" => json!(["inject"]),
+        "mcp" => json!([]),
         _ => json!(["get", "exec", "inject"]),
     };
     let mut discovery = Map::new();

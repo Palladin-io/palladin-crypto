@@ -1,0 +1,655 @@
+//! palladin-protocol `contracts/mcp-access/v1`: the objects encrypted under the MCP state and
+//! catalog keys (token state, catalog, tool policy, catalog proposal, member grant scope), the
+//! keyed references the server sees instead of names, and the shared tool scope rules.
+//!
+//! Every expected coordinate is the caller's [`McpObjectContext`], built from authenticated
+//! state. The descriptor inside an envelope is compared with it and never used as a source.
+
+use hmac::{Hmac, Mac};
+use palladin_crypto_primitives::{kdf, rng};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Number, Value, json};
+use sha2::Sha256;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::encoding::{from_base64_url, to_base64_url};
+use crate::vault_plaintext::PlaintextError;
+use crate::vault_plaintext::js::zeroize_json;
+use crate::vault_plaintext::schema::mcp as schema;
+use crate::{
+    CryptoError, EncodedSuitePayload, EnvelopeBinding, EnvelopeDescriptor, EnvelopePurpose,
+    EnvelopeScope, Fixed, PROTOCOL_VERSION, VAULT_XCHACHA_V1, XChaChaVaultSuite,
+};
+
+const REFERENCE_KEY_DOMAIN: &[u8] = b"PLDNMCPREF1";
+const TOOL_REF_DOMAIN: &[u8] = b"PLDNMCPTOOL1";
+const TOOL_DIGEST_DOMAIN: &[u8] = b"PLDNMCPDEF1";
+const CATALOG_REF_DOMAIN: &[u8] = b"PLDNMCPCAT1";
+const TOOL_REF_BYTES: usize = 16;
+const MAX_SUITE_PAYLOAD_BYTES: usize = 1024 * 1024;
+const TOOL_DEFINITION_FIELDS: [&str; 6] = [
+    "name",
+    "title",
+    "description",
+    "inputSchema",
+    "outputSchema",
+    "annotations",
+];
+
+/// A validated MCP document. Every string is wiped on drop and `Debug` shows no content.
+pub struct McpDocument(Value);
+
+impl McpDocument {
+    pub(crate) fn new(
+        value: Value,
+        check: impl FnOnce(&Value) -> Result<(), PlaintextError>,
+    ) -> Result<Self, CryptoError> {
+        let document = Self(value);
+        check(&document.0).map_err(|_| CryptoError::InvalidProfile)?;
+        Ok(document)
+    }
+
+    /// Plaintext must arrive in its only canonical encoding, so duplicate keys, unknown number
+    /// forms and reordered fields fail.
+    pub(crate) fn parse(
+        bytes: &[u8],
+        check: impl FnOnce(&Value) -> Result<(), PlaintextError>,
+    ) -> Result<Self, CryptoError> {
+        let document =
+            Self(serde_json::from_slice(bytes).map_err(|_| CryptoError::InvalidEncoding)?);
+        if document.canonical_bytes()?.as_slice() != bytes {
+            return Err(CryptoError::InvalidEncoding);
+        }
+        check(&document.0).map_err(|_| CryptoError::InvalidProfile)?;
+        Ok(document)
+    }
+
+    #[must_use]
+    pub fn as_value(&self) -> &Value {
+        &self.0
+    }
+
+    pub(crate) fn canonical_bytes(&self) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+        canonical(&self.0)
+    }
+}
+
+impl Drop for McpDocument {
+    fn drop(&mut self) {
+        zeroize_json(&mut self.0);
+    }
+}
+
+impl std::fmt::Debug for McpDocument {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("McpDocument([REDACTED])")
+    }
+}
+
+/// RFC 8785. Tool schemas hold arbitrary JSON numbers, so every number first takes the IEEE 754
+/// value a JavaScript client reads; otherwise two clients would digest one schema differently.
+pub(crate) fn canonical(value: &Value) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    let mut value = value.clone();
+    normalize_numbers(&mut value);
+    let encoded = serde_jcs::to_vec(&value).map(Zeroizing::new);
+    zeroize_json(&mut value);
+    encoded.map_err(|_| CryptoError::InvalidEncoding)
+}
+
+fn normalize_numbers(value: &mut Value) {
+    match value {
+        Value::Number(_) => {
+            if let Some(integer) = crate::vault_plaintext::js::safe_integer(value) {
+                *value = json!(integer);
+            } else if let Some(float) = value.as_f64().and_then(Number::from_f64) {
+                *value = Value::Number(float);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(normalize_numbers),
+        Value::Object(map) => map.values_mut().for_each(normalize_numbers),
+        _ => {}
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum McpObjectKind {
+    TokenState,
+    Catalog,
+    ToolPolicy,
+    CatalogProposal,
+    GrantScope,
+}
+
+impl McpObjectKind {
+    const fn purpose(self) -> EnvelopePurpose {
+        match self {
+            Self::TokenState => EnvelopePurpose::McpTokenState,
+            Self::Catalog => EnvelopePurpose::McpCatalog,
+            Self::ToolPolicy => EnvelopePurpose::McpToolPolicy,
+            Self::CatalogProposal => EnvelopePurpose::McpCatalogProposal,
+            Self::GrantScope => EnvelopePurpose::McpGrantScope,
+        }
+    }
+
+    /// The purpose name of the HTTP descriptor.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::TokenState => "mcpTokenState",
+            Self::Catalog => "mcpCatalog",
+            Self::ToolPolicy => "mcpToolPolicy",
+            Self::CatalogProposal => "mcpCatalogProposal",
+            Self::GrantScope => "mcpGrantScope",
+        }
+    }
+
+    const fn maximum_plaintext_bytes(self) -> usize {
+        match self {
+            Self::TokenState => 65_536,
+            Self::Catalog | Self::CatalogProposal => 1_000_000,
+            Self::ToolPolicy | Self::GrantScope => 262_144,
+        }
+    }
+
+    fn check(self, document: &Value) -> Result<(), PlaintextError> {
+        match self {
+            Self::TokenState => schema::token_state(document),
+            Self::Catalog | Self::CatalogProposal => schema::catalog(document),
+            Self::ToolPolicy => schema::tool_policy(document),
+            Self::GrantScope => schema::grant_scope(document),
+        }
+    }
+}
+
+/// The MCP Entry an object belongs to, from the caller's authenticated context and the route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct McpEntryScope {
+    pub organization_id: Uuid,
+    pub vault_id: Uuid,
+    pub entry_id: Uuid,
+}
+
+/// What an object must be bound to. `key_version` of a token state is the `stateKey.version` of
+/// the opened MemberSecret or package; the constructors fix it at 1 for every other object.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct McpObjectContext {
+    kind: McpObjectKind,
+    scope: McpEntryScope,
+    grant_id: Option<Uuid>,
+    revision: u64,
+    key_version: u32,
+}
+
+impl McpObjectContext {
+    #[must_use]
+    pub const fn token_state(
+        scope: McpEntryScope,
+        state_revision: u64,
+        state_key_version: u32,
+    ) -> Self {
+        Self {
+            kind: McpObjectKind::TokenState,
+            scope,
+            grant_id: None,
+            revision: state_revision,
+            key_version: state_key_version,
+        }
+    }
+
+    #[must_use]
+    pub const fn catalog(scope: McpEntryScope, catalog_revision: u64) -> Self {
+        Self::under_catalog_key(McpObjectKind::Catalog, scope, catalog_revision)
+    }
+
+    #[must_use]
+    pub const fn tool_policy(scope: McpEntryScope, policy_revision: u64) -> Self {
+        Self::under_catalog_key(McpObjectKind::ToolPolicy, scope, policy_revision)
+    }
+
+    /// A proposal is bound to the catalog revision it would become.
+    pub fn catalog_proposal(
+        scope: McpEntryScope,
+        base_catalog_revision: u64,
+    ) -> Result<Self, CryptoError> {
+        let revision = base_catalog_revision
+            .checked_add(1)
+            .ok_or(CryptoError::InvalidDescriptor)?;
+        Ok(Self::under_catalog_key(
+            McpObjectKind::CatalogProposal,
+            scope,
+            revision,
+        ))
+    }
+
+    #[must_use]
+    pub const fn grant_scope(scope: McpEntryScope, grant_id: Uuid, package_revision: u64) -> Self {
+        let mut context =
+            Self::under_catalog_key(McpObjectKind::GrantScope, scope, package_revision);
+        context.grant_id = Some(grant_id);
+        context
+    }
+
+    const fn under_catalog_key(kind: McpObjectKind, scope: McpEntryScope, revision: u64) -> Self {
+        Self {
+            kind,
+            scope,
+            grant_id: None,
+            revision,
+            key_version: 1,
+        }
+    }
+
+    fn descriptor(&self) -> EnvelopeDescriptor {
+        EnvelopeDescriptor {
+            protocol_version: PROTOCOL_VERSION,
+            crypto_suite_id: VAULT_XCHACHA_V1.to_owned(),
+            purpose: self.kind.purpose(),
+            scope: EnvelopeScope {
+                organization_id: *self.scope.organization_id.as_bytes(),
+                vault_id: *self.scope.vault_id.as_bytes(),
+                entry_id: Some(*self.scope.entry_id.as_bytes()),
+                grant_or_request_id: self.grant_id.map(Uuid::into_bytes),
+                agent_id: None,
+                member_id: None,
+            },
+            resource_revision: self.revision,
+            key_version: self.key_version,
+            member_key_generation: None,
+            binding: EnvelopeBinding::None,
+        }
+    }
+
+    fn wire_descriptor(&self) -> McpObjectDescriptor {
+        McpObjectDescriptor {
+            protocol_version: PROTOCOL_VERSION,
+            crypto_suite_id: VAULT_XCHACHA_V1.to_owned(),
+            purpose: self.kind.name().to_owned(),
+            scope: McpObjectScope {
+                organization_id: self.scope.organization_id.to_string(),
+                vault_id: self.scope.vault_id.to_string(),
+                entry_id: Some(self.scope.entry_id.to_string()),
+                grant_or_request_id: self.grant_id.map(|id| id.to_string()),
+                agent_id: None,
+                member_id: None,
+            },
+            resource_revision: self.revision.to_string(),
+            key_version: self.key_version,
+            member_key_generation: None,
+            binding: EmptyBinding {},
+        }
+    }
+
+    /// Rules that need more than the document itself.
+    fn check_keyed(&self, key: &[u8], document: &Value) -> Result<(), CryptoError> {
+        if !matches!(
+            self.kind,
+            McpObjectKind::Catalog | McpObjectKind::CatalogProposal
+        ) {
+            return Ok(());
+        }
+        let computed = McpReferences::new(key, &self.scope)?.catalog_ref(&document["tools"])?;
+        if document["catalogRef"] == computed {
+            Ok(())
+        } else {
+            Err(CryptoError::AuthenticationFailed)
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpObjectEnvelope {
+    pub descriptor: McpObjectDescriptor,
+    pub encoded_suite_payload: String,
+}
+
+/// The HTTP descriptor. The server writes absent optional fields as null.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpObjectDescriptor {
+    pub protocol_version: u16,
+    pub crypto_suite_id: String,
+    #[serde(deserialize_with = "purpose_name")]
+    pub purpose: String,
+    pub scope: McpObjectScope,
+    pub resource_revision: String,
+    pub key_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_key_generation: Option<u32>,
+    pub binding: EmptyBinding,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpObjectScope {
+    pub organization_id: String,
+    pub vault_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_or_request_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmptyBinding {}
+
+/// Clients may map purpose names to the registry numbers, as for every other envelope.
+fn purpose_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Purpose {
+        Name(String),
+        Code(u16),
+    }
+    Ok(match Purpose::deserialize(deserializer)? {
+        Purpose::Name(name) => name,
+        Purpose::Code(code) => [
+            McpObjectKind::TokenState,
+            McpObjectKind::Catalog,
+            McpObjectKind::ToolPolicy,
+            McpObjectKind::CatalogProposal,
+            McpObjectKind::GrantScope,
+        ]
+        .into_iter()
+        .find(|kind| kind.purpose() as u16 == code)
+        .map_or("", McpObjectKind::name)
+        .to_owned(),
+    })
+}
+
+pub fn seal_object(
+    key: &[u8],
+    context: &McpObjectContext,
+    document: Value,
+) -> Result<McpObjectEnvelope, CryptoError> {
+    seal_object_inner(key, context, document, None)
+}
+
+/// [`seal_object`] with an explicit nonce, only to reproduce shared vectors.
+#[cfg(feature = "test-vectors")]
+pub fn seal_object_with_nonce(
+    key: &[u8],
+    context: &McpObjectContext,
+    document: Value,
+    nonce: &[u8; 24],
+) -> Result<McpObjectEnvelope, CryptoError> {
+    seal_object_inner(key, context, document, Some(Fixed(nonce)))
+}
+
+fn seal_object_inner(
+    key: &[u8],
+    context: &McpObjectContext,
+    document: Value,
+    nonce: Option<Fixed<'_, 24>>,
+) -> Result<McpObjectEnvelope, CryptoError> {
+    let document = McpDocument::new(document, |value| context.kind.check(value))?;
+    context.check_keyed(key, document.as_value())?;
+    let plaintext = document.canonical_bytes()?;
+    if plaintext.len() > context.kind.maximum_plaintext_bytes() {
+        return Err(CryptoError::InvalidLength);
+    }
+    let descriptor = context.descriptor();
+    let aad = descriptor.canonical_aad()?;
+    let payload_key = XChaChaVaultSuite::derive_key(key, &descriptor)?;
+    let payload = seal_payload(&payload_key, &plaintext, &aad, nonce)?;
+    Ok(McpObjectEnvelope {
+        descriptor: context.wire_descriptor(),
+        encoded_suite_payload: to_base64_url(payload.as_bytes()),
+    })
+}
+
+pub(crate) fn seal_payload(
+    key: &secrecy::SecretBox<[u8; 32]>,
+    plaintext: &[u8],
+    aad: &[u8],
+    nonce: Option<Fixed<'_, 24>>,
+) -> Result<EncodedSuitePayload, CryptoError> {
+    match nonce {
+        None => XChaChaVaultSuite::seal(key, plaintext, aad),
+        #[cfg(feature = "test-vectors")]
+        Some(Fixed(nonce)) => XChaChaVaultSuite::seal_with_nonce(key, plaintext, aad, *nonce),
+        #[cfg(not(feature = "test-vectors"))]
+        Some(fixed) => fixed.never(),
+    }
+}
+
+/// Opens any object except a token state, which also needs its issuer ([`open_token_state`]).
+pub fn open_object(
+    key: &[u8],
+    expected: &McpObjectContext,
+    envelope: &McpObjectEnvelope,
+) -> Result<McpDocument, CryptoError> {
+    if expected.kind == McpObjectKind::TokenState {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    open_envelope(key, expected, envelope)
+}
+
+fn open_envelope(
+    key: &[u8],
+    expected: &McpObjectContext,
+    envelope: &McpObjectEnvelope,
+) -> Result<McpDocument, CryptoError> {
+    if envelope.descriptor != expected.wire_descriptor() {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    let descriptor = expected.descriptor();
+    let aad = descriptor.canonical_aad()?;
+    let payload = from_base64_url(
+        &envelope.encoded_suite_payload,
+        Some(MAX_SUITE_PAYLOAD_BYTES),
+    )
+    .map_err(|_| CryptoError::InvalidEncoding)?;
+    let payload_key = XChaChaVaultSuite::derive_key(key, &descriptor)?;
+    let plaintext = XChaChaVaultSuite::open(
+        &payload_key,
+        &EncodedSuitePayload::from_bytes(payload)?,
+        &aad,
+    )?;
+    let plaintext = secrecy::ExposeSecret::expose_secret(&plaintext);
+    if plaintext.len() > expected.kind.maximum_plaintext_bytes() {
+        return Err(CryptoError::InvalidLength);
+    }
+    let document = McpDocument::parse(plaintext, |value| expected.kind.check(value))?;
+    expected.check_keyed(key, document.as_value())?;
+    Ok(document)
+}
+
+/// Opens a token state and rejects one another authorization server issued: `issuer` is
+/// `MemberSecret.auth.issuer` (or the package's), never the state's own field.
+pub fn open_token_state(
+    key: &[u8],
+    expected: &McpObjectContext,
+    envelope: &McpObjectEnvelope,
+    issuer: &str,
+) -> Result<McpDocument, CryptoError> {
+    if expected.kind != McpObjectKind::TokenState {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    let document = open_envelope(key, expected, envelope)?;
+    if document.as_value()["issuer"] == issuer {
+        Ok(document)
+    } else {
+        Err(CryptoError::InvalidProfile)
+    }
+}
+
+/// Keyed references of one MCP Entry: catalogs of popular services are public, so a plain hash
+/// would tell the server which service and tool it is.
+pub struct McpReferences(Zeroizing<Vec<u8>>);
+
+impl McpReferences {
+    pub fn new(catalog_key: &[u8], scope: &McpEntryScope) -> Result<Self, CryptoError> {
+        if catalog_key.len() != 32 {
+            return Err(CryptoError::InvalidLength);
+        }
+        let info = [
+            REFERENCE_KEY_DOMAIN,
+            scope.organization_id.as_bytes(),
+            scope.vault_id.as_bytes(),
+            scope.entry_id.as_bytes(),
+        ]
+        .concat();
+        kdf::hkdf_sha256(catalog_key, &[], &info, 32)
+            .map(Self)
+            .map_err(|_| CryptoError::InvalidLength)
+    }
+
+    fn mac(&self, domain: &[u8], message: &[u8]) -> Result<[u8; 32], CryptoError> {
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(&self.0).map_err(|_| CryptoError::InvalidLength)?;
+        mac.update(domain);
+        mac.update(message);
+        Ok(mac.finalize().into_bytes().into())
+    }
+
+    pub fn tool_ref(&self, name: &str) -> Result<String, CryptoError> {
+        self.mac(TOOL_REF_DOMAIN, name.as_bytes())
+            .map(|mac| to_base64_url(&mac[..TOOL_REF_BYTES]))
+    }
+
+    /// The digest of the full definition the MCP server sent, before any size reduction. An
+    /// absent member counts as null; a member outside the contract is refused, not ignored.
+    pub fn tool_digest(&self, definition: &Value) -> Result<String, CryptoError> {
+        let definition = definition.as_object().ok_or(CryptoError::InvalidProfile)?;
+        if definition
+            .keys()
+            .any(|key| !TOOL_DEFINITION_FIELDS.contains(&key.as_str()))
+            || !definition.get("name").is_some_and(Value::is_string)
+        {
+            return Err(CryptoError::InvalidProfile);
+        }
+        let complete: Map<String, Value> = TOOL_DEFINITION_FIELDS
+            .into_iter()
+            .map(|field| {
+                let value = definition.get(field).cloned().unwrap_or(Value::Null);
+                (field.to_owned(), value)
+            })
+            .collect();
+        self.mac(TOOL_DIGEST_DOMAIN, &canonical(&Value::Object(complete))?)
+            .map(|mac| to_base64_url(&mac))
+    }
+
+    /// `tools` are catalog tools or `{ name, toolDigest }` pairs, ascending by name.
+    pub fn catalog_ref(&self, tools: &Value) -> Result<String, CryptoError> {
+        let tools = tools.as_array().ok_or(CryptoError::InvalidProfile)?;
+        let names = tools.iter().map(|tool| tool["name"].as_str());
+        if names.clone().any(|name| name.is_none())
+            || !names.is_sorted_by(|left, right| left < right)
+        {
+            return Err(CryptoError::InvalidProfile);
+        }
+        let pairs = tools
+            .iter()
+            .map(|tool| match tool["toolDigest"].as_str() {
+                Some(digest) => Ok(json!({ "name": tool["name"], "toolDigest": digest })),
+                None => Err(CryptoError::InvalidProfile),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.mac(CATALOG_REF_DOMAIN, &canonical(&Value::Array(pairs))?)
+            .map(|mac| to_base64_url(&mac))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum McpToolAccess {
+    Read,
+    Write,
+    Destructive,
+    Unknown,
+}
+
+impl McpToolAccess {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Write => "write",
+            Self::Destructive => "destructive",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Read, Self::Write, Self::Destructive, Self::Unknown]
+            .into_iter()
+            .find(|access| access.name() == name)
+    }
+}
+
+/// The member's classification first, then the server's hints. A tool that says it is not read
+/// only and omits `destructiveHint` is destructive: the MCP schema defaults that hint to true.
+#[must_use]
+pub fn tool_access(annotations: &Value, classification: Option<McpToolAccess>) -> McpToolAccess {
+    let hint = |name: &str| annotations.get(name).and_then(Value::as_bool);
+    classification.unwrap_or(match (hint("readOnlyHint"), hint("destructiveHint")) {
+        (Some(true), _) => McpToolAccess::Read,
+        (_, Some(true)) | (Some(false), None) => McpToolAccess::Destructive,
+        (_, Some(false)) => McpToolAccess::Write,
+        (None, None) => McpToolAccess::Unknown,
+    })
+}
+
+/// Whether a grant scope `{ kind, tools? }` covers a tool. A malformed scope covers nothing.
+#[must_use]
+pub fn scope_includes(scope: &Value, tool: &str, access: McpToolAccess) -> bool {
+    use McpToolAccess::{Read, Unknown, Write};
+    match scope["kind"].as_str() {
+        Some("all") => true,
+        Some("readOnly") => access == Read,
+        Some("readWrite") => matches!(access, Read | Write | Unknown),
+        Some("selected") => scope["tools"]
+            .as_array()
+            .is_some_and(|tools| tools.iter().any(|name| name == tool)),
+        _ => false,
+    }
+}
+
+/// Fresh `stateKey` and `catalogKey` values for the content of a new MCP Entry.
+pub fn generate_keys() -> Result<McpDocument, CryptoError> {
+    let key = || rng::array::<32>().map_err(|_| CryptoError::RandomGenerationFailed);
+    let (state, catalog) = (key()?, key()?);
+    Ok(McpDocument(json!({
+        "stateKey": { "version": 1, "value": to_base64_url(state.as_slice()) },
+        "catalogKey": { "value": to_base64_url(catalog.as_slice()) },
+    })))
+}
+
+/// The bytes of a `stateKey` or `catalogKey` value, for a [`crate::key_handle::SecretKey`].
+pub fn decode_key(value: &str) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    let bytes =
+        Zeroizing::new(from_base64_url(value, Some(32)).map_err(|_| CryptoError::InvalidEncoding)?);
+    if bytes.len() == 32 {
+        Ok(bytes)
+    } else {
+        Err(CryptoError::InvalidLength)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plaintext_that_is_not_canonical_or_is_nested_too_deeply_fails() {
+        let parse = |text: &str| McpDocument::parse(text.as_bytes(), |_| Ok(())).map(|_| ());
+        assert_eq!(parse(r#"{"a":1,"b":[0.1,1e+21]}"#), Ok(()));
+        let nested = format!("{}{}", "[".repeat(500_000), "]".repeat(500_000));
+        for invalid in [
+            r#"{"a":1,"a":1}"#,
+            r#"{"b":1,"a":1}"#,
+            r#"{"a": 1}"#,
+            r#"{"a":1.0}"#,
+            r#"{"a":"\ud800"}"#,
+            &nested,
+        ] {
+            assert_eq!(parse(invalid), Err(CryptoError::InvalidEncoding));
+        }
+    }
+}
