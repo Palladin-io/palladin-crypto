@@ -167,7 +167,7 @@
     "failed": ["upstream-unauthorized", "upstream-error", "upstream-timeout", "upstream-unreachable", "upstream-redirect-rejected", "upstream-response-too-large", "upstream-input-required", "protected-literal-detected", "tool-error"],
     "localOnly": ["not-granted", "grant-exhausted", "mcp-reconnect-required", "palladin-unreachable", "invalid-package"]
   },
-  "reconnectFailureCodes": ["sign-in-failed", "sign-in-timeout", "provider-error", "mcp-pkce-unsupported", "mcp-scope-exceeded", "mcp-account-mismatch", "mcp-account-unverifiable", "mcp-sign-in-entry-unavailable"],
+  "reconnectFailureCodes": ["sign-in-failed", "sign-in-timeout", "provider-error", "mcp-pkce-unsupported", "mcp-resource-mismatch", "mcp-issuer-mismatch", "mcp-scope-exceeded", "mcp-account-mismatch", "mcp-account-unverifiable", "mcp-sign-in-entry-unavailable"],
   "reconnectRequiredFields": { "invalidGrant": ["reason", "stateRevision", "leaseToken"], "credentialRejected": ["reason", "keyRevision"], "otherFields": "reject" },
   "refreshLease": { "holder": "one process, not an Agent or a member", "renewal": "the current leaseToken extends the lease with the same token, also after expiry while nobody has taken it over; a stale token is ignored" },
   "limits": { "refreshLeaseSeconds": 60, "recheckAfterSeconds": 300, "offlineSeconds": 3600, "eventsPerBatch": 200, "eventAgeDays": 30, "eventFutureSkewSeconds": 300 }
