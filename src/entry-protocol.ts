@@ -54,6 +54,25 @@ export async function sealCurrentCanonicalEntry(
     ), entryError)))) as CanonicalEntryEnvelopes
 }
 
+/**
+ * {@link sealCurrentCanonicalEntry} under the caller's existing Entry DEK (`entry-key` handle, e.g.
+ * from `openEntryKey`) instead of a fresh one, so older revisions sharing its key version stay
+ * readable (Vault-key rotation). `entryKeyVersion` is required and must be that DEK's version.
+ */
+export async function resealCurrentCanonicalEntry(
+  coordinates: EntryCryptoCoordinates & { entryKeyVersion: number },
+  secret: currentPlaintext.MemberSecretV1,
+  entryKey: SecretKeyHandle,
+  vaultKey: SecretKeyHandle,
+  vaultDiscoveryKey: SecretKeyHandle,
+  operation: 1 | 2 | 3 | 4 | 5,
+): Promise<CanonicalEntryEnvelopes> {
+  return JSON.parse(withKey(entryKey, (dek) => withKey(vaultKey, (vault) => withKey(vaultDiscoveryKey, (discovery) =>
+    call((core) => core.resealCurrentCanonicalEntry(
+      toCoreJson(coordinates), toCoreJson(secret), dek, vault, discovery, toCoreJson(operation),
+    ), entryError))))) as CanonicalEntryEnvelopes
+}
+
 /** Same writer as {@link sealCurrentCanonicalEntry}; there is one MemberSecret model. */
 export const sealCanonicalEntry = sealCurrentCanonicalEntry
 
@@ -90,3 +109,19 @@ export async function openCurrentMemberSecret(
 
 /** Same reader as {@link openCurrentMemberSecret}; there is one MemberSecret parser. */
 export const openMemberSecret = openCurrentMemberSecret
+
+/**
+ * A MemberSecret of any retained revision. Unlike {@link openCurrentMemberSecret}, the Entry key
+ * may carry a newer member-key generation than the envelope (re-wrapped by Vault-key rotation),
+ * never an older one; key version and every scope check stay strict.
+ */
+export async function openHistoricalMemberSecret(
+  entryKey: VaultEnvelopeContract<VaultKeyBinding>,
+  memberSecret: VaultEnvelopeContract<MemberSecretBinding>,
+  vaultKey: SecretKeyHandle,
+  expected: ExpectedEntryEnvelopeCoordinates,
+): Promise<currentPlaintext.MemberSecretV1> {
+  return JSON.parse(withKey(vaultKey, (key) => call((core) => core.openHistoricalMemberSecret(
+    toCoreJson(entryKey), toCoreJson(memberSecret), key, toCoreJson(expected),
+  ), entryError))) as currentPlaintext.MemberSecretV1
+}

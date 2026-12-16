@@ -322,6 +322,31 @@ pub fn open_agent_discovery_envelope(
     open_vault_envelope(envelope, key.as_slice(), None)
 }
 
+/// Which Entry-key member-key generations may open an envelope of an older generation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GenerationRule {
+    Equal,
+    /// Vault-key rotation re-wraps every retained Entry key to the new generation but leaves
+    /// historical envelopes at theirs; the envelope's own generation stays in its KDF context
+    /// and AAD, so only a key generation lower than the envelope's is refused.
+    KeyAtLeastEnvelope,
+}
+
+fn generations_compatible(
+    key: Option<&Value>,
+    envelope: Option<&Value>,
+    rule: GenerationRule,
+) -> bool {
+    if strict_equal(key, envelope) {
+        return true;
+    }
+    rule == GenerationRule::KeyAtLeastEnvelope
+        && matches!(
+            (key.and_then(Value::as_u64), envelope.and_then(Value::as_u64)),
+            (Some(key), Some(envelope)) if key > envelope
+        )
+}
+
 /// Opens the Entry DEK, then one Entry envelope of `purpose`, for the caller's coordinates.
 fn open_entry_envelope(
     entry_key: &Value,
@@ -329,6 +354,7 @@ fn open_entry_envelope(
     vault_key: &[u8],
     expected: &Value,
     purpose: u64,
+    generation_rule: GenerationRule,
     mismatch: &str,
 ) -> Result<Zeroizing<Vec<u8>>, JsError> {
     let key_descriptor = entry_key.get("descriptor").unwrap_or(&Value::Null);
@@ -340,9 +366,10 @@ fn open_entry_envelope(
     if !strict_equal(
         key_descriptor.get("keyVersion"),
         descriptor.get("keyVersion"),
-    ) || !strict_equal(
+    ) || !generations_compatible(
         key_descriptor.get("memberKeyGeneration"),
         descriptor.get("memberKeyGeneration"),
+        generation_rule,
     ) {
         return Err(error(mismatch));
     }
@@ -368,6 +395,7 @@ pub fn open_member_index(
         vault_key,
         expected,
         MEMBER_INDEX,
+        GenerationRule::Equal,
         "Entry key and Member Index envelopes do not share the same key coordinates",
     )?;
     vault_plaintext::parse_member_index(&bytes)
@@ -381,12 +409,46 @@ pub fn open_current_member_secret(
     vault_key: &[u8],
     expected: &Value,
 ) -> Result<MemberSecret, JsError> {
+    open_member_secret_with(
+        entry_key,
+        envelope,
+        vault_key,
+        expected,
+        GenerationRule::Equal,
+    )
+}
+
+/// A MemberSecret of any retained revision: the Entry key may carry a newer member-key
+/// generation than the envelope (after Vault-key rotation), never an older one.
+pub fn open_historical_member_secret(
+    entry_key: &Value,
+    envelope: &Value,
+    vault_key: &[u8],
+    expected: &Value,
+) -> Result<MemberSecret, JsError> {
+    open_member_secret_with(
+        entry_key,
+        envelope,
+        vault_key,
+        expected,
+        GenerationRule::KeyAtLeastEnvelope,
+    )
+}
+
+fn open_member_secret_with(
+    entry_key: &Value,
+    envelope: &Value,
+    vault_key: &[u8],
+    expected: &Value,
+    generation_rule: GenerationRule,
+) -> Result<MemberSecret, JsError> {
     let bytes = open_entry_envelope(
         entry_key,
         envelope,
         vault_key,
         expected,
         MEMBER_SECRET,
+        generation_rule,
         "Entry key and Member Secret envelopes do not share the same key coordinates",
     )?;
     vault_plaintext::parse_member_secret(&bytes).map_err(plaintext_error)
@@ -426,6 +488,56 @@ pub fn seal_current_canonical_entry(
 ) -> Result<Value, JsError> {
     let entry_dek = palladin_crypto_primitives::rng::array::<32>()
         .map_err(|_| error("randomness unavailable"))?;
+    seal_canonical_entry_under(
+        coordinates,
+        secret,
+        entry_dek.as_slice(),
+        vault_key,
+        vault_discovery_key,
+        operation,
+    )
+}
+
+/// `resealCurrentCanonicalEntry`: the envelope set of [`seal_current_canonical_entry`] under the
+/// caller's existing Entry DEK, so revisions that share its key version stay readable. The key
+/// version is required: it must name the version that DEK already has.
+pub fn reseal_current_canonical_entry(
+    coordinates: &Value,
+    secret: &MemberSecret,
+    entry_key: &[u8],
+    vault_key: &[u8],
+    vault_discovery_key: &[u8],
+    operation: &Value,
+) -> Result<Value, JsError> {
+    if defined(coordinates.get("entryKeyVersion"))
+        .and_then(Value::as_u64)
+        .is_none_or(|version| version == 0)
+    {
+        return Err(type_error(
+            "An existing Entry key requires its positive entryKeyVersion",
+        ));
+    }
+    if entry_key.len() != 32 {
+        return Err(error("Entry DEK must be 32 bytes"));
+    }
+    seal_canonical_entry_under(
+        coordinates,
+        secret,
+        entry_key,
+        vault_key,
+        vault_discovery_key,
+        operation,
+    )
+}
+
+fn seal_canonical_entry_under(
+    coordinates: &Value,
+    secret: &MemberSecret,
+    entry_dek: &[u8],
+    vault_key: &[u8],
+    vault_discovery_key: &[u8],
+    operation: &Value,
+) -> Result<Value, JsError> {
     let index = vault_plaintext::project_member_index(secret).map_err(plaintext_error)?;
     let discovery = vault_plaintext::project_agent_discovery(secret).map_err(plaintext_error)?;
     let revision = coordinates.get("revision").cloned().unwrap_or(Value::Null);
@@ -472,15 +584,15 @@ pub fn seal_current_canonical_entry(
         json!({}),
     );
     let entry_wrap_key = derived(vault_key, &key_descriptor)?;
-    let index_key = derived(entry_dek.as_slice(), &index_descriptor)?;
-    let secret_key_bytes = derived(entry_dek.as_slice(), &secret_descriptor)?;
+    let index_key = derived(entry_dek, &index_descriptor)?;
+    let secret_key_bytes = derived(entry_dek, &secret_descriptor)?;
     let discovery_key = derived(vault_discovery_key, &discovery_descriptor)?;
     let secret_bytes =
         vault_plaintext::encode_member_secret(secret.as_value()).map_err(plaintext_error)?;
     let index_bytes = index.to_canonical_bytes().map_err(plaintext_error)?;
     let entry_key = seal_vault_envelope(
         &key_descriptor,
-        entry_dek.as_slice(),
+        entry_dek,
         entry_wrap_key.as_slice(),
         Some(&json!({ "wrappingVkVersion": vault_key_version })),
     )?;
@@ -993,5 +1105,222 @@ mod tests {
         )
         .unwrap();
         assert_eq!(index["memberLabel"], "Synthetic");
+    }
+
+    fn rotation_coordinates(generation: u64) -> Value {
+        json!({
+            "organizationId": "11111111-1111-4111-8111-111111111111",
+            "vaultId": "22222222-2222-4222-8222-222222222222",
+            "entryId": "33333333-3333-4333-8333-333333333333",
+            "revision": "7", "entryKeyVersion": 2, "vaultKeyVersion": generation,
+            "vdkVersion": 1, "memberKeyGeneration": generation
+        })
+    }
+
+    fn rotation_expected() -> Value {
+        json!({
+            "organizationId": "11111111-1111-4111-8111-111111111111",
+            "vaultId": "22222222-2222-4222-8222-222222222222",
+            "entryId": "33333333-3333-4333-8333-333333333333",
+            "revision": "7"
+        })
+    }
+
+    /// The Entry key re-wrapped under `vault_key` with the given generation and key version.
+    fn rewrapped(
+        entry_key: &Value,
+        old_vault_key: &[u8],
+        vault_key: &[u8],
+        generation: u64,
+        key_version: u64,
+    ) -> Value {
+        let dek = open_entry_key(entry_key, old_vault_key, &rotation_expected()).unwrap();
+        let mut descriptor = entry_key["descriptor"].clone();
+        descriptor["memberKeyGeneration"] = json!(generation);
+        descriptor["keyVersion"] = json!(key_version);
+        descriptor["binding"]["wrappingVaultKeyVersion"] = json!(generation);
+        seal_entry_key(vault_key, &descriptor, &dek).unwrap()
+    }
+
+    #[test]
+    fn historical_member_secret_opens_with_an_entry_key_of_a_newer_generation() {
+        let (old_vk, new_vk) = ([5_u8; 32], [8_u8; 32]);
+        let sealed = seal_current_canonical_entry(
+            &rotation_coordinates(4),
+            &secret(),
+            &old_vk,
+            &[6; 32],
+            &json!(1),
+        )
+        .unwrap();
+        let expected = rotation_expected();
+        let rotated = rewrapped(&sealed["entryKey"], &old_vk, &new_vk, 5, 2);
+        let history = &sealed["memberSecret"];
+
+        let opened = open_historical_member_secret(&rotated, history, &new_vk, &expected).unwrap();
+        assert_eq!(opened.as_value()["content"]["value"], "synthetic-key");
+        assert!(open_current_member_secret(&rotated, history, &new_vk, &expected).is_err());
+        assert!(
+            open_historical_member_secret(&sealed["entryKey"], history, &old_vk, &expected).is_ok()
+        );
+
+        let older = rewrapped(&sealed["entryKey"], &old_vk, &new_vk, 3, 2);
+        assert!(open_historical_member_secret(&older, history, &new_vk, &expected).is_err());
+        let other_version = rewrapped(&sealed["entryKey"], &old_vk, &new_vk, 5, 3);
+        assert!(
+            open_historical_member_secret(&other_version, history, &new_vk, &expected).is_err()
+        );
+        assert!(open_historical_member_secret(&rotated, history, &old_vk, &expected).is_err());
+        for (field, value) in [
+            ("organizationId", "44444444-4444-4444-8444-444444444444"),
+            ("vaultId", "44444444-4444-4444-8444-444444444444"),
+            ("entryId", "44444444-4444-4444-8444-444444444444"),
+            ("revision", "8"),
+        ] {
+            let mut moved = expected.clone();
+            moved[field] = json!(value);
+            assert!(
+                open_historical_member_secret(&rotated, history, &new_vk, &moved).is_err(),
+                "{field}"
+            );
+        }
+        // The envelope's own generation and operation are authenticated, not trusted.
+        let mut relabelled = history.clone();
+        relabelled["descriptor"]["memberKeyGeneration"] = json!(5);
+        assert!(open_historical_member_secret(&rotated, &relabelled, &new_vk, &expected).is_err());
+        let mut operation = history.clone();
+        operation["descriptor"]["binding"]["operation"] = json!(2);
+        assert!(open_historical_member_secret(&rotated, &operation, &new_vk, &expected).is_err());
+        let mut missing = history.clone();
+        missing["descriptor"]
+            .as_object_mut()
+            .unwrap()
+            .remove("memberKeyGeneration");
+        assert!(open_historical_member_secret(&rotated, &missing, &new_vk, &expected).is_err());
+    }
+
+    #[test]
+    fn reseal_keeps_the_entry_dek_so_earlier_revisions_stay_readable() {
+        let (old_vk, new_vk) = ([5_u8; 32], [8_u8; 32]);
+        let sealed = seal_current_canonical_entry(
+            &rotation_coordinates(4),
+            &secret(),
+            &old_vk,
+            &[6; 32],
+            &json!(1),
+        )
+        .unwrap();
+        let expected = rotation_expected();
+        let dek = open_entry_key(&sealed["entryKey"], &old_vk, &expected).unwrap();
+        let dek_bytes = dek
+            .require(&[crate::key_handle::KeyKind::EntryKey])
+            .unwrap();
+        let resealed = reseal_current_canonical_entry(
+            &rotation_coordinates(5),
+            &secret(),
+            dek_bytes,
+            &new_vk,
+            &[6; 32],
+            &json!(3),
+        )
+        .unwrap();
+        assert!(!resealed.to_string().contains("synthetic-key"));
+        for envelope in ["entryKey", "memberIndex", "memberSecret"] {
+            let descriptor = &resealed[envelope]["descriptor"];
+            assert_eq!(descriptor["memberKeyGeneration"], 5, "{envelope}");
+            assert_eq!(descriptor["keyVersion"], 2, "{envelope}");
+        }
+        assert_eq!(
+            resealed["memberSecret"]["descriptor"]["resourceRevision"],
+            "7"
+        );
+        assert_eq!(
+            resealed["memberSecret"]["descriptor"]["binding"]["operation"],
+            3
+        );
+
+        let current = open_current_member_secret(
+            &resealed["entryKey"],
+            &resealed["memberSecret"],
+            &new_vk,
+            &expected,
+        )
+        .unwrap();
+        assert_eq!(current.as_value()["content"]["value"], "synthetic-key");
+        let index = open_member_index(
+            &resealed["entryKey"],
+            &resealed["memberIndex"],
+            &new_vk,
+            &expected,
+        )
+        .unwrap();
+        assert_eq!(index["memberLabel"], "Synthetic");
+        let same_dek = open_entry_key(&resealed["entryKey"], &new_vk, &expected).unwrap();
+        assert!(
+            same_dek
+                .require(&[crate::key_handle::KeyKind::EntryKey])
+                .unwrap()
+                == dek_bytes
+        );
+        assert!(
+            open_historical_member_secret(
+                &resealed["entryKey"],
+                &sealed["memberSecret"],
+                &new_vk,
+                &expected
+            )
+            .is_ok()
+        );
+        assert!(
+            open_current_member_secret(
+                &resealed["entryKey"],
+                &resealed["memberSecret"],
+                &old_vk,
+                &expected
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn reseal_requires_the_existing_key_version_and_a_dek() {
+        let mut coordinates = rotation_coordinates(5);
+        coordinates
+            .as_object_mut()
+            .unwrap()
+            .remove("entryKeyVersion");
+        let error = reseal_current_canonical_entry(
+            &coordinates,
+            &secret(),
+            &[1; 32],
+            &[8; 32],
+            &[6; 32],
+            &json!(1),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, "TypeError");
+        coordinates["entryKeyVersion"] = json!(0);
+        assert!(
+            reseal_current_canonical_entry(
+                &coordinates,
+                &secret(),
+                &[1; 32],
+                &[8; 32],
+                &[6; 32],
+                &json!(1)
+            )
+            .is_err()
+        );
+        assert!(
+            reseal_current_canonical_entry(
+                &rotation_coordinates(5),
+                &secret(),
+                &[1; 16],
+                &[8; 32],
+                &[6; 32],
+                &json!(1)
+            )
+            .is_err()
+        );
     }
 }
