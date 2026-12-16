@@ -120,7 +120,9 @@
     "numbers": "the IEEE 754 value, as JSON.parse in ECMAScript reads it"
   },
   "plaintext": {
-    "rules": "RFC 8785, closed objects, lowercase UUIDs, u64 as decimal strings, unpadded base64url with one encoding per value; no unpaired surrogate and no byte order mark; secret values byte for byte without normalization",
+    "rules": "RFC 8785, closed objects, lowercase UUIDs, u64 as decimal strings, unpadded base64url with one encoding per value; secret values byte for byte without normalization",
+    "reader": "every decrypted plaintext of purposes 11 to 15, of a package and of a submission v3 is read in one way: valid UTF-8 without a byte order mark, no unpaired surrogate in a value or a key, and exactly the RFC 8785 bytes of its value, so a repeated key, a space, another number form or a number outside IEEE 754 is refused",
+    "documentDepth": 127,
     "instants": "YYYY-MM-DDTHH:MM:SS[.f]Z in UTC, where f has 1 to 6 digits and no trailing zero",
     "structuralText": "the members of textUtf16Units, URLs, hosts, scopes and the discovery description are in NFC; every text of an MCP server is kept as sent",
     "textUtf16Units": { "accountLabel": 256, "tokenEndpointAuthMethod": 64, "protocolVersion": 64 },
