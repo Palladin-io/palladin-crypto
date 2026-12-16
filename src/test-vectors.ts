@@ -150,8 +150,7 @@ export interface McpAccessExpectedContext {
   agentId: string
   agentAccessEpoch: number
   mcpRevision: string
-  /** The highest package revision the Agent has accepted for this grant, or '1'. */
-  minimumPackageRevision: string
+  packageRevision: string
   recipientAgentKeyVersion: number
   vaultSigningPublication: SigningKeyPublication
 }

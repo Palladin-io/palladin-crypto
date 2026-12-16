@@ -1,14 +1,15 @@
-//! palladin-protocol `contracts/mcp-access/v1`: the objects encrypted under the MCP state and
-//! catalog keys (token state, catalog, tool policy, catalog proposal, member grant scope), the
-//! keyed references the server sees instead of names, and the shared tool scope rules.
+//! palladin-protocol `contracts/mcp-access/v1`: the objects encrypted under the MCP state,
+//! catalog and policy keys (token state, catalog, tool policy, catalog proposal, member grant
+//! scope), the keyed references the server sees instead of names, the catalog reduction and the
+//! shared tool scope rules.
 //!
 //! Every expected coordinate is the caller's [`McpObjectContext`], built from authenticated
 //! state. The descriptor inside an envelope is compared with it and never used as a source.
 
 use hmac::{Hmac, Mac};
-use palladin_crypto_primitives::{kdf, rng};
+use palladin_crypto_primitives::{hash, kdf, rng};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Map, Number, Value, json};
+use serde_json::{Number, Value, json};
 use sha2::Sha256;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -28,14 +29,6 @@ const TOOL_DIGEST_DOMAIN: &[u8] = b"PLDNMCPDEF1";
 const CATALOG_REF_DOMAIN: &[u8] = b"PLDNMCPCAT1";
 const TOOL_REF_BYTES: usize = 16;
 const MAX_SUITE_PAYLOAD_BYTES: usize = 1024 * 1024;
-const TOOL_DEFINITION_FIELDS: [&str; 6] = [
-    "name",
-    "title",
-    "description",
-    "inputSchema",
-    "outputSchema",
-    "annotations",
-];
 
 /// A validated MCP document. Every string is wiped on drop and `Debug` shows no content.
 pub struct McpDocument(Value);
@@ -169,8 +162,8 @@ pub struct McpEntryScope {
     pub entry_id: Uuid,
 }
 
-/// What an object must be bound to. `key_version` of a token state is the `stateKey.version` of
-/// the opened MemberSecret or package; the constructors fix it at 1 for every other object.
+/// What an object must be bound to. `state_key_version` is the `stateKey.version` of the opened
+/// MemberSecret or package; the policy key shares it. The catalog key has the constant version 1.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct McpObjectContext {
     kind: McpObjectKind,
@@ -202,8 +195,18 @@ impl McpObjectContext {
     }
 
     #[must_use]
-    pub const fn tool_policy(scope: McpEntryScope, policy_revision: u64) -> Self {
-        Self::under_catalog_key(McpObjectKind::ToolPolicy, scope, policy_revision)
+    pub const fn tool_policy(
+        scope: McpEntryScope,
+        policy_revision: u64,
+        state_key_version: u32,
+    ) -> Self {
+        Self {
+            kind: McpObjectKind::ToolPolicy,
+            scope,
+            grant_id: None,
+            revision: policy_revision,
+            key_version: state_key_version,
+        }
     }
 
     /// A proposal is bound to the catalog revision it would become.
@@ -222,11 +225,19 @@ impl McpObjectContext {
     }
 
     #[must_use]
-    pub const fn grant_scope(scope: McpEntryScope, grant_id: Uuid, package_revision: u64) -> Self {
-        let mut context =
-            Self::under_catalog_key(McpObjectKind::GrantScope, scope, package_revision);
-        context.grant_id = Some(grant_id);
-        context
+    pub const fn grant_scope(
+        scope: McpEntryScope,
+        grant_id: Uuid,
+        package_revision: u64,
+        state_key_version: u32,
+    ) -> Self {
+        Self {
+            kind: McpObjectKind::GrantScope,
+            scope,
+            grant_id: Some(grant_id),
+            revision: package_revision,
+            key_version: state_key_version,
+        }
     }
 
     const fn under_catalog_key(kind: McpObjectKind, scope: McpEntryScope, revision: u64) -> Self {
@@ -287,8 +298,15 @@ impl McpObjectContext {
         ) {
             return Ok(());
         }
-        let computed = McpReferences::new(key, &self.scope)?.catalog_ref(&document["tools"])?;
-        if document["catalogRef"] == computed {
+        let references = McpReferences::new(key, &self.scope)?;
+        for tool in document["tools"].as_array().into_iter().flatten() {
+            if let Some(digest) = schema::stored_definition_digest(tool)?
+                && tool["toolDigest"] != references.tool_digest(&digest)?
+            {
+                return Err(CryptoError::AuthenticationFailed);
+            }
+        }
+        if document["catalogRef"] == references.catalog_ref(&document["tools"])? {
             Ok(())
         } else {
             Err(CryptoError::AuthenticationFailed)
@@ -513,25 +531,9 @@ impl McpReferences {
             .map(|mac| to_base64_url(&mac[..TOOL_REF_BYTES]))
     }
 
-    /// The digest of the full definition the MCP server sent, before any size reduction. An
-    /// absent member counts as null; a member outside the contract is refused, not ignored.
-    pub fn tool_digest(&self, definition: &Value) -> Result<String, CryptoError> {
-        let definition = definition.as_object().ok_or(CryptoError::InvalidProfile)?;
-        if definition
-            .keys()
-            .any(|key| !TOOL_DEFINITION_FIELDS.contains(&key.as_str()))
-            || !definition.get("name").is_some_and(Value::is_string)
-        {
-            return Err(CryptoError::InvalidProfile);
-        }
-        let complete: Map<String, Value> = TOOL_DEFINITION_FIELDS
-            .into_iter()
-            .map(|field| {
-                let value = definition.get(field).cloned().unwrap_or(Value::Null);
-                (field.to_owned(), value)
-            })
-            .collect();
-        self.mac(TOOL_DIGEST_DOMAIN, &canonical(&Value::Object(complete))?)
+    /// `definition_digest` is the one [`reduce_catalog`] returned for the full definition.
+    pub fn tool_digest(&self, definition_digest: &str) -> Result<String, CryptoError> {
+        self.mac(TOOL_DIGEST_DOMAIN, &decode_key(definition_digest)?)
             .map(|mac| to_base64_url(&mac))
     }
 
@@ -554,6 +556,99 @@ impl McpReferences {
         self.mac(CATALOG_REF_DOMAIN, &canonical(&Value::Array(pairs))?)
             .map(|mac| to_base64_url(&mac))
     }
+}
+
+/// SHA-256 of the six members in [`schema::DEFINITION_FIELDS`] order. It is not keyed, so it
+/// leaves a client only inside the encrypted submission payload.
+pub(crate) fn definition_digest(members: &[&Value; 6]) -> Result<String, CryptoError> {
+    let definition = schema::DEFINITION_FIELDS
+        .into_iter()
+        .zip(members)
+        .map(|(field, value)| (field.to_owned(), (*value).clone()))
+        .collect();
+    let canonical = canonical(&Value::Object(definition))?;
+    Ok(to_base64_url(&hash::sha256(&canonical)))
+}
+
+/// A server's definition with every member present. The catalog stores the description as a
+/// string, so a missing one is digested as the empty string it is stored as.
+fn full_definition(definition: &Value) -> Result<[Value; 6], CryptoError> {
+    let object = definition.as_object().ok_or(CryptoError::InvalidProfile)?;
+    if object
+        .keys()
+        .any(|key| !schema::DEFINITION_FIELDS.contains(&key.as_str()))
+    {
+        return Err(CryptoError::InvalidProfile);
+    }
+    let mut members =
+        schema::DEFINITION_FIELDS.map(|field| object.get(field).cloned().unwrap_or(Value::Null));
+    if members[2].is_null() {
+        members[2] = json!("");
+    }
+    Ok(members)
+}
+
+/// The text with a final `…` inside `maximum` bytes, or `None` when it already fits.
+fn shorten(text: &Value, maximum: usize) -> Option<Value> {
+    const ELLIPSIS: &str = "…";
+    let text = text.as_str().filter(|text| text.len() > maximum)?;
+    let end = text.floor_char_boundary(maximum - ELLIPSIS.len());
+    Some(json!(format!("{}{ELLIPSIS}", &text[..end])))
+}
+
+/// The one size reduction of every catalog, proposal and submission, so all clients derive the
+/// same references from the same server. `definitions` are the full definitions an MCP server
+/// sent; a name outside the contract's pattern is skipped. The result is the `tools` array of a
+/// submission, ascending by name, in at most `max_bytes` of canonical JSON.
+pub fn reduce_catalog(definitions: &Value, max_bytes: usize) -> Result<Value, CryptoError> {
+    const STEPS: [(usize, bool, bool); 5] = [
+        (schema::MAX_DESCRIPTION_BYTES, false, false),
+        (schema::MAX_DESCRIPTION_BYTES, true, false),
+        (schema::MAX_DESCRIPTION_BYTES, true, true),
+        (512, true, true),
+        (128, true, true),
+    ];
+    let mut tools = Vec::new();
+    for definition in definitions.as_array().ok_or(CryptoError::InvalidProfile)? {
+        if definition["name"].is_string() && schema::tool_name(&definition["name"]).is_err() {
+            continue;
+        }
+        let members = full_definition(definition)?;
+        let digest = definition_digest(&members.each_ref())?;
+        tools.push((members, digest));
+    }
+    if tools.len() > schema::MAX_TOOLS {
+        return Err(CryptoError::McpCatalogTooLarge);
+    }
+    tools.sort_by(|(left, _), (right, _)| left[0].as_str().cmp(&right[0].as_str()));
+
+    for (description_bytes, drop_output, drop_input) in STEPS {
+        let reduced = tools
+            .iter()
+            .map(|(members, digest)| {
+                let [name, title, description, input, output, annotations] = members;
+                let short_title = shorten(title, schema::MAX_TITLE_BYTES);
+                let short_description = shorten(description, description_bytes);
+                json!({
+                    "name": name,
+                    "title": short_title.as_ref().unwrap_or(title),
+                    "description": short_description.as_ref().unwrap_or(description),
+                    "inputSchema": if drop_input { &Value::Null } else { input },
+                    "outputSchema": if drop_output { &Value::Null } else { output },
+                    "annotations": annotations,
+                    "schemaOmitted": (drop_input && !input.is_null()) || (drop_output && !output.is_null()),
+                    "textTruncated": short_title.is_some() || short_description.is_some(),
+                    "definitionDigest": digest,
+                })
+            })
+            .collect::<Vec<_>>();
+        let reduced = Value::Array(reduced);
+        if canonical(&reduced)?.len() <= max_bytes {
+            schema::submission_tools(&reduced).map_err(|_| CryptoError::InvalidProfile)?;
+            return Ok(reduced);
+        }
+    }
+    Err(CryptoError::McpCatalogTooLarge)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -611,17 +706,19 @@ pub fn scope_includes(scope: &Value, tool: &str, access: McpToolAccess) -> bool 
     }
 }
 
-/// Fresh `stateKey` and `catalogKey` values for the content of a new MCP Entry.
+/// Fresh, independent `stateKey`, `catalogKey` and `policyKey` values for the content of a new
+/// MCP Entry.
 pub fn generate_keys() -> Result<McpDocument, CryptoError> {
     let key = || rng::array::<32>().map_err(|_| CryptoError::RandomGenerationFailed);
-    let (state, catalog) = (key()?, key()?);
+    let (state, catalog, policy) = (key()?, key()?, key()?);
     Ok(McpDocument(json!({
         "stateKey": { "version": 1, "value": to_base64_url(state.as_slice()) },
         "catalogKey": { "value": to_base64_url(catalog.as_slice()) },
+        "policyKey": { "value": to_base64_url(policy.as_slice()) },
     })))
 }
 
-/// The bytes of a `stateKey` or `catalogKey` value, for a [`crate::key_handle::SecretKey`].
+/// The 32 bytes of a key value of an opened MemberSecret, for a [`crate::key_handle::SecretKey`].
 pub fn decode_key(value: &str) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
     let bytes =
         Zeroizing::new(from_base64_url(value, Some(32)).map_err(|_| CryptoError::InvalidEncoding)?);

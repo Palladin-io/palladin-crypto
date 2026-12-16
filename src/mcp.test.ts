@@ -12,9 +12,9 @@ import { toBase64Url } from './encoding'
 import type { SecretKeyHandle } from './key-handle'
 import {
   generateMcpKeys, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpToolAccess, mcpToolDigest, mcpToolRef, openMcpAccessReason,
-  openMcpCatalog, openMcpCatalogProposal, openMcpGrantScope, openMcpTokenState, openMcpToolPolicy, refreshMcpAccessPackage,
+  openMcpCatalog, openMcpCatalogProposal, openMcpGrantScope, openMcpTokenState, openMcpToolPolicy, reduceMcpCatalog, refreshMcpAccessPackage,
   resignMcpAccessPackage, sealMcpAccessPackage, sealMcpCatalog, sealMcpCatalogProposal, sealMcpGrantScope, sealMcpTokenState, sealMcpToolPolicy,
-  type McpAccessPackageV1, type McpObjectEnvelope, type McpScope, type McpToolAccess, type SealMcpAccessPackageInput,
+  type McpAccessPackageV1, type McpObjectEnvelope, type McpToolDefinition, type McpScope, type McpToolAccess, type SealMcpAccessPackageInput,
 } from './mcp'
 import { openEncryptedReason, type VaultPrivateKeyEnvelopeContract } from './reason-protocol'
 import { openMcpAccessPackageAsAgent, sealMcpAccessReason } from './test-vectors'
@@ -24,7 +24,7 @@ import { generateAgentMessageKeyPair, sealVaultDerivedKey } from './vault-keys'
 const hex = (value: string) => Uint8Array.from(value.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16))
 const { ids, keys } = fixture
 const entry = { organizationId: ids.organizationId, vaultId: ids.vaultId, entryId: ids.entryId }
-const secrets = fixture.entry.memberSecrets as unknown as Record<'oauth' | 'header' | 'key', MemberSecretV1>
+const secrets = fixture.entry.memberSecrets as unknown as Record<'oauth' | 'described' | 'header' | 'key', MemberSecretV1>
 const issuer = fixture.entry.memberSecrets.oauth.content.auth.issuer
 const handles = () => mcpKeyHandles(fixture.entry.memberSecrets.oauth.content)
 
@@ -39,7 +39,7 @@ interface ObjectVector {
 type Operation = { seal(document: never): McpObjectEnvelope, open(envelope: McpObjectEnvelope): unknown }
 
 function operation({ purpose, context, issuer: expectedIssuer = issuer }: ObjectVector): Operation {
-  const { stateKey, catalogKey } = handles()
+  const { stateKey, catalogKey, policyKey } = handles()
   const scope = { organizationId: context.organizationId, vaultId: context.vaultId, entryId: context.entryId }
   switch (purpose) {
     case 'mcpTokenState': {
@@ -51,16 +51,16 @@ function operation({ purpose, context, issuer: expectedIssuer = issuer }: Object
       return { seal: (catalog) => sealMcpCatalog(catalogKey, expected, catalog), open: (envelope) => openMcpCatalog(catalogKey, expected, envelope) }
     }
     case 'mcpToolPolicy': {
-      const expected = { ...scope, policyRevision: context.revision }
-      return { seal: (policy) => sealMcpToolPolicy(catalogKey, expected, policy), open: (envelope) => openMcpToolPolicy(catalogKey, expected, envelope) }
+      const expected = { ...scope, policyRevision: context.revision, stateKeyVersion: context.keyVersion! }
+      return { seal: (policy) => sealMcpToolPolicy(policyKey, expected, policy), open: (envelope) => openMcpToolPolicy(policyKey, expected, envelope) }
     }
     case 'mcpCatalogProposal': {
       const expected = { ...scope, baseCatalogRevision: String(BigInt(context.revision) - 1n) }
       return { seal: (proposal) => sealMcpCatalogProposal(catalogKey, expected, proposal), open: (envelope) => openMcpCatalogProposal(catalogKey, expected, envelope) }
     }
     default: {
-      const expected = { ...scope, grantId: context.grantId!, packageRevision: context.revision }
-      return { seal: (value) => sealMcpGrantScope(catalogKey, expected, value), open: (envelope) => openMcpGrantScope(catalogKey, expected, envelope) }
+      const expected = { ...scope, grantId: context.grantId!, packageRevision: context.revision, stateKeyVersion: context.keyVersion! }
+      return { seal: (value) => sealMcpGrantScope(policyKey, expected, value), open: (envelope) => openMcpGrantScope(policyKey, expected, envelope) }
     }
   }
 }
@@ -82,11 +82,14 @@ describe('MCP objects', () => {
   it('creates independent keys and refuses a key of another role', () => {
     const generated = generateMcpKeys()
     expect(generated.stateKey.version).toBe(1)
-    expect(generated.stateKey.value).not.toBe(generated.catalogKey.value)
-    const { stateKey, catalogKey } = mcpKeyHandles(generated)
-    expect([stateKey.kind, catalogKey.kind]).toEqual(['mcp-state-key', 'mcp-catalog-key'])
+    expect(new Set([generated.stateKey.value, generated.catalogKey.value, generated.policyKey.value]).size).toBe(3)
+    const { stateKey, catalogKey, policyKey } = mcpKeyHandles(generated)
+    expect([stateKey.kind, catalogKey.kind, policyKey.kind]).toEqual(['mcp-state-key', 'mcp-catalog-key', 'mcp-policy-key'])
+    const policy = fixture.objects.positive.find(({ name }) => name === 'policy')!
+    const context = { ...entry, policyRevision: '2', stateKeyVersion: 1 }
+    expect(() => sealMcpToolPolicy(catalogKey, context, policy.document as never)).toThrow(expect.objectContaining({ code: 'key-kind' }))
     expect(() => mcpToolRef(stateKey, entry, 'query-run')).toThrow(expect.objectContaining({ code: 'key-kind' }))
-    expect(() => mcpKeyHandles({ ...generated, catalogKey: { value: 'AA' } })).toThrow()
+    expect(() => mcpKeyHandles({ ...generated, policyKey: { value: 'AA' } })).toThrow()
   })
 })
 
@@ -94,9 +97,17 @@ describe('MCP references and tool scope', () => {
   it('matches every reference vector', () => {
     const { catalogKey } = handles()
     for (const { name, toolRef } of fixture.references.toolRefs) expect(mcpToolRef(catalogKey, entry, name)).toBe(toolRef)
-    for (const { definition, toolDigest } of fixture.references.toolDigests) expect(mcpToolDigest(catalogKey, entry, definition as never)).toBe(toolDigest)
+    for (const { definitionDigest, toolDigest } of fixture.references.toolDigests) expect(mcpToolDigest(catalogKey, entry, definitionDigest)).toBe(toolDigest)
     for (const { tools, catalogRef } of fixture.references.catalogRefs) expect(mcpCatalogRef(catalogKey, entry, tools)).toBe(catalogRef)
-    expect(mcpToolDigest(catalogKey, entry, { name: 'a', title: undefined })).toBe(mcpToolDigest(catalogKey, entry, { name: 'a', title: null }))
+  })
+
+  it('reduces a catalog exactly as every other client', () => {
+    for (const { definitions, maxBytes, tools } of fixture.reductions.positive) expect(reduceMcpCatalog(definitions as McpToolDefinition[], maxBytes)).toEqual(tools)
+    for (const { definitions, maxBytes, code } of fixture.reductions.negative) {
+      expect(() => reduceMcpCatalog(definitions as never, maxBytes)).toThrow(code === 'mcp-catalog-too-large' ? code : undefined)
+    }
+    expect(reduceMcpCatalog([{ name: 'a', title: undefined }], 1_000)).toEqual(reduceMcpCatalog([{ name: 'a', title: null, description: '' }], 1_000))
+    for (const maxBytes of [-1, NaN]) expect(() => reduceMcpCatalog([], maxBytes)).toThrow()
   })
 
   it('matches the classification and scope tables', () => {
@@ -108,7 +119,7 @@ describe('MCP references and tool scope', () => {
 })
 
 describe('MCP Entry plaintext', () => {
-  it.each(['oauth', 'header'] as const)('projects the %s Entry and grants no field', async (name) => {
+  it.each(['oauth', 'described', 'header'] as const)('projects the %s Entry and grants no field', async (name) => {
     expect(JSON.parse(new TextDecoder().decode(encodeMemberSecret(secrets[name])))).toEqual(secrets[name])
     const index = projectMemberIndex(secrets[name])
     expect(index).toEqual(fixture.entry.memberIndexes[name])
@@ -162,7 +173,7 @@ describe('McpAccess package', () => {
     const refreshed = refreshMcpAccessPackage(sealed, { ...input, scope: { kind: 'readOnly' } })
     expect(refreshed).toMatchObject({ packageRevision: '2', scopeKind: 'readOnly', grantId: sealed.grantId })
     expect(refreshed.encodedPackageCiphertext).not.toBe(sealed.encodedPackageCiphertext)
-    expect(openAsAgent(refreshed, { ...vector.expected, minimumPackageRevision: '2' }).scope).toEqual({ kind: 'readOnly' })
+    expect(openAsAgent(refreshed, { ...vector.expected, packageRevision: '2' }).scope).toEqual({ kind: 'readOnly' })
     expect(() => refreshMcpAccessPackage(sealed, { ...input, agentAccessEpoch: 9 })).toThrow()
 
     const next = signer('rotated')

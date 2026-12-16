@@ -1975,7 +1975,9 @@ fn an_mcp_proposal_builds_for_the_approver_only_with_a_hybrid_agent_key() {
         Some(SubmissionError::InvalidField)
     );
     let mut oversized = content.clone();
-    oversized["catalog"]["tools"][0]["annotations"] = json!({ "note": "x".repeat(262_144) });
+    let definitions = json!([{ "name": "a", "annotations": { "note": "x".repeat(262_144) } }]);
+    oversized["catalog"]["tools"] =
+        palladin_crypto::mcp_objects::reduce_catalog(&definitions, 1_000_000).unwrap();
     assert_eq!(
         build(&identity, &signing, oversized).err(),
         Some(SubmissionError::FieldTooLarge)

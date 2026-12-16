@@ -1,5 +1,5 @@
 //! palladin-protocol `contracts/mcp-access/v1`: the content of an `mcp` Entry and the documents
-//! encrypted under its state and catalog keys.
+//! encrypted under its state, catalog and policy keys.
 
 use url::{Host, Url};
 
@@ -8,13 +8,18 @@ use super::{
     is_canonical_uuid, is_nfc, js_length, literal, nfc, nullable, one_of, safe_integer, strict,
     string, value_any, value_text,
 };
+use crate::CryptoError;
+use crate::mcp_objects::definition_digest;
 use crate::submission::is_instant;
 
 const MAX_URL_BYTES: usize = 2048;
 const MAX_EXTRA_HEADERS: usize = 16;
-const MAX_TOOLS: usize = 1000;
+pub(crate) const MAX_TOOLS: usize = 1000;
 const MAX_REMOVED_TOOLS: usize = 500;
-const MAX_DESCRIPTION_BYTES: usize = 8192;
+pub(crate) const MAX_TITLE_BYTES: usize = 256;
+pub(crate) const MAX_DESCRIPTION_BYTES: usize = 8192;
+/// Agent runtimes up to 0.0.24 refuse a longer discovery value.
+const MAX_DISCOVERY_DESCRIPTION_BYTES: usize = 2048;
 const FORBIDDEN_HEADERS: [&str; 6] = [
     "host",
     "accept",
@@ -24,6 +29,14 @@ const FORBIDDEN_HEADERS: [&str; 6] = [
     "origin",
 ];
 const FORBIDDEN_HEADER_PREFIXES: [&str; 2] = ["content-", "mcp-"];
+pub(crate) const DEFINITION_FIELDS: [&str; 6] = [
+    "name",
+    "title",
+    "description",
+    "inputSchema",
+    "outputSchema",
+    "annotations",
+];
 pub(super) const DISCOVERY_FIELDS: [&str; 3] = ["mcp.authKind", "mcp.catalogKey", "mcp.host"];
 
 /// The ASCII hostname of a public HTTPS URL without userinfo or fragment.
@@ -221,7 +234,8 @@ pub(crate) fn state_key(value: &Value) -> Checked {
     key_bytes(&object["value"])
 }
 
-pub(crate) fn catalog_key(value: &Value) -> Checked {
+/// `catalogKey` and `policyKey`.
+pub(crate) fn unversioned_key(value: &Value) -> Checked {
     key_bytes(&strict(value, &["value"], &[])?["value"])
 }
 
@@ -238,6 +252,7 @@ pub(super) fn content(value: &Value) -> Checked {
             "extraHeaders",
             "stateKey",
             "catalogKey",
+            "policyKey",
             "signInEntryId",
             "notes",
             "customFields",
@@ -251,14 +266,15 @@ pub(super) fn content(value: &Value) -> Checked {
         HeaderSecret::KeyEntry,
     )?;
     state_key(&object["stateKey"])?;
-    catalog_key(&object["catalogKey"])?;
+    unversioned_key(&object["catalogKey"])?;
+    unversioned_key(&object["policyKey"])?;
     sign_in_entry_id(&object["signInEntryId"])?;
     nullable(&object["notes"], value_any)?;
     custom_fields(&object["customFields"])
 }
 
-/// The catalog key and host reach Agents exactly when the Entry is discoverable; AgentDiscovery
-/// carries those three fields and nothing else.
+/// The catalog key and host reach Agents exactly when the Entry is discoverable. The description
+/// follows the member's choice, as for every other type.
 pub(super) fn field_access(secret: &Value) -> Checked {
     let discovery = if secret["discoverable"] == true {
         "discovery"
@@ -271,7 +287,7 @@ pub(super) fn field_access(secret: &Value) -> Checked {
     for (field, mode) in access {
         let allowed = match field.as_str() {
             field if DISCOVERY_FIELDS.contains(&field) => mode == discovery,
-            "agentLabel" | "entryType" | "mcp.connection" => true,
+            "agentLabel" | "description" | "entryType" | "mcp.connection" => true,
             _ => mode == "never",
         };
         if !allowed {
@@ -293,7 +309,14 @@ pub(super) fn agent_discovery(discovery: &Map<String, Value>) -> Checked {
     if discovery["entryType"] != "mcp" {
         return Ok(());
     }
-    let fields = array(&discovery["fields"])?;
+    let mut fields = array(&discovery["fields"])?.as_slice();
+    if let Some((description, others)) = fields.split_first()
+        && description["id"] == "description"
+    {
+        nfc(&description["value"], 1, MAX_DISCOVERY_DESCRIPTION_BYTES)?;
+        ensure(string(&description["value"])?.len() <= MAX_DISCOVERY_DESCRIPTION_BYTES)?;
+        fields = others;
+    }
     ensure(
         array(&discovery["capabilities"])?.is_empty()
             && !discovery.contains_key("execution")
@@ -338,7 +361,7 @@ pub(crate) fn token_state(value: &Value) -> Checked {
     nullable(&object["subject"], non_empty)
 }
 
-fn tool_name(value: &Value) -> Result<&str, PlaintextError> {
+pub(crate) fn tool_name(value: &Value) -> Result<&str, PlaintextError> {
     let name = string(value)?;
     ensure(
         (1..=128).contains(&name.len())
@@ -357,30 +380,48 @@ fn object_or_null(value: &Value) -> Checked {
 /// byte: normalizing them would change `toolDigest`.
 fn definition<'a>(value: &'a Value, additional: &[&str]) -> Result<&'a str, PlaintextError> {
     let required = [
-        &[
-            "name",
-            "title",
-            "description",
-            "inputSchema",
-            "outputSchema",
-            "annotations",
-        ],
+        &DEFINITION_FIELDS[..],
+        &["schemaOmitted", "textTruncated"],
         additional,
     ]
     .concat();
     let object = strict(value, &required, &[])?;
-    nullable(&object["title"], value_any)?;
+    nullable(&object["title"], |title| {
+        ensure(string(title)?.len() <= MAX_TITLE_BYTES)
+    })?;
     ensure(string(&object["description"])?.len() <= MAX_DESCRIPTION_BYTES)?;
     for field in ["inputSchema", "outputSchema", "annotations"] {
         object_or_null(&object[field])?;
     }
     boolean(&object["schemaOmitted"])?;
-    ensure(object["schemaOmitted"] == false || object["inputSchema"].is_null())?;
+    boolean(&object["textTruncated"])?;
+    ensure(
+        object["schemaOmitted"] == false
+            || object["inputSchema"].is_null()
+            || object["outputSchema"].is_null(),
+    )?;
     tool_name(&object["name"])
 }
 
+/// The digest the stored definition must have. A reduced tool no longer holds what was digested.
+pub(crate) fn stored_definition_digest(tool: &Value) -> Result<Option<String>, CryptoError> {
+    if tool["schemaOmitted"] == true || tool["textTruncated"] == true {
+        return Ok(None);
+    }
+    definition_digest(&DEFINITION_FIELDS.map(|field| &tool[field])).map(Some)
+}
+
+/// A tool of a submission, as the catalog reduction returns it.
+fn submission_tool(value: &Value) -> Result<&str, PlaintextError> {
+    let name = definition(value, &["definitionDigest"])?;
+    key_bytes(&value["definitionDigest"])?;
+    let stored = stored_definition_digest(value).map_err(|_| PlaintextError::Schema)?;
+    ensure(stored.is_none_or(|digest| value["definitionDigest"] == digest))?;
+    Ok(name)
+}
+
 fn catalog_tool(value: &Value) -> Result<&str, PlaintextError> {
-    let name = definition(value, &["toolDigest", "schemaOmitted", "change"])?;
+    let name = definition(value, &["toolDigest", "change"])?;
     key_bytes(&value["toolDigest"])?;
     nullable(&value["change"], |change| {
         let change = strict(change, &["kind", "at"], &[])?;
@@ -390,7 +431,7 @@ fn catalog_tool(value: &Value) -> Result<&str, PlaintextError> {
     Ok(name)
 }
 
-/// The catalog and its proposal; `catalogRef` is recomputed by the caller, which holds the key.
+/// The catalog and its proposal; the caller, which holds the key, recomputes the references.
 pub(crate) fn catalog(value: &Value) -> Checked {
     let object = strict(
         value,
@@ -481,8 +522,8 @@ fn scope_tools(object: &Map<String, Value>) -> Checked {
     )
 }
 
-/// `content` of `palladin.agent-submission-payload.v3`. The approver creates the state and
-/// catalog keys, so the proposed catalog carries plain definitions without keyed references.
+/// `content` of `palladin.agent-submission-payload.v3`. The approver creates every key of the
+/// Entry, so the proposed catalog carries plain definitions without keyed references.
 pub(crate) fn submission_content(value: &Value) -> Checked {
     let object = strict(
         value,
@@ -508,9 +549,13 @@ pub(crate) fn submission_content(value: &Value) -> Checked {
     }
     let catalog = strict(&object["catalog"], &["protocolVersion", "tools"], &[])?;
     nfc(&catalog["protocolVersion"], 1, 64)?;
-    let tools = array(&catalog["tools"])?
+    submission_tools(&catalog["tools"])
+}
+
+pub(crate) fn submission_tools(value: &Value) -> Checked {
+    let tools = array(value)?
         .iter()
-        .map(|tool| definition(tool, &["schemaOmitted"]))
+        .map(submission_tool)
         .collect::<Result<Vec<_>, _>>()?;
     ensure(tools.len() <= MAX_TOOLS && strictly_ascending(&tools))
 }

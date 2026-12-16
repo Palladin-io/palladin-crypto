@@ -81,8 +81,8 @@ pub struct ExpectedMcpAccessContext {
     pub agent_id: Uuid,
     pub agent_access_epoch: u32,
     pub mcp_revision: u64,
-    /// The highest revision of this grant's package the caller has accepted, or 1.
-    pub minimum_package_revision: u64,
+    /// The field next to the package. The caller also refuses one lower than it has accepted.
+    pub package_revision: u64,
     pub recipient_agent_key_version: u32,
     /// The pinned Vault signing key.
     pub vault_signing_key: SigningKeyPublication,
@@ -91,11 +91,12 @@ pub struct ExpectedMcpAccessContext {
 /// The connection material of one MCP server. `Debug` shows no secret.
 #[derive(Debug)]
 pub struct OpenedMcpAccessPackage {
-    pub package_revision: u64,
     payload: McpDocument,
     pub state_key: SecretKey,
     pub state_key_version: u32,
     pub catalog_key: SecretKey,
+    /// Shares `state_key_version`.
+    pub policy_key: SecretKey,
 }
 
 impl OpenedMcpAccessPackage {
@@ -249,7 +250,7 @@ impl McpAccessPackage {
 }
 
 pub(crate) fn validate_payload(payload: &Value) -> Result<(), PlaintextError> {
-    const FIELDS: [&str; 9] = [
+    const FIELDS: [&str; 10] = [
         "schema",
         "binding",
         "scope",
@@ -258,6 +259,7 @@ pub(crate) fn validate_payload(payload: &Value) -> Result<(), PlaintextError> {
         "extraHeaders",
         "stateKey",
         "catalogKey",
+        "policyKey",
         "signInEntryId",
     ];
     let object = payload
@@ -275,7 +277,8 @@ pub(crate) fn validate_payload(payload: &Value) -> Result<(), PlaintextError> {
         schema::HeaderSecret::KeyEntryAndValue,
     )?;
     schema::state_key(&object["stateKey"])?;
-    schema::catalog_key(&object["catalogKey"])?;
+    schema::unversioned_key(&object["catalogKey"])?;
+    schema::unversioned_key(&object["policyKey"])?;
     schema::sign_in_entry_id(&object["signInEntryId"])
 }
 
@@ -288,7 +291,6 @@ pub fn open(
 ) -> Result<OpenedMcpAccessPackage, CryptoError> {
     package.validate_shape()?;
     package.verify_producer(&expected.vault_signing_key)?;
-    let package_revision = revision(&package.package_revision)?;
     if package.organization_id != expected.organization_id.to_string()
         || package.vault_id != expected.vault_id.to_string()
         || package.mcp_entry_id != expected.mcp_entry_id.to_string()
@@ -296,12 +298,10 @@ pub fn open(
         || package.agent_id != expected.agent_id.to_string()
         || package.agent_access_epoch != expected.agent_access_epoch
         || package.mcp_revision != expected.mcp_revision.to_string()
+        || package.package_revision != expected.package_revision.to_string()
         || package.recipient_agent_key_version != expected.recipient_agent_key_version
     {
         return Err(CryptoError::InvalidDescriptor);
-    }
-    if package_revision < expected.minimum_package_revision {
-        return Err(CryptoError::StaleInput);
     }
     let recipient_fingerprint = decode_fingerprint(&package.recipient_agent_key_fingerprint)?;
     let recipient = keys
@@ -346,13 +346,13 @@ pub fn open(
         SecretKey::new(kind, bytes).map_err(|_| CryptoError::InvalidLength)
     };
     Ok(OpenedMcpAccessPackage {
-        package_revision,
         state_key: key(KeyKind::McpStateKey, "stateKey")?,
         state_key_version: value["stateKey"]["version"]
             .as_u64()
             .and_then(|version| u32::try_from(version).ok())
             .ok_or(CryptoError::InvalidProfile)?,
         catalog_key: key(KeyKind::McpCatalogKey, "catalogKey")?,
+        policy_key: key(KeyKind::McpPolicyKey, "policyKey")?,
         payload,
     })
 }

@@ -14,7 +14,7 @@ use crate::mcp_access_producer::{
 };
 use crate::mcp_objects::{
     self, McpDocument, McpEntryScope, McpObjectContext, McpReferences, McpToolAccess, decode_key,
-    open_object, open_token_state, scope_includes, seal_object, tool_access,
+    open_object, open_token_state, reduce_catalog, scope_includes, seal_object, tool_access,
 };
 use crate::vault_plaintext::schema::is_canonical_uuid;
 use crate::{CryptoError, RecipientPublicKey, SigningKeyPublication};
@@ -98,17 +98,26 @@ fn object_context(kind: &str, value: &Value) -> Result<(McpObjectContext, KeyKin
         }
         "mcpCatalog" => McpObjectContext::catalog(scope, u64_field(value, "catalogRevision")?),
         "mcpToolPolicy" => {
-            McpObjectContext::tool_policy(scope, u64_field(value, "policyRevision")?)
+            let context = McpObjectContext::tool_policy(
+                scope,
+                u64_field(value, "policyRevision")?,
+                u32_field(value, "stateKeyVersion")?,
+            );
+            return Ok((context, KeyKind::McpPolicyKey));
         }
         "mcpCatalogProposal" => {
             McpObjectContext::catalog_proposal(scope, u64_field(value, "baseCatalogRevision")?)
                 .map_err(core_error)?
         }
-        "mcpGrantScope" => McpObjectContext::grant_scope(
-            scope,
-            id(value, "grantId")?,
-            u64_field(value, "packageRevision")?,
-        ),
+        "mcpGrantScope" => {
+            let context = McpObjectContext::grant_scope(
+                scope,
+                id(value, "grantId")?,
+                u64_field(value, "packageRevision")?,
+                u32_field(value, "stateKeyVersion")?,
+            );
+            return Ok((context, KeyKind::McpPolicyKey));
+        }
         _ => return Err(input_error("kind")),
     };
     Ok((context, KeyKind::McpCatalogKey))
@@ -150,10 +159,15 @@ pub fn generate_keys() -> Result<McpDocument, JsError> {
     mcp_objects::generate_keys().map_err(core_error)
 }
 
-/// The handle of a `stateKey` or `catalogKey` value from an opened MemberSecret.
+/// The handle of a `stateKey`, `catalogKey` or `policyKey` value from an opened MemberSecret.
 pub fn key_from_value(kind: &str, value: &str) -> Result<SecretKey, JsError> {
     let kind = KeyKind::from_name(kind)
-        .filter(|kind| matches!(kind, KeyKind::McpStateKey | KeyKind::McpCatalogKey))
+        .filter(|kind| {
+            matches!(
+                kind,
+                KeyKind::McpStateKey | KeyKind::McpCatalogKey | KeyKind::McpPolicyKey
+            )
+        })
         .ok_or_else(|| handle_error(KeyHandleError::WrongKind))?;
     SecretKey::new(kind, decode_key(value).map_err(core_error)?).map_err(handle_error)
 }
@@ -174,10 +188,10 @@ pub fn tool_ref(catalog_key: &SecretKey, scope: &Value, name: &str) -> Result<St
 pub fn tool_digest(
     catalog_key: &SecretKey,
     scope: &Value,
-    definition: &Value,
+    definition_digest: &str,
 ) -> Result<String, JsError> {
     references(catalog_key, scope)?
-        .tool_digest(definition)
+        .tool_digest(definition_digest)
         .map_err(core_error)
 }
 
@@ -188,6 +202,14 @@ pub fn catalog_ref(
 ) -> Result<String, JsError> {
     references(catalog_key, scope)?
         .catalog_ref(tools)
+        .map_err(core_error)
+}
+
+/// `max_bytes` is signed, so a caller whose other fields already exceed the limit gets an error.
+pub fn reduce(definitions: &Value, max_bytes: i64) -> Result<String, JsError> {
+    let maximum = usize::try_from(max_bytes).map_err(|_| input_error("maxBytes"))?;
+    reduce_catalog(definitions, maximum)
+        .map(|tools| tools.to_string())
         .map_err(core_error)
 }
 
@@ -316,7 +338,7 @@ pub mod test_vectors {
             agent_id: id(expected, "agentId")?,
             agent_access_epoch: u32_field(expected, "agentAccessEpoch")?,
             mcp_revision: u64_field(expected, "mcpRevision")?,
-            minimum_package_revision: u64_field(expected, "minimumPackageRevision")?,
+            package_revision: u64_field(expected, "packageRevision")?,
             recipient_agent_key_version: u32_field(expected, "recipientAgentKeyVersion")?,
             vault_signing_key: typed(
                 &expected["vaultSigningPublication"],

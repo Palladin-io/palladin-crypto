@@ -12,7 +12,7 @@ export type SecretKeyKind =
   | 'master-key' | 'recovery-key' | 'vault-key' | 'vault-discovery-key' | 'entry-key'
   | 'member-private-key' | 'signing-private-key'
   | 'vault-agent-message-private-key' | 'reason-key'
-  | 'mcp-state-key' | 'mcp-catalog-key'
+  | 'mcp-state-key' | 'mcp-catalog-key' | 'mcp-policy-key'
 
 export class KeyHandleError extends Error {
   readonly code: 'key-kind' | 'key-length'

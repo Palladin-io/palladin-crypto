@@ -28,8 +28,10 @@ pub enum KeyKind {
     ApproverMessagePrivateKey,
     /// Encrypts the token state of one MCP Entry.
     McpStateKey,
-    /// Encrypts the catalog, tool policy and member grant scopes of one MCP Entry.
+    /// Encrypts the tool catalog of one MCP Entry; every Agent with discovery holds it.
     McpCatalogKey,
+    /// Encrypts the tool policy and member grant scopes of one MCP Entry.
+    McpPolicyKey,
 }
 
 impl KeyKind {
@@ -64,6 +66,7 @@ impl KeyKind {
             Self::ApproverMessagePrivateKey => "approver-message-private-key",
             Self::McpStateKey => "mcp-state-key",
             Self::McpCatalogKey => "mcp-catalog-key",
+            Self::McpPolicyKey => "mcp-policy-key",
         }
     }
 
@@ -82,6 +85,7 @@ impl KeyKind {
             Self::ApproverMessagePrivateKey,
             Self::McpStateKey,
             Self::McpCatalogKey,
+            Self::McpPolicyKey,
         ]
         .into_iter()
         .find(|kind| kind.name() == name)

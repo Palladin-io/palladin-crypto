@@ -36,11 +36,11 @@ String mcpOpenObject({
   envelopeJson: envelopeJson,
 );
 
-/// Fresh `{ stateKey, catalogKey }` values for the content of a new MCP Entry.
+/// Fresh `{ stateKey, catalogKey, policyKey }` values for the content of a new MCP Entry.
 String mcpGenerateKeys() => RustLib.instance.api.crateApiMcpMcpGenerateKeys();
 
-/// The handle of a `stateKey` or `catalogKey` value of an opened MemberSecret; `kind` is
-/// `mcp-state-key` or `mcp-catalog-key`.
+/// The handle of a key value of an opened MemberSecret; `kind` is `mcp-state-key`,
+/// `mcp-catalog-key` or `mcp-policy-key`.
 SecretKeyHandle mcpKeyFromValue({
   required String kind,
   required String value,
@@ -56,14 +56,26 @@ String mcpToolRef({
   name: name,
 );
 
+/// Of the `definitionDigest` that `mcp_reduce_catalog` returns or a submission carries.
 String mcpToolDigest({
   required SecretKeyHandle catalogKey,
   required String scopeJson,
-  required String definitionJson,
+  required String definitionDigest,
 }) => RustLib.instance.api.crateApiMcpMcpToolDigest(
   catalogKey: catalogKey,
   scopeJson: scopeJson,
-  definitionJson: definitionJson,
+  definitionDigest: definitionDigest,
+);
+
+/// The catalog reduction every producer uses: the tools of `definitions_json` (the full
+/// definitions an MCP server sent) in at most `max_bytes` of canonical JSON, or
+/// `mcp-catalog-too-large`.
+String mcpReduceCatalog({
+  required String definitionsJson,
+  required PlatformInt64 maxBytes,
+}) => RustLib.instance.api.crateApiMcpMcpReduceCatalog(
+  definitionsJson: definitionsJson,
+  maxBytes: maxBytes,
 );
 
 String mcpCatalogRef({

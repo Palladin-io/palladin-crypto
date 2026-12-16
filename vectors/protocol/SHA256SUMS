@@ -7,7 +7,7 @@ a14c4f68f486df06200958f7bb4e5414ec450c2878e0c62b9e0ff48e8525293e  ./agent-struct
 b769046407c05f33da6070c3a65af590864d524c342f63d89b84badc2d04916b  ./agent-submission/v1/contract.json
 4778ca29b0bee27e8d73c71838f9c51d51ecd59962f7f263272370e53dcf4101  ./agent-submission/v1/fixture.json
 646f98bc2597f74321e8be6cc2ac82d0a25c1dfd7371751feca40b288f4bcfec  ./agent-submission/v2/fixture.json
-ad3b3aaa9a19098446a459ca34c8d900db223c1cf27aa8789d8bedb090733d35  ./agent-submission/v3/fixture.json
+3d41e2637ad44fac7fbae522ea3590fc975c2fe8760289b043b3308f6e289362  ./agent-submission/v3/fixture.json
 8ca7c259cc0ecd1ac23ad0b07d1b1849a8cad36f341609977df08344809c3c4c  ./client-signing-keys/v1/contract.json
 50015a348073656c69a2d9027bdc32da45f34ae849ab0f998bd157a4e3c08f94  ./client-signing-keys/v1/fixture.json
 ad4b5ba333dc9d671458d097ab04248cf18cfd009ed600e5b9d425ccb59071e8  ./extension-connect/v1/contract.json
@@ -32,8 +32,8 @@ d88a0b2bc42327ebf9b74e0cf532f453421cb0f2c5ea054a9ddd8a9e2d538ee2  ./key-wrapper/
 197ff3929b10e02c1aebc7e147088f187a18101f242546bf6b3b9645ef4bb0c7  ./key-wrapper/v1/suites/palladin-x25519-sealed-box-v1.json
 ffcd71cc171c70e9a0a2f3e5f2f85573946b1c300a906c583aeafc4c5d49d604  ./key-wrapper/v1/suites/palladin-xwing-v1.json
 9e7b296c7fe7aef90a2a3606d5784452e527067caa63c555df0d77ffa4e223f1  ./key-wrapper/v1/vectors.json
-b969ee0d7ceb12f01331e704cd56ff4a0e9a6251f4af9d5e5427ff6254ffe2c8  ./mcp-access/v1/contract.json
-5b616ec1eb61482ecebec9c57a88256b019f8ad65883236824aa424350e26a6d  ./mcp-access/v1/fixture.json
+7bd895db54ea5f07032de4d6080ee59823a49f640d2f0db4a96aa66352618b55  ./mcp-access/v1/contract.json
+fbbf57de279c322d0fd11cc92a31d5353807743e91b306c281b95590209cb20f  ./mcp-access/v1/fixture.json
 46a3bc0290eee472214fbbaf1a31a23ad51a5556d0f69d1b42ee39aae073c2cc  ./qr-sign-in/v1/contract.json
 e2a28a046db0f023310b6e871cef677115a2190506dded3324bdb0a332b25f81  ./qr-sign-in/v1/vectors.json
 fb118c15e734b3728089c9f7a9a2b8f89550fa400951cb64d1a8fd96b148c1d0  ./script-execution/v1/contract.json

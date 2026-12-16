@@ -43,7 +43,7 @@ pub fn mcp_open_object(
     .map_err(core_error)
 }
 
-/// Fresh `{ stateKey, catalogKey }` values for the content of a new MCP Entry.
+/// Fresh `{ stateKey, catalogKey, policyKey }` values for the content of a new MCP Entry.
 #[frb(sync)]
 pub fn mcp_generate_keys() -> CryptoResult<String> {
     mcp_json::generate_keys()
@@ -51,8 +51,8 @@ pub fn mcp_generate_keys() -> CryptoResult<String> {
         .map_err(core_error)
 }
 
-/// The handle of a `stateKey` or `catalogKey` value of an opened MemberSecret; `kind` is
-/// `mcp-state-key` or `mcp-catalog-key`.
+/// The handle of a key value of an opened MemberSecret; `kind` is `mcp-state-key`,
+/// `mcp-catalog-key` or `mcp-policy-key`.
 #[frb(sync)]
 pub fn mcp_key_from_value(kind: String, value: String) -> CryptoResult<SecretKeyHandle> {
     let value = Zeroizing::new(value);
@@ -70,18 +70,23 @@ pub fn mcp_tool_ref(
     mcp_json::tool_ref(catalog_key.key(), &json(&scope_json), &name).map_err(core_error)
 }
 
+/// Of the `definitionDigest` that `mcp_reduce_catalog` returns or a submission carries.
 #[frb(sync)]
 pub fn mcp_tool_digest(
     catalog_key: &SecretKeyHandle,
     scope_json: String,
-    definition_json: String,
+    definition_digest: String,
 ) -> CryptoResult<String> {
-    mcp_json::tool_digest(
-        catalog_key.key(),
-        &json(&scope_json),
-        &json(&definition_json),
-    )
-    .map_err(core_error)
+    mcp_json::tool_digest(catalog_key.key(), &json(&scope_json), &definition_digest)
+        .map_err(core_error)
+}
+
+/// The catalog reduction every producer uses: the tools of `definitions_json` (the full
+/// definitions an MCP server sent) in at most `max_bytes` of canonical JSON, or
+/// `mcp-catalog-too-large`.
+#[frb(sync)]
+pub fn mcp_reduce_catalog(definitions_json: String, max_bytes: i64) -> CryptoResult<String> {
+    mcp_json::reduce(&json(&definitions_json), max_bytes).map_err(core_error)
 }
 
 #[frb(sync)]

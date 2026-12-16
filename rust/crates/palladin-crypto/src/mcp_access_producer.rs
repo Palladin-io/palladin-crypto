@@ -249,6 +249,7 @@ fn seal_revision(
         "extraHeaders": content["extraHeaders"],
         "stateKey": content["stateKey"],
         "catalogKey": content["catalogKey"],
+        "policyKey": content["policyKey"],
         "signInEntryId": content["signInEntryId"],
     });
     if let Some(key) = input.key_entry {

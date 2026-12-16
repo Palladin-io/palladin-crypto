@@ -476,6 +476,8 @@ pub fn project_agent_discovery(secret: &MemberSecret) -> Result<Option<VaultJson
         .filter_map(|id| {
             field_value(secret, id)
                 .and_then(Value::as_str)
+                // Discovery of an MCP Entry never carries an empty description.
+                .filter(|value| entry_type(secret) != "mcp" || !value.is_empty())
                 .map(|value| json!({ "id": id, "value": value }))
         })
         .collect();

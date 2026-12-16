@@ -50,14 +50,15 @@
   "keys": {
     "McpStateKey": { "bytes": 32, "handleKind": "mcp-state-key", "version": "u32 from 1, rotated when a grant ends", "holders": ["vault members", "FULL", "McpAccess"] },
     "McpCatalogKey": { "bytes": 32, "handleKind": "mcp-catalog-key", "version": "constant 1", "holders": ["vault members", "FULL", "McpAccess", "every Agent with discovery of the Vault"] },
-    "generation": "random, by the member client that creates the Entry; independent of VK, VDK and EntryDEK"
+    "McpPolicyKey": { "bytes": 32, "handleKind": "mcp-policy-key", "version": "stateKey.version; always rotated together with McpStateKey", "holders": ["vault members", "FULL", "McpAccess"], "neverIn": ["AgentDiscovery", "Agent submission"] },
+    "generation": "three independent random values, by the member client that creates, imports or approves the Entry; independent of VK, VDK and EntryDEK"
   },
   "envelopePurposes": [
     { "id": 11, "name": "mcpTokenState", "key": "McpStateKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "stateRevision", "keyVersion": "stateKey.version of the opened MemberSecret or package", "plaintextBytes": 65536, "schema": "palladin.mcp-token-state.v1" },
     { "id": 12, "name": "mcpCatalog", "key": "McpCatalogKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "catalogRevision", "keyVersion": 1, "plaintextBytes": 1000000, "schema": "palladin.mcp-catalog.v1" },
-    { "id": 13, "name": "mcpToolPolicy", "key": "McpCatalogKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "policyRevision", "keyVersion": 1, "plaintextBytes": 262144, "schema": "palladin.mcp-tool-policy.v1" },
+    { "id": 13, "name": "mcpToolPolicy", "key": "McpPolicyKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "policyRevision", "keyVersion": "stateKey.version of the opened MemberSecret or package", "plaintextBytes": 262144, "schema": "palladin.mcp-tool-policy.v1" },
     { "id": 14, "name": "mcpCatalogProposal", "key": "McpCatalogKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "baseCatalogRevision + 1", "keyVersion": 1, "plaintextBytes": 1000000, "schema": "palladin.mcp-catalog.v1" },
-    { "id": 15, "name": "mcpGrantScope", "key": "McpCatalogKey", "scope": ["organization", "vault", "entry", "grantOrRequest"], "resourceRevision": "packageRevision", "keyVersion": 1, "plaintextBytes": 262144, "schema": "palladin.mcp-grant-scope.v1" }
+    { "id": 15, "name": "mcpGrantScope", "key": "McpPolicyKey", "scope": ["organization", "vault", "entry", "grantOrRequest"], "resourceRevision": "packageRevision", "keyVersion": "stateKey.version of the opened MemberSecret or package", "plaintextBytes": 262144, "schema": "palladin.mcp-grant-scope.v1" }
   ],
   "envelopeEncoding": {
     "protocolVersion": 2,
@@ -71,8 +72,9 @@
     "organizationId, vaultId, entryId": "caller token or profile, and the request route",
     "stateRevision": "the field next to the envelope, which keeps the last written revision after resetConnection deletes the state; a writer seals the next one, or 1 when it is null; a reader rejects a revision lower than one it has seen in this session",
     "catalogRevision, policyRevision, baseCatalogRevision": "the field next to the envelope",
-    "stateKeyVersion": "stateKey.version of the opened MemberSecret or package, never the envelope",
-    "grantId, packageRevision": "the grant row",
+    "stateKeyVersion, also for the policy and the grant scope": "stateKey.version of the opened MemberSecret or package, never the envelope",
+    "grantId": "the grant row",
+    "packageRevision": "the grant row; for an Agent the field next to the package in the access response, and the runtime rejects a revision lower than one it has accepted",
     "approvedCatalog": "with autoApproveToolChanges false the recomputed catalogRef must equal policy.approvedCatalogRef"
   },
   "domains": {
@@ -86,10 +88,12 @@
   "references": {
     "refKey": "HKDF-SHA256(ikm = McpCatalogKey, salt = empty, info = PLDNMCPREF1 || organizationId[16] || vaultId[16] || entryId[16], L = 32)",
     "toolRef": "base64url(HMAC-SHA256(refKey, PLDNMCPTOOL1 || utf8(name))[0..16])",
-    "toolDigest": "base64url(HMAC-SHA256(refKey, PLDNMCPDEF1 || RFC8785({name,title,description,inputSchema,outputSchema,annotations})))",
+    "toolDigest": "base64url(HMAC-SHA256(refKey, PLDNMCPDEF1 || definitionDigest[32]))",
+    "definitionDigest": "SHA-256(RFC8785({name,title,description,inputSchema,outputSchema,annotations})) of the full definition; in the clear only inside the encrypted submission payload",
     "catalogRef": "base64url(HMAC-SHA256(refKey, PLDNMCPCAT1 || RFC8785([{name,toolDigest}...])))",
-    "absentDefinitionMembers": "null",
-    "toolDigestInput": "always the full definition received from the MCP server, before any size reduction",
+    "absentDefinitionMembers": "null; an absent or null description is the empty string, because the catalog stores description as a string",
+    "unknownDefinitionMembers": "reject; the caller selects the six members",
+    "digestInput": "always the full definition received from the MCP server, before any size reduction",
     "numbers": "the IEEE 754 value, as JSON.parse in ECMAScript reads it"
   },
   "plaintext": {
@@ -97,30 +101,44 @@
     "memberSecretContent": {
       "schema": "palladin.member-secret.v1",
       "entryType": "mcp",
-      "requiredFields": ["server", "auth", "extraHeaders", "stateKey", "catalogKey", "signInEntryId", "notes", "customFields"],
+      "requiredFields": ["server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId", "notes", "customFields"],
       "server": { "requiredFields": ["url", "host"], "url": "absolute https, no userinfo, no fragment, at most 2048 bytes, host not an IP literal, localhost, .local or .internal", "host": "equals the ASCII hostname of url" },
       "auth": {
         "oauth": { "requiredFields": ["kind", "issuer", "resource", "scopes", "preRegisteredClient", "subject", "accountLabel"], "scopes": "sorted and unique", "preRegisteredClient": "null or { clientId, clientSecret, tokenEndpointAuthMethod }" },
         "header": { "requiredFields": ["kind", "headerName", "prefix", "keyEntryId"], "keyEntryId": "a key Entry of the same Vault" }
       },
-      "extraHeaders": { "maximum": 16, "name": "RFC 9110 token, unique without regard to case", "forbiddenNames": ["Host", "Accept", "Cookie", "Connection", "Transfer-Encoding", "Origin"], "forbiddenPrefixes": ["Content-", "Mcp-"], "forbiddenWithOauth": ["Authorization"], "forbiddenWithHeaderAuth": "auth.headerName", "comparison": "ASCII case-insensitive" },
+      "extraHeaders": { "maximum": 16, "name": "RFC 9110 token, unique without regard to case", "forbiddenNames": ["Host", "Accept", "Cookie", "Connection", "Transfer-Encoding", "Origin"], "forbiddenPrefixes": ["Content-", "Mcp-"], "forbiddenWithOauth": ["Authorization"], "forbiddenWithHeaderAuth": "auth.headerName", "alsoForAuthHeaderName": "the same forbidden names and prefixes; Authorization is allowed", "comparison": "ASCII case-insensitive" },
       "stateKey": ["version", "value"],
       "catalogKey": ["value"],
-      "agentFieldAccess": { "mcp.host": ["never", "discovery"], "mcp.authKind": ["never", "discovery"], "mcp.catalogKey": ["never", "discovery"], "mcp.connection": ["never", "onGrantRuntime"], "notes": ["never"], "description": ["never"], "custom fields": ["never"], "rule": "the three discovery fields follow discoverable; no MCP field is grantable through GrantPayload" }
+      "policyKey": ["value"],
+      "agentFieldAccess": { "mcp.host": ["never", "discovery"], "mcp.authKind": ["never", "discovery"], "mcp.catalogKey": ["never", "discovery"], "mcp.connection": ["never", "onGrantRuntime"], "notes": ["never"], "description": ["never", "discovery"], "custom fields": ["never"], "rule": "the three discovery fields follow discoverable; no MCP field is grantable through GrantPayload" }
     },
     "memberIndex": { "entryType": "mcp", "urlDomain": "server.host", "username": null },
-    "agentDiscovery": { "entryType": "mcp", "capabilities": [], "fields": ["mcp.authKind", "mcp.catalogKey", "mcp.host"] },
+    "agentDiscovery": { "entryType": "mcp", "capabilities": [], "fields": ["mcp.authKind", "mcp.catalogKey", "mcp.host"], "optionalFields": { "description": "present exactly when its access is discovery and it is not empty" }, "descriptionUtf8Bytes": 2048, "order": "strictly ascending by id" },
     "tokenState": { "schema": "palladin.mcp-token-state.v1", "requiredFields": ["schema", "issuer", "clientId", "clientSecret", "accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt", "obtainedAt", "scopes", "subject"], "issuer": "must equal MemberSecret.auth.issuer" },
     "catalog": {
       "schema": "palladin.mcp-catalog.v1",
       "requiredFields": ["schema", "catalogRef", "protocolVersion", "tools", "removedTools"],
-      "toolFields": ["name", "title", "description", "inputSchema", "outputSchema", "annotations", "toolDigest", "schemaOmitted", "change"],
+      "toolFields": ["name", "title", "description", "inputSchema", "outputSchema", "annotations", "toolDigest", "schemaOmitted", "textTruncated", "change"],
       "order": "strictly ascending UTF-8 bytes of name",
       "maximumTools": 1000,
       "maximumRemovedTools": 500,
       "namePattern": "^[A-Za-z0-9_.-]{1,128}$",
+      "titleUtf8Bytes": 256,
       "descriptionUtf8Bytes": 8192,
-      "sizeReduction": ["drop outputSchema", "drop inputSchema and set schemaOmitted", "shorten descriptions to 512 bytes"]
+      "schemaOmitted": "true exactly when the reduction removed an inputSchema or outputSchema of this tool; at least one of them is then null",
+      "textTruncated": "true exactly when the reduction shortened the title or the description",
+      "digestCheck": "with both flags false a writer and a reader recompute toolDigest (definitionDigest in a submission) from the stored definition and reject a difference",
+      "reduction": {
+        "input": "the full definitions and maxBytes, the limit for the RFC 8785 bytes of the returned tools array",
+        "output": "{ name, title, description, inputSchema, outputSchema, annotations, schemaOmitted, textTruncated, definitionDigest }, ascending by name",
+        "skipped": "a definition whose name does not match namePattern",
+        "always": "titles over 256 bytes and descriptions over 8192 bytes are shortened",
+        "steps": ["drop every outputSchema", "drop every inputSchema", "shorten descriptions to 512 bytes", "shorten descriptions to 128 bytes"],
+        "stepRule": "each step applies to every tool; stop after the first step that fits",
+        "shortenedText": "the longest prefix of whole Unicode scalar values that fits together with a final U+2026",
+        "failure": "mcp-catalog-too-large, also for more than maximumTools"
+      }
     },
     "toolPolicy": { "schema": "palladin.mcp-tool-policy.v1", "requiredFields": ["schema", "autoApproveToolChanges", "agentsCanReconnect", "approvedCatalogRef", "classifications"], "approvedCatalogRef": "required when autoApproveToolChanges is false, null otherwise", "access": ["read", "write", "destructive"], "order": "strictly ascending UTF-8 bytes of tool" },
     "grantScope": { "schema": "palladin.mcp-grant-scope.v1", "kind": ["all", "readOnly", "readWrite", "selected"], "tools": "1 to 1000, strictly ascending, present only for selected" },
@@ -133,7 +151,7 @@
     "transportAad": "RFC8785(transportFields without encodedPackageCiphertext, vaultSigningKeyVersion, vaultSigningKeyFingerprint, signatureSuiteId, producerSignature)",
     "dek": { "bytes": 32, "perPackageRevision": true, "wrapperPurpose": 11, "resourceRevision": "packageRevision", "wrappedKeyVersion": 1, "parentDescriptorHash": "SHA-256(PLDNMCPAAD1 || transportAad)" },
     "container": { "schema": "palladin.mcp-access-ciphertext.v1", "requiredFields": ["schema", "contractVersion", "packageRevision", "encodedSealedPackageDek", "encodedSuitePayload"] },
-    "payload": { "schema": "palladin.mcp-access-payload.v1", "requiredFields": ["schema", "binding", "scope", "server", "auth", "extraHeaders", "stateKey", "catalogKey", "signInEntryId"], "bindingFields": ["organizationId", "vaultId", "mcpEntryId", "mcpRevision", "grantId", "agentId", "agentAccessEpoch", "packageRevision", "scopes"], "headerAuth": "adds secret, the key.value of the revision named in scopes", "mutableGrantLifecycleInsideCiphertext": "forbidden" },
+    "payload": { "schema": "palladin.mcp-access-payload.v1", "requiredFields": ["schema", "binding", "scope", "server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId"], "bindingFields": ["organizationId", "vaultId", "mcpEntryId", "mcpRevision", "grantId", "agentId", "agentAccessEpoch", "packageRevision", "scopes"], "headerAuth": "adds secret, the key.value of the revision named in scopes", "mutableGrantLifecycleInsideCiphertext": "forbidden" },
     "signature": { "signedBytes": "PLDNV2SIG:MCP-ACCESS-PACKAGE: || u16be(2) || RFC8785(package without producerSignature)", "key": "pinned Vault signing key publication, key kind 3" },
     "verificationOrder": ["shape", "signature", "fields equal the request context", "package DEK", "payload", "binding and scopeKind equal the transport"],
     "refresh": "packageRevision + 1, a new DEK and a new signature",

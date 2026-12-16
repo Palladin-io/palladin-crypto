@@ -2,16 +2,17 @@
 //! independent JavaScript reference; this core must accept, reject and (with the published
 //! randomness) reproduce it byte for byte.
 
+use palladin_crypto::key_handle::KeyKind;
 use palladin_crypto::mcp_access::{self, ExpectedMcpAccessContext, McpAccessPackage};
 use palladin_crypto::mcp_objects::{
     McpDocument, McpEntryScope, McpObjectContext, McpObjectEnvelope, McpReferences, McpToolAccess,
-    open_object, open_token_state, scope_includes, tool_access,
+    open_object, open_token_state, reduce_catalog, scope_includes, tool_access,
 };
 use palladin_crypto::{
     AgentEncryptionKeys, CryptoError, EncryptionIdentity, RecipientKeyKind, SigningKeyPublication,
     WrapperSuite, vault_plaintext,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 fn fixture() -> Value {
@@ -57,18 +58,25 @@ fn object_context(purpose: &Value, context: &Value) -> McpObjectContext {
             McpObjectContext::token_state(scope, revision, number(&context["keyVersion"]))
         }
         "mcpCatalog" => McpObjectContext::catalog(scope, revision),
-        "mcpToolPolicy" => McpObjectContext::tool_policy(scope, revision),
+        "mcpToolPolicy" => {
+            McpObjectContext::tool_policy(scope, revision, number(&context["keyVersion"]))
+        }
         "mcpCatalogProposal" => McpObjectContext::catalog_proposal(scope, revision - 1).unwrap(),
-        "mcpGrantScope" => McpObjectContext::grant_scope(scope, id(&context["grantId"]), revision),
+        "mcpGrantScope" => McpObjectContext::grant_scope(
+            scope,
+            id(&context["grantId"]),
+            revision,
+            number(&context["keyVersion"]),
+        ),
         other => panic!("unknown purpose {other}"),
     }
 }
 
 fn object_key(fixture: &Value, purpose: &Value) -> Vec<u8> {
-    let field = if purpose == "mcpTokenState" {
-        "stateKeyHex"
-    } else {
-        "catalogKeyHex"
+    let field = match purpose.as_str().unwrap() {
+        "mcpTokenState" => "stateKeyHex",
+        "mcpToolPolicy" | "mcpGrantScope" => "policyKeyHex",
+        _ => "catalogKeyHex",
     };
     bytes(&fixture["keys"][field])
 }
@@ -150,7 +158,7 @@ fn the_server_descriptor_form_and_numeric_purposes_are_accepted() {
 fn entries_project_and_invalid_content_fails() {
     let fixture = fixture();
     let entry = &fixture["entry"];
-    for name in ["oauth", "header", "key"] {
+    for name in ["oauth", "described", "header", "key"] {
         let secret = &entry["memberSecrets"][name];
         let encoded = vault_plaintext::encode_member_secret(secret).expect(name);
         let parsed = vault_plaintext::parse_member_secret(&encoded).expect(name);
@@ -169,7 +177,13 @@ fn entries_project_and_invalid_content_fails() {
             &entry["agentDiscovery"][name]
         );
         assert!(vault_plaintext::list_grantable_field_ids(&parsed).is_empty());
-        for id in ["mcp.host", "mcp.connection", "notes", "memberLabel"] {
+        for id in [
+            "mcp.host",
+            "mcp.connection",
+            "notes",
+            "description",
+            "memberLabel",
+        ] {
             let ids = [id.to_owned()];
             assert!(vault_plaintext::project_grant_payload_v3(&parsed, &ids).is_err());
             assert!(vault_plaintext::project_script_reference_payload(&parsed, &ids, 0.0).is_err());
@@ -198,22 +212,31 @@ fn entries_project_and_invalid_content_fails() {
 }
 
 #[test]
-fn discovery_of_an_mcp_entry_has_exactly_three_fields_and_no_capability() {
+fn discovery_of_an_mcp_entry_carries_its_three_fields_and_an_optional_description() {
     let fixture = fixture();
-    let valid = &fixture["entry"]["agentDiscovery"]["oauth"];
-    assert!(vault_plaintext::encode_agent_discovery(valid).is_ok());
-    let mut capability = valid.clone();
-    capability["capabilities"] = serde_json::json!(["get"]);
-    let mut missing = valid.clone();
-    missing["fields"].as_array_mut().unwrap().pop();
-    let mut additional = valid.clone();
-    additional["fields"]
-        .as_array_mut()
-        .unwrap()
-        .push(serde_json::json!({ "id": "mcp.url", "value": "https://mcp.example.com" }));
-    for invalid in [capability, missing, additional] {
-        assert!(vault_plaintext::encode_agent_discovery(&invalid).is_err());
+    let entry = &fixture["entry"];
+    for name in ["oauth", "described"] {
+        let discovery = &entry["agentDiscovery"][name];
+        assert!(vault_plaintext::encode_agent_discovery(discovery).is_ok());
     }
+    for negative in items(entry, "/discoveryNegative") {
+        assert!(
+            vault_plaintext::encode_agent_discovery(&negative["document"]).is_err(),
+            "{}",
+            negative["name"]
+        );
+    }
+    let project = |description: String| {
+        let mut secret = entry["memberSecrets"]["described"].clone();
+        secret["description"] = json!(description);
+        let encoded = vault_plaintext::encode_member_secret(&secret).unwrap();
+        let parsed = vault_plaintext::parse_member_secret(&encoded).unwrap();
+        vault_plaintext::project_agent_discovery(&parsed)
+    };
+    let empty = project(String::new()).unwrap().unwrap();
+    assert_eq!(empty.as_value(), &entry["agentDiscovery"]["oauth"]);
+    assert!(project("é".repeat(1024)).is_ok());
+    assert!(project(format!("{}x", "é".repeat(1024))).is_err());
 }
 
 #[test]
@@ -226,7 +249,9 @@ fn references_match_for_every_definition() {
         assert_eq!(references.tool_ref(name).unwrap(), vector["toolRef"]);
     }
     for vector in items(&fixture, "/references/toolDigests") {
-        let digest = references.tool_digest(&vector["definition"]).unwrap();
+        let digest = references
+            .tool_digest(vector["definitionDigest"].as_str().unwrap())
+            .unwrap();
         assert_eq!(
             digest, vector["toolDigest"],
             "{}",
@@ -237,13 +262,49 @@ fn references_match_for_every_definition() {
         let computed = references.catalog_ref(&vector["tools"]).unwrap();
         assert_eq!(computed, vector["catalogRef"]);
     }
-    let digest = |text: &str| references.tool_digest(&serde_json::from_str(text).unwrap());
+    assert!(references.tool_digest("AA").is_err());
+}
+
+#[test]
+fn the_catalog_reduction_matches_every_step() {
+    let fixture = fixture();
+    let maximum = |vector: &Value| usize::try_from(vector["maxBytes"].as_u64().unwrap()).unwrap();
+    for vector in items(&fixture, "/reductions/positive") {
+        let tools = reduce_catalog(&vector["definitions"], maximum(vector)).unwrap();
+        assert_eq!(tools, vector["tools"], "{}", vector["name"]);
+    }
+    for vector in items(&fixture, "/reductions/negative") {
+        let error = reduce_catalog(&vector["definitions"], maximum(vector)).unwrap_err();
+        let expected = if vector["code"] == "mcp-catalog-too-large" {
+            CryptoError::McpCatalogTooLarge
+        } else {
+            CryptoError::InvalidProfile
+        };
+        assert_eq!(error, expected, "{}", vector["name"]);
+    }
+    let tools = |count: usize| {
+        let names = (0..count).map(|index| json!({ "name": format!("t{index}") }));
+        reduce_catalog(&names.collect(), 1_000_000)
+    };
+    assert!(tools(1000).is_ok());
+    assert_eq!(tools(1001).unwrap_err(), CryptoError::McpCatalogTooLarge);
+
+    for vector in items(&fixture, "/references/toolDigests") {
+        let reduced = reduce_catalog(&json!([vector["definition"]]), 1_000_000).unwrap();
+        // A name outside the contract's pattern has a reference but no place in a catalog.
+        if let Some(tool) = reduced.get(0) {
+            assert_eq!(tool["definitionDigest"], vector["definitionDigest"]);
+        }
+    }
+    let digest = |text: &str| {
+        let definitions = json!([serde_json::from_str::<Value>(text).unwrap()]);
+        reduce_catalog(&definitions, 1_000_000).unwrap()[0]["definitionDigest"].clone()
+    };
     // A native client reads this integer exactly; a JavaScript client reads the nearest double.
     assert_eq!(
         digest(r#"{"name":"a","inputSchema":{"maximum":18446744073709551615}}"#),
         digest(r#"{"name":"a","inputSchema":{"maximum":18446744073709552000}}"#)
     );
-    assert!(digest(r#"{"name":"a","icons":[]}"#).is_err());
 }
 
 #[test]
@@ -292,7 +353,7 @@ fn expected(fixture: &Value, context: &Value) -> ExpectedMcpAccessContext {
         agent_id: id(&context["agentId"]),
         agent_access_epoch: number(&context["agentAccessEpoch"]),
         mcp_revision: revision(&context["mcpRevision"]),
-        minimum_package_revision: revision(&context["minimumPackageRevision"]),
+        package_revision: revision(&context["packageRevision"]),
         recipient_agent_key_version: number(&context["recipientAgentKeyVersion"]),
         vault_signing_key: publication(fixture, &context["vaultSigningKey"]),
     }
@@ -309,13 +370,14 @@ fn packages_open_for_the_granted_agent_only() {
         assert_eq!(opened.payload(), &vector["payload"], "{}", vector["name"]);
         assert_eq!(opened.state_key_version, 1);
         assert_eq!(
-            opened.package_revision.to_string(),
-            package.package_revision
+            opened.policy_key.require(&[KeyKind::McpPolicyKey]).unwrap(),
+            bytes(&fixture["keys"]["policyKeyHex"])
         );
         let debug = format!("{opened:?} {package:?}");
         for secret in [
             vector["payload"]["stateKey"]["value"].as_str().unwrap(),
             vector["payload"]["catalogKey"]["value"].as_str().unwrap(),
+            vector["payload"]["policyKey"]["value"].as_str().unwrap(),
             "synthetic-api-key",
             "mcp.example.com",
         ] {
@@ -338,10 +400,7 @@ fn packages_open_for_the_granted_agent_only() {
                 CryptoError::InvalidProfile | CryptoError::UnsupportedSuite
             ),
             "signature" | "decrypt" => error == CryptoError::AuthenticationFailed,
-            "context" => matches!(
-                error,
-                CryptoError::InvalidDescriptor | CryptoError::StaleInput
-            ),
+            "context" => error == CryptoError::InvalidDescriptor,
             "payload" | "binding" => matches!(
                 error,
                 CryptoError::InvalidProfile | CryptoError::InvalidEncoding
@@ -535,11 +594,11 @@ mod producer {
 
         let refreshed =
             refresh_package(&first, &inputs.seal(&vector["scope"]), &inputs.signer()).unwrap();
-        context.minimum_package_revision = 2;
+        context.package_revision = 2;
         assert!(mcp_access::open(&refreshed, &keys, &context).is_ok());
         assert_eq!(
             mcp_access::open(&first, &keys, &context).unwrap_err(),
-            CryptoError::StaleInput
+            CryptoError::InvalidDescriptor
         );
     }
 

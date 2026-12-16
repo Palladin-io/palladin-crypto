@@ -6,14 +6,19 @@
 
 - **MCP server Entry** (palladin-protocol `contracts/mcp-access/v1`, `contracts/agent-submission/v3`).
   - Entry type `mcp` in MemberSecret, MemberIndex and AgentDiscovery. No MCP field is grantable
-    through a GrantPayload; AgentDiscovery carries exactly `mcp.authKind`, `mcp.catalogKey` and
-    `mcp.host` with no capability.
-  - Key kinds `mcp-state-key` and `mcp-catalog-key`: `generateMcpKeys()` and `mcpKeyHandles(content)`.
+    through a GrantPayload; AgentDiscovery carries `mcp.authKind`, `mcp.catalogKey`,
+    `mcp.host` and an optional `description` (at most 2048 bytes), with no capability.
+  - Key kinds `mcp-state-key`, `mcp-catalog-key` and `mcp-policy-key`: `generateMcpKeys()` and
+    `mcpKeyHandles(content)`. The policy key seals the tool policy and the member grant scopes, which
+    an Agent with only discovery can neither read nor forge; it shares `stateKey.version`.
   - `sealMcpTokenState`/`openMcpTokenState`, `…McpCatalog`, `…McpToolPolicy`, `…McpCatalogProposal`
     and `…McpGrantScope` (envelope purposes 11-15). The expected scope, revision and key version are
-    arguments; a token state of another issuer and a catalog with a foreign `catalogRef` are refused.
+    arguments; a token state of another issuer and a catalog with a foreign
+    `catalogRef` or `toolDigest` are refused.
   - `mcpToolRef`, `mcpToolDigest`, `mcpCatalogRef`, `mcpToolAccess` and `mcpScopeIncludes`, so every
     client derives the same references and the same tool scope.
+  - `reduceMcpCatalog`: the one size reduction of every catalog, proposal and submission, with the
+    `definitionDigest` that `mcpToolDigest` takes; `mcp-catalog-too-large` when nothing fits.
   - `sealMcpAccessPackage`, `refreshMcpAccessPackage` and `resignMcpAccessPackage` (key-wrapper
     purpose 11, X-Wing and Ed25519 + ML-DSA-65 only). Signing again needs the previously pinned
     publication and leaves the ciphertext unchanged.
@@ -21,7 +26,8 @@
   - `openSubmissionAsApprover` opens payload v3 for `entryType` 5.
   - Dart: the same operations in `api/mcp.dart`, with JSON text and handles.
   - Rust, for the Agent runtime: `mcp_access::open`, `mcp_objects`, `seal_mcp_access_reason` and
-    `build_agent_submission_v3`; `CryptoError::VaultSigningKeyMigrationRequired`.
+    `build_agent_submission_v3`; `CryptoError::VaultSigningKeyMigrationRequired` and
+    `CryptoError::McpCatalogTooLarge`.
   - `@palladin/crypto-testing`: `openMcpAccessPackageAsAgent` and `sealMcpAccessReason`;
     `package:palladin_crypto/test_vectors.dart`: `mcpSealAccessReason`.
 

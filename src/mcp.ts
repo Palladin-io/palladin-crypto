@@ -35,6 +35,8 @@ export type McpAuth =
 export interface McpKeyValues {
   stateKey: { version: number, value: string }
   catalogKey: { value: string }
+  /** Its version is `stateKey.version`: both are always rotated together. */
+  policyKey: { value: string }
 }
 
 export interface McpTokenStateV1 {
@@ -51,7 +53,7 @@ export interface McpTokenStateV1 {
   subject: string | null
 }
 
-/** The definition an MCP server sends. An absent member counts as null. */
+/** The definition an MCP server sends, limited to these members. An absent one counts as null, an absent description as empty. */
 export interface McpToolDefinition {
   name: string
   title?: string | null
@@ -61,16 +63,25 @@ export interface McpToolDefinition {
   annotations?: Record<string, unknown> | null
 }
 
-export interface McpCatalogTool {
+interface McpStoredTool {
   name: string
   title: string | null
   description: string
   inputSchema: Record<string, unknown> | null
   outputSchema: Record<string, unknown> | null
   annotations: Record<string, unknown> | null
-  /** Of the full definition, before any size reduction. */
-  toolDigest: string
+  /** The reduction removed the input or output schema. */
   schemaOmitted: boolean
+  /** The reduction shortened the title or the description. */
+  textTruncated: boolean
+}
+
+/** A tool of {@link reduceMcpCatalog} and of a submission. `definitionDigest` covers the full definition and is not keyed: never send it outside an encrypted payload. */
+export interface McpReducedTool extends McpStoredTool { definitionDigest: string }
+
+export interface McpCatalogTool extends McpStoredTool {
+  /** {@link mcpToolDigest} of the reduced tool's `definitionDigest`. */
+  toolDigest: string
   change: { kind: 'added' | 'changed', at: string } | null
 }
 
@@ -103,11 +114,17 @@ export interface McpTokenStateContext extends McpEntryScope {
   stateKeyVersion: number
 }
 export interface McpCatalogContext extends McpEntryScope { catalogRevision: string }
-export interface McpToolPolicyContext extends McpEntryScope { policyRevision: string }
+export interface McpToolPolicyContext extends McpEntryScope {
+  policyRevision: string
+  /** `stateKey.version` of the opened MemberSecret. */
+  stateKeyVersion: number
+}
 export interface McpCatalogProposalContext extends McpEntryScope { baseCatalogRevision: string }
 export interface McpGrantScopeContext extends McpEntryScope {
   grantId: string
   packageRevision: string
+  /** `stateKey.version` of the opened MemberSecret. */
+  stateKeyVersion: number
 }
 
 /** The HTTP envelope of every MCP object. */
@@ -176,17 +193,22 @@ function open<T>(kind: string, key: SecretKeyHandle, expected: McpEntryScope, en
   return JSON.parse(withKey(key, (handle) => call((core) => core.mcpOpenObject(kind, handle, json(expected), json(envelope)), mcpError))) as T
 }
 
-/** Fresh key values for the content of a new MCP Entry; `stateKey.version` is 1. */
+/** Fresh, independent key values for the content of a new, imported or approved MCP Entry; `stateKey.version` is 1. */
 export function generateMcpKeys(): McpKeyValues {
   return JSON.parse(call((core) => core.mcpGenerateKeys(), mcpError)) as McpKeyValues
 }
 
-export function mcpKeyHandles({ stateKey, catalogKey }: McpKeyValues): { stateKey: SecretKeyHandle, catalogKey: SecretKeyHandle } {
-  const state = call((core) => core.mcpKeyFromValue('mcp-state-key', stateKey.value), mcpError)
+export function mcpKeyHandles({ stateKey, catalogKey, policyKey }: McpKeyValues): { stateKey: SecretKeyHandle, catalogKey: SecretKeyHandle, policyKey: SecretKeyHandle } {
+  const created: SecretKeyHandle[] = []
+  const handle = (kind: string, { value }: { value: string }): SecretKeyHandle => {
+    const key = call((core) => core.mcpKeyFromValue(kind, value), mcpError)
+    created.push(key)
+    return key
+  }
   try {
-    return { stateKey: state, catalogKey: call((core) => core.mcpKeyFromValue('mcp-catalog-key', catalogKey.value), mcpError) }
+    return { stateKey: handle('mcp-state-key', stateKey), catalogKey: handle('mcp-catalog-key', catalogKey), policyKey: handle('mcp-policy-key', policyKey) }
   } catch (error) {
-    state.free()
+    for (const key of created) key.free()
     throw error
   }
 }
@@ -197,33 +219,45 @@ export const sealMcpTokenState = (stateKey: SecretKeyHandle, context: McpTokenSt
 export const openMcpTokenState = (stateKey: SecretKeyHandle, expected: McpTokenStateContext & { issuer: string }, envelope: McpObjectEnvelope): McpTokenStateV1 =>
   open('mcpTokenState', stateKey, expected, envelope)
 
-/** `catalogRef` must be the {@link mcpCatalogRef} of `tools`; opening recomputes it too. */
+/** `catalogRef` must be the {@link mcpCatalogRef} of `tools`, and the digest of an unreduced tool the one of its definition; opening recomputes both. */
 export const sealMcpCatalog = (catalogKey: SecretKeyHandle, context: McpCatalogContext, catalog: McpCatalogV1): McpObjectEnvelope =>
   seal('mcpCatalog', catalogKey, context, catalog)
 export const openMcpCatalog = (catalogKey: SecretKeyHandle, expected: McpCatalogContext, envelope: McpObjectEnvelope): McpCatalogV1 =>
   open('mcpCatalog', catalogKey, expected, envelope)
 
-export const sealMcpToolPolicy = (catalogKey: SecretKeyHandle, context: McpToolPolicyContext, policy: McpToolPolicyV1): McpObjectEnvelope =>
-  seal('mcpToolPolicy', catalogKey, context, policy)
-export const openMcpToolPolicy = (catalogKey: SecretKeyHandle, expected: McpToolPolicyContext, envelope: McpObjectEnvelope): McpToolPolicyV1 =>
-  open('mcpToolPolicy', catalogKey, expected, envelope)
+export const sealMcpToolPolicy = (policyKey: SecretKeyHandle, context: McpToolPolicyContext, policy: McpToolPolicyV1): McpObjectEnvelope =>
+  seal('mcpToolPolicy', policyKey, context, policy)
+export const openMcpToolPolicy = (policyKey: SecretKeyHandle, expected: McpToolPolicyContext, envelope: McpObjectEnvelope): McpToolPolicyV1 =>
+  open('mcpToolPolicy', policyKey, expected, envelope)
 
 export const sealMcpCatalogProposal = (catalogKey: SecretKeyHandle, context: McpCatalogProposalContext, proposal: McpCatalogV1): McpObjectEnvelope =>
   seal('mcpCatalogProposal', catalogKey, context, proposal)
 export const openMcpCatalogProposal = (catalogKey: SecretKeyHandle, expected: McpCatalogProposalContext, envelope: McpObjectEnvelope): McpCatalogV1 =>
   open('mcpCatalogProposal', catalogKey, expected, envelope)
 
-export const sealMcpGrantScope = (catalogKey: SecretKeyHandle, context: McpGrantScopeContext, scope: McpGrantScopeV1): McpObjectEnvelope =>
-  seal('mcpGrantScope', catalogKey, context, scope)
-export const openMcpGrantScope = (catalogKey: SecretKeyHandle, expected: McpGrantScopeContext, envelope: McpObjectEnvelope): McpGrantScopeV1 =>
-  open('mcpGrantScope', catalogKey, expected, envelope)
+export const sealMcpGrantScope = (policyKey: SecretKeyHandle, context: McpGrantScopeContext, scope: McpGrantScopeV1): McpObjectEnvelope =>
+  seal('mcpGrantScope', policyKey, context, scope)
+export const openMcpGrantScope = (policyKey: SecretKeyHandle, expected: McpGrantScopeContext, envelope: McpObjectEnvelope): McpGrantScopeV1 =>
+  open('mcpGrantScope', policyKey, expected, envelope)
 
 export function mcpToolRef(catalogKey: SecretKeyHandle, scope: McpEntryScope, name: string): string {
   return withKey(catalogKey, (key) => call((core) => core.mcpToolRef(key, json(scope), name), mcpError))
 }
 
-export function mcpToolDigest(catalogKey: SecretKeyHandle, scope: McpEntryScope, definition: McpToolDefinition): string {
-  return withKey(catalogKey, (key) => call((core) => core.mcpToolDigest(key, json(scope), json(definition)), mcpError))
+/** `definitionDigest` comes from {@link reduceMcpCatalog} or an opened submission. */
+export function mcpToolDigest(catalogKey: SecretKeyHandle, scope: McpEntryScope, definitionDigest: string): string {
+  return withKey(catalogKey, (key) => call((core) => core.mcpToolDigest(key, json(scope), definitionDigest), mcpError))
+}
+
+/**
+ * The one catalog reduction of every producer. Pass the full definitions an MCP server sent; a
+ * name outside the contract is skipped. `maxBytes` limits the canonical JSON of the returned
+ * array, so subtract the rest of the document. In a catalog a tool has `toolDigest` and `change`
+ * in place of `definitionDigest`, which takes up to 64 bytes more. Throws
+ * `mcp-catalog-too-large` when even the last step does not fit.
+ */
+export function reduceMcpCatalog(definitions: readonly McpToolDefinition[], maxBytes: number): McpReducedTool[] {
+  return JSON.parse(call((core) => core.mcpReduceCatalog(json(definitions), maxBytes), mcpError)) as McpReducedTool[]
 }
 
 /** `tools` ascending by the UTF-8 bytes of `name`. */

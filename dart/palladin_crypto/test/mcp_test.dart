@@ -34,6 +34,16 @@ void main() {
     kind: 'mcp-catalog-key',
     value: content['catalogKey']['value'] as String,
   );
+  final policyKey = mcpKeyFromValue(
+    kind: 'mcp-policy-key',
+    value: content['policyKey']['value'] as String,
+  );
+  SecretKeyHandle keyOf(Map<String, dynamic> vector) =>
+      switch (vector['purpose'] as String) {
+        'mcpTokenState' => stateKey,
+        'mcpToolPolicy' || 'mcpGrantScope' => policyKey,
+        _ => catalogKey,
+      };
 
   /// The context fields of the facade, from the neutral fixture context.
   String contextOf(Map<String, dynamic> vector) {
@@ -50,11 +60,18 @@ void main() {
           'issuer': vector['issuer'] ?? content['auth']['issuer'],
         },
         'mcpCatalog' => {'catalogRevision': revision},
-        'mcpToolPolicy' => {'policyRevision': revision},
+        'mcpToolPolicy' => {
+          'policyRevision': revision,
+          'stateKeyVersion': context['keyVersion'],
+        },
         'mcpCatalogProposal' => {
           'baseCatalogRevision': '${int.parse(revision) - 1}',
         },
-        _ => {'grantId': context['grantId'], 'packageRevision': revision},
+        _ => {
+          'grantId': context['grantId'],
+          'packageRevision': revision,
+          'stateKeyVersion': context['keyVersion'],
+        },
       },
     });
   }
@@ -62,7 +79,7 @@ void main() {
   dynamic open(Map<String, dynamic> vector, dynamic envelope) => jsonDecode(
     mcpOpenObject(
       kind: vector['purpose'] as String,
-      key: vector['purpose'] == 'mcpTokenState' ? stateKey : catalogKey,
+      key: keyOf(vector),
       contextJson: contextOf(vector),
       envelopeJson: jsonEncode(envelope),
     ),
@@ -75,7 +92,7 @@ void main() {
         final sealed = jsonDecode(
           mcpSealObject(
             kind: vector['purpose'] as String,
-            key: vector['purpose'] == 'mcpTokenState' ? stateKey : catalogKey,
+            key: keyOf(vector),
             contextJson: contextOf(vector),
             documentJson: jsonEncode(vector['document']),
           ),
@@ -94,10 +111,11 @@ void main() {
   test('generates independent keys and refuses another key role', () {
     final generated = jsonDecode(mcpGenerateKeys());
     expect(generated['stateKey']['version'], 1);
-    expect(
-      generated['stateKey']['value'],
-      isNot(generated['catalogKey']['value']),
-    );
+    final values = {
+      for (final name in ['stateKey', 'catalogKey', 'policyKey'])
+        generated[name]['value'],
+    };
+    expect(values, hasLength(3));
     expect(
       () => mcpToolRef(catalogKey: stateKey, scopeJson: scope, name: 'a'),
       throwsCrypto('key-kind'),
@@ -128,7 +146,7 @@ void main() {
         mcpToolDigest(
           catalogKey: catalogKey,
           scopeJson: scope,
-          definitionJson: jsonEncode(vector['definition']),
+          definitionDigest: vector['definitionDigest'] as String,
         ),
         vector['toolDigest'],
       );
@@ -162,6 +180,30 @@ void main() {
         vector['included'],
       );
     }
+  });
+
+  test('reduces a catalog exactly as every other client', () {
+    String reduce(dynamic definitions, int maxBytes) => mcpReduceCatalog(
+      definitionsJson: jsonEncode(definitions),
+      maxBytes: maxBytes,
+    );
+    final reductions = fixture['reductions'];
+    for (final vector in vectors(reductions['positive'])) {
+      expect(
+        jsonDecode(reduce(vector['definitions'], vector['maxBytes'] as int)),
+        vector['tools'],
+        reason: vector['name'] as String,
+      );
+    }
+    for (final vector in vectors(reductions['negative'])) {
+      final code = vector['code'] as String;
+      expect(
+        () => reduce(vector['definitions'], vector['maxBytes'] as int),
+        throwsCrypto(code == 'payload' ? null : code),
+        reason: vector['name'] as String,
+      );
+    }
+    expect(() => reduce(const <dynamic>[], -1), throwsCrypto());
   });
 
   group('package', () {
