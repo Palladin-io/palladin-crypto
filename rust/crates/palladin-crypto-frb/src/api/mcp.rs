@@ -21,7 +21,8 @@ pub fn mcp_seal_object(
     document_json: String,
 ) -> CryptoResult<String> {
     let document = Zeroizing::new(document_json);
-    mcp_json::seal(&kind, key.key(), &json(&context_json), json(&document)).map_err(core_error)
+    let document = mcp_json::secret_document(&document);
+    mcp_json::seal(&kind, key.key(), &json(&context_json), document).map_err(core_error)
 }
 
 /// Opens an object for exactly the coordinates in `context_json`, which come from authenticated

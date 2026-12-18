@@ -492,6 +492,23 @@ fn a_new_revision_keeps_the_keys_or_rotates_the_state_key_once() {
 
 /// A client that checks only the resource must never get a match for a server no reader accepts.
 #[test]
+fn a_binding_document_with_a_repeated_or_broken_secret_is_refused_before_parsing() {
+    use palladin_crypto::mcp_json::secret_document;
+    let valid = r#"{"accessToken":"synthetic-token","expiresAt":null}"#;
+    assert_eq!(
+        secret_document(valid),
+        json!({ "accessToken": "synthetic-token", "expiresAt": null })
+    );
+    for refused in [
+        r#"{"accessToken":"synthetic-1","accessToken":"synthetic-2"}"#,
+        r#"{"accessToken":"synthetic-token","#,
+        r#"{"accessToken":"synthetic-token",x}"#,
+    ] {
+        assert_eq!(secret_document(refused), Value::Null, "{refused}");
+    }
+}
+
+#[test]
 fn the_exported_resource_comparison_needs_a_valid_server() {
     use palladin_crypto::mcp_json::resource_matches;
     let server = |url: &str, host: &str| json!({ "url": url, "host": host });

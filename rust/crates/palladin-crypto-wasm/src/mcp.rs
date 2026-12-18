@@ -17,7 +17,8 @@ pub fn mcp_seal_object(
     context_json: &str,
     document_json: &str,
 ) -> Result<String, JsError> {
-    mcp_json::seal(kind, key.key(), &json(context_json), json(document_json)).map_err(core_error)
+    let document = mcp_json::secret_document(document_json);
+    mcp_json::seal(kind, key.key(), &json(context_json), document).map_err(core_error)
 }
 
 #[wasm_bindgen(js_name = mcpOpenObject)]

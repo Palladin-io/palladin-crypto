@@ -194,6 +194,25 @@ void main() {
         );
       });
     }
+    test('refuses a token state text with a repeated or broken field', () {
+      final vector = vectors(fixture['objects']['positive'])
+          .firstWhere((vector) => vector['purpose'] == 'mcpTokenState');
+      final text = jsonEncode(sealInput(vector));
+      for (final refused in [
+        '{"schema":"repeated",${text.substring(1)}',
+        text.substring(0, text.length - 1),
+      ]) {
+        expect(
+          () => mcpSealObject(
+            kind: 'mcpTokenState',
+            key: stateKey,
+            contextJson: contextOf(vector),
+            documentJson: refused,
+          ),
+          throwsA(isA<PalladinCryptoException>()),
+        );
+      }
+    });
   });
 
   test('opens a catalog on a worker thread with the same result', () async {

@@ -130,6 +130,17 @@ fn object_context(kind: &str, value: &Value) -> Result<(McpObjectContext, KeyKin
     Ok((context, KeyKind::McpCatalogKey))
 }
 
+/// A document to seal, from binding text that may carry tokens or keys. The text is checked
+/// before parsing, so a refused text leaves no parsed secret unwiped; it then reads as `null`,
+/// like every other unreadable binding input.
+#[must_use]
+pub fn secret_document(text: &str) -> Value {
+    if crate::mcp_objects::json_text::check(text.as_bytes()).is_err() {
+        return Value::Null;
+    }
+    serde_json::from_str(text).unwrap_or(Value::Null)
+}
+
 pub fn seal(
     kind: &str,
     key: &SecretKey,
