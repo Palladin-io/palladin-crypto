@@ -51,7 +51,7 @@
     `mcp_tool_list`, `build_agent_submission_v3`; `CryptoError::VaultSigningKeyMigrationRequired` and
     `CryptoError::McpCatalogTooLarge`.
   - `@palladin/crypto-testing`: `openMcpAccessPackageAsAgent` and `sealMcpAccessReason`;
-    `package:palladin_crypto/test_vectors.dart`: `mcpSealAccessReason`.
+    `package:palladin_crypto/test_vectors.dart`: `mcpSealAccessReason` and `mcpOpenAccessPackage`.
 
 ## 0.21.0-rc.1
 

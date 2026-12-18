@@ -993,6 +993,29 @@ pub fn mcp_seal_access_reason(
     unavailable()
 }
 
+/// The payload of an McpAccess package as its Agent opens it, for tests of member clients; a
+/// member app never acts as an Agent. `agent_private_key` is the Agent's X-Wing seed.
+#[frb(sync)]
+pub fn mcp_open_access_package(
+    package_json: String,
+    agent_private_key: Vec<u8>,
+    expected_json: String,
+) -> CryptoResult<String> {
+    #[cfg(feature = "test-vectors")]
+    {
+        let agent_private_key = Zeroizing::new(agent_private_key);
+        palladin_crypto::mcp_json::test_vectors::open_access_package(
+            &json(&package_json),
+            &agent_private_key,
+            &json(&expected_json),
+        )
+        .map(|opened| opened.payload().to_string())
+        .map_err(core_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
 /// The submission signed again by the Agent key after a test edited its fields.
 #[frb(sync)]
 pub fn resign_test_agent_submission(

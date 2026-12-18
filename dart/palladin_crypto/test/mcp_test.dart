@@ -544,6 +544,21 @@ void main() {
           : Uint8List.fromList(previous),
     );
 
+    test('lets a test open a package as its Agent', () {
+      final vector = vectors(
+        fixture['packages']['positive'],
+      ).firstWhere((vector) => vector['name'] == 'header-read-write');
+      final expected = Map<String, dynamic>.of(vector['expected']);
+      expected['vaultSigningPublication'] =
+          vaultSigning[expected.remove('vaultSigningKey')]['publication'];
+      final opened = mcpOpenAccessPackage(
+        packageJson: jsonEncode(vector['package']),
+        agentPrivateKey: hex(agent['privateKeyHex'] as String),
+        expectedJson: jsonEncode(expected),
+      );
+      expect(jsonDecode(opened), vector['payload']);
+    });
+
     test('reseals only from an encrypted copy for the same recipient', () {
       final next = {...input, 'packageRevision': '2'};
       final copy = sealedCopy();
