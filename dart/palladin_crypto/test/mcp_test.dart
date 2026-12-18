@@ -181,6 +181,34 @@ void main() {
     }
   });
 
+  test('opens a catalog on a worker thread with the same result', () async {
+    final catalog = vectors(
+      fixture['objects']['positive'],
+    ).firstWhere((vector) => vector['name'] == 'approved-catalog');
+    final opened = await mcpOpenObjectAsync(
+      kind: 'mcpCatalog',
+      key: catalogKey,
+      contextJson: contextOf(catalog),
+      envelopeJson: jsonEncode(catalog['envelope']),
+    );
+    expect(jsonDecode(opened), catalog['document']);
+    final approved = await mcpOpenApprovedCatalogAsync(
+      key: catalogKey,
+      contextJson: contextOf(catalog),
+      envelopeJson: jsonEncode(catalog['envelope']),
+    );
+    expect(jsonDecode(approved), catalog['document']);
+    await expectLater(
+      mcpOpenObjectAsync(
+        kind: 'mcpCatalog',
+        key: stateKey,
+        contextJson: contextOf(catalog),
+        envelopeJson: jsonEncode(catalog['envelope']),
+      ),
+      throwsA(isA<PalladinCryptoException>()),
+    );
+  });
+
   test('generates independent keys and refuses another key role', () {
     final generated = jsonDecode(mcpGenerateKeys());
     expect(generated['stateKey']['version'], 1);

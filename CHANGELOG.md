@@ -36,7 +36,8 @@
   - An MCP Entry is never shared: `palladin.entry-share.v1` carries none of its fields.
   - `openMcpAccessReason`: the reason and the requested tool scope of an MCP access request.
   - `openSubmissionAsApprover` opens payload v3 for `entryType` 5.
-  - Dart: the same operations in `api/mcp.dart`, with JSON text and handles.
+  - Dart: the same operations in `api/mcp.dart`, with JSON text and handles; `mcpOpenObjectAsync` and
+    `mcpOpenApprovedCatalogAsync` open a large catalog on a Rust worker thread, with the key as a handle.
   - Rust, for the Agent runtime: `mcp_access::open`, `mcp_objects`, `seal_mcp_access_reason` and
     `mcp_tool_list`, `build_agent_submission_v3`; `CryptoError::VaultSigningKeyMigrationRequired` and
     `CryptoError::McpCatalogTooLarge`.

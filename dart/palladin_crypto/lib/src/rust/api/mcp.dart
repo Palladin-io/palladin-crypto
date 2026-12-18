@@ -49,6 +49,31 @@ String mcpOpenApprovedCatalog({
   envelopeJson: envelopeJson,
 );
 
+/// [`mcp_open_object`] on a Rust worker thread, for a catalog that would block the UI isolate.
+/// The key stays a handle inside the core.
+Future<String> mcpOpenObjectAsync({
+  required String kind,
+  required SecretKeyHandle key,
+  required String contextJson,
+  required String envelopeJson,
+}) => RustLib.instance.api.crateApiMcpMcpOpenObjectAsync(
+  kind: kind,
+  key: key,
+  contextJson: contextJson,
+  envelopeJson: envelopeJson,
+);
+
+/// [`mcp_open_approved_catalog`] on a Rust worker thread.
+Future<String> mcpOpenApprovedCatalogAsync({
+  required SecretKeyHandle key,
+  required String contextJson,
+  required String envelopeJson,
+}) => RustLib.instance.api.crateApiMcpMcpOpenApprovedCatalogAsync(
+  key: key,
+  contextJson: contextJson,
+  envelopeJson: envelopeJson,
+);
+
 /// The `serverOrigin` of a token state for a `server.url`.
 String mcpServerOrigin({required String url}) =>
     RustLib.instance.api.crateApiMcpMcpServerOrigin(url: url);

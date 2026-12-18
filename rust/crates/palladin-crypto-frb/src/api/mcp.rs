@@ -57,6 +57,26 @@ pub fn mcp_open_approved_catalog(
         .map_err(core_error)
 }
 
+/// [`mcp_open_object`] on a Rust worker thread, for a catalog that would block the UI isolate.
+/// The key stays a handle inside the core.
+pub fn mcp_open_object_async(
+    kind: String,
+    key: &SecretKeyHandle,
+    context_json: String,
+    envelope_json: String,
+) -> CryptoResult<String> {
+    mcp_open_object(kind, key, context_json, envelope_json)
+}
+
+/// [`mcp_open_approved_catalog`] on a Rust worker thread.
+pub fn mcp_open_approved_catalog_async(
+    key: &SecretKeyHandle,
+    context_json: String,
+    envelope_json: String,
+) -> CryptoResult<String> {
+    mcp_open_approved_catalog(key, context_json, envelope_json)
+}
+
 /// The `serverOrigin` of a token state for a `server.url`.
 #[frb(sync)]
 pub fn mcp_server_origin(url: String) -> CryptoResult<String> {
