@@ -55,6 +55,7 @@ impl McpDocument {
         bytes: &[u8],
         check: impl FnOnce(&Value) -> Result<(), PlaintextError>,
     ) -> Result<Self, CryptoError> {
+        json_text::check(bytes)?;
         let document =
             Self(serde_json::from_slice(bytes).map_err(|_| CryptoError::InvalidEncoding)?);
         if document.canonical_bytes()?.as_slice() != bytes {
@@ -71,6 +72,202 @@ impl McpDocument {
 
     pub(crate) fn canonical_bytes(&self) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
         canonical(&self.0)
+    }
+}
+
+/// `serde_json` frees a partly built tree on an error and the earlier value of a repeated key
+/// without wiping them. This check refuses, before any value exists, every text it would refuse
+/// and every repeated key, so the parse that follows cannot fail or drop a secret.
+mod json_text {
+    use std::collections::HashSet;
+
+    use crate::CryptoError;
+
+    /// The deepest nesting `serde_json` reads.
+    const MAX_DEPTH: usize = 127;
+
+    enum Frame {
+        /// Keys only: no MCP document keeps a secret in a key.
+        Object(HashSet<String>),
+        Array,
+    }
+
+    enum Next {
+        Value,
+        Key,
+        AfterValue,
+    }
+
+    pub(super) fn check(bytes: &[u8]) -> Result<(), CryptoError> {
+        let invalid = CryptoError::InvalidEncoding;
+        let text = std::str::from_utf8(bytes).map_err(|_| invalid)?;
+        let bytes = text.as_bytes();
+        let mut stack = Vec::new();
+        let mut index = whitespace(bytes, 0);
+        let mut next = Next::Value;
+        loop {
+            match next {
+                Next::Value => match bytes.get(index) {
+                    Some(open @ (b'{' | b'[')) => {
+                        if stack.len() == MAX_DEPTH {
+                            return Err(invalid);
+                        }
+                        index = whitespace(bytes, index + 1);
+                        let object = *open == b'{';
+                        stack.push(if object {
+                            Frame::Object(HashSet::new())
+                        } else {
+                            Frame::Array
+                        });
+                        next = match (object, bytes.get(index)) {
+                            (true, Some(b'}')) | (false, Some(b']')) => {
+                                stack.pop();
+                                index += 1;
+                                Next::AfterValue
+                            }
+                            (true, _) => Next::Key,
+                            (false, _) => Next::Value,
+                        };
+                    }
+                    Some(b'"') => {
+                        index = string(bytes, index)?;
+                        next = Next::AfterValue;
+                    }
+                    Some(_) => {
+                        index = literal(text, index)?;
+                        next = Next::AfterValue;
+                    }
+                    None => return Err(invalid),
+                },
+                Next::Key => {
+                    let end = string(bytes, index)?;
+                    let key =
+                        serde_json::from_str::<String>(&text[index..end]).map_err(|_| invalid)?;
+                    let Some(Frame::Object(keys)) = stack.last_mut() else {
+                        return Err(invalid);
+                    };
+                    if !keys.insert(key) {
+                        return Err(invalid);
+                    }
+                    index = whitespace(bytes, end);
+                    if bytes.get(index) != Some(&b':') {
+                        return Err(invalid);
+                    }
+                    index = whitespace(bytes, index + 1);
+                    next = Next::Value;
+                }
+                Next::AfterValue => {
+                    index = whitespace(bytes, index);
+                    let Some(frame) = stack.last() else {
+                        return if index == bytes.len() {
+                            Ok(())
+                        } else {
+                            Err(invalid)
+                        };
+                    };
+                    let object = matches!(frame, Frame::Object(_));
+                    next = match (object, bytes.get(index)) {
+                        (_, Some(b',')) => {
+                            index = whitespace(bytes, index + 1);
+                            if object { Next::Key } else { Next::Value }
+                        }
+                        (true, Some(b'}')) | (false, Some(b']')) => {
+                            stack.pop();
+                            index += 1;
+                            Next::AfterValue
+                        }
+                        _ => return Err(invalid),
+                    };
+                }
+            }
+        }
+    }
+
+    fn whitespace(bytes: &[u8], mut index: usize) -> usize {
+        while matches!(bytes.get(index), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            index += 1;
+        }
+        index
+    }
+
+    fn hex(bytes: &[u8], index: usize) -> Option<u16> {
+        let digits = std::str::from_utf8(bytes.get(index..index + 4)?).ok()?;
+        digits
+            .bytes()
+            .all(|digit| digit.is_ascii_hexdigit())
+            .then(|| u16::from_str_radix(digits, 16).ok())?
+    }
+
+    /// The index after the closing quote of the string that starts at `index`.
+    fn string(bytes: &[u8], mut index: usize) -> Result<usize, CryptoError> {
+        let invalid = CryptoError::InvalidEncoding;
+        if bytes.get(index) != Some(&b'"') {
+            return Err(invalid);
+        }
+        index += 1;
+        loop {
+            match *bytes.get(index).ok_or(invalid)? {
+                b'"' => return Ok(index + 1),
+                0..=0x1f => return Err(invalid),
+                b'\\' => match bytes.get(index + 1).ok_or(invalid)? {
+                    b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => index += 2,
+                    b'u' => {
+                        let unit = hex(bytes, index + 2).ok_or(invalid)?;
+                        index += 6;
+                        match unit {
+                            0xD800..=0xDBFF => {
+                                let low = (bytes.get(index..index + 2) == Some(&b"\\u"[..]))
+                                    .then(|| hex(bytes, index + 2))
+                                    .flatten();
+                                if !matches!(low, Some(0xDC00..=0xDFFF)) {
+                                    return Err(invalid);
+                                }
+                                index += 6;
+                            }
+                            0xDC00..=0xDFFF => return Err(invalid),
+                            _ => {}
+                        }
+                    }
+                    _ => return Err(invalid),
+                },
+                _ => index += 1,
+            }
+        }
+    }
+
+    /// `true`, `false`, `null` or a number with a finite value.
+    fn literal(text: &str, index: usize) -> Result<usize, CryptoError> {
+        let bytes = text.as_bytes();
+        for word in ["true", "false", "null"] {
+            if bytes[index..].starts_with(word.as_bytes()) {
+                return Ok(index + word.len());
+            }
+        }
+        let digits = |mut at: usize| {
+            let start = at;
+            while bytes.get(at).is_some_and(u8::is_ascii_digit) {
+                at += 1;
+            }
+            (at > start).then_some(at)
+        };
+        let invalid = CryptoError::InvalidEncoding;
+        let mut end = index + usize::from(bytes.get(index) == Some(&b'-'));
+        end = match bytes.get(end) {
+            Some(b'0') => end + 1,
+            Some(b'1'..=b'9') => digits(end).ok_or(invalid)?,
+            _ => return Err(invalid),
+        };
+        if bytes.get(end) == Some(&b'.') {
+            end = digits(end + 1).ok_or(invalid)?;
+        }
+        if matches!(bytes.get(end), Some(b'e' | b'E')) {
+            let sign = usize::from(matches!(bytes.get(end + 1), Some(b'+' | b'-')));
+            end = digits(end + 1 + sign).ok_or(invalid)?;
+        }
+        match text[index..end].parse::<f64>() {
+            Ok(number) if number.is_finite() => Ok(end),
+            _ => Err(invalid),
+        }
     }
 }
 
@@ -1058,6 +1255,95 @@ mod tests {
             &nested,
         ] {
             assert_eq!(parse(invalid), Err(CryptoError::InvalidEncoding));
+        }
+    }
+
+    /// The text check refuses exactly what `serde_json` refuses, plus repeated keys, so a refused
+    /// plaintext is never partly parsed. Mutations of real documents probe each JSON form.
+    #[test]
+    fn text_check_refuses_what_the_parser_refuses_before_parsing() {
+        let parses = |text: &[u8]| serde_json::from_slice::<Value>(text).is_ok();
+        let repeats_key = |text: &[u8]| {
+            std::str::from_utf8(text).is_ok_and(|text| {
+                matches!(
+                    crate::vault_plaintext::js::reject_duplicate_keys(text),
+                    Err(PlaintextError::DuplicateProperty(_))
+                )
+            })
+        };
+        let nested = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        let mut corpus: Vec<Vec<u8>> = [
+            r#"{"a":"\ud83d\ude00","b":[1,-0,0.5e-400,1E+2,"\u0000\/"]}"#,
+            r#"{"a":1,"\u0061":2}"#,
+            r#"{"a":"\ud800"}"#,
+            r#"{"a":"\udc00\ud800"}"#,
+            r#"{"a":"\udc00"}"#,
+            r#"{"a":"\ud800\u0041"}"#,
+            r#"[1e400]"#,
+            r#"[-1e309]"#,
+            "[\"\t\"]",
+            "[\"\u{7f}\"]",
+            "\u{feff}[]",
+            "[]\u{a0}",
+            r#"[01]"#,
+            r#"[1.]"#,
+            r#"[.5]"#,
+            r#"[1e]"#,
+            r#"[+1]"#,
+            r#"[tru]"#,
+            r#"{"a" 1}"#,
+            r#"{"a":1,}"#,
+            r#"[1,]"#,
+            r#"{,}"#,
+            r#""\x""#,
+            r#"[] []"#,
+        ]
+        .iter()
+        .map(|text| text.as_bytes().to_vec())
+        .collect();
+        corpus.push(nested(127).into_bytes());
+        corpus.push(nested(128).into_bytes());
+        corpus.push(vec![b'"', 0xff, b'"']);
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../vectors/protocol/mcp-access/v1/fixture.json"
+        ))
+        .unwrap();
+        let documents: Vec<Vec<u8>> = fixture["objects"]["positive"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|vector| serde_json::to_vec(&vector["document"]).unwrap())
+            .collect();
+        let alphabet = b"{}[]\",:\\u0123456789abcdefABCDEF-+.eEtrufalsn \t\n\r\x00\x1f\x7f\xff";
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut random = |bound: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            usize::try_from(seed % bound as u64).unwrap()
+        };
+        for _ in 0..40_000 {
+            let mut text = documents[random(documents.len())].clone();
+            for _ in 0..1 + random(3) {
+                let at = random(text.len());
+                match random(3) {
+                    0 => text[at] = alphabet[random(alphabet.len())],
+                    1 => text.insert(at, alphabet[random(alphabet.len())]),
+                    _ => {
+                        text.remove(at);
+                    }
+                }
+            }
+            corpus.push(text);
+        }
+        for text in &corpus {
+            let checked = json_text::check(text).is_ok();
+            assert_eq!(
+                checked,
+                parses(text) && !repeats_key(text),
+                "{}",
+                String::from_utf8_lossy(text)
+            );
         }
     }
 }
