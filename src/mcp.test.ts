@@ -249,9 +249,9 @@ describe('MCP references and tool scope', () => {
   describe('a new revision keeps the keys or rotates the state key once', () => {
     const key = (byte: number) => toBase64Url(new Uint8Array(32).fill(byte))
     const content = secrets.oauth.content as { stateKey: object, policyKey: object, catalogKey: object }
-    const encoded = (version: number, state: number, policy: number, catalog?: number) => encodeMemberSecret({
+    const encoded = (version: number, state: number, policy: number, catalog = 7) => encodeMemberSecret({
       ...secrets.oauth,
-      content: { ...content, stateKey: { version, value: key(state) }, policyKey: { value: key(policy) }, ...(catalog ? { catalogKey: { value: key(catalog) } } : {}) },
+      content: { ...content, stateKey: { version, value: key(state) }, policyKey: { value: key(policy) }, catalogKey: { value: key(catalog) } },
     } as MemberSecretV1)
     const previous = encoded(2, 1, 2)
     it.each([
@@ -260,6 +260,10 @@ describe('MCP references and tool scope', () => {
       ['rotation with the old state key', encoded(3, 1, 4), false], ['rotation with the old policy key', encoded(3, 3, 2), false],
       ['another catalog key', encoded(2, 1, 2, 9), false], ['rotation with another catalog key', encoded(3, 3, 4, 9), false],
       ['lower version', encoded(1, 3, 4), false], ['another policy key without rotation', encoded(2, 1, 5), false],
+      // A rotation draws two fresh keys: neither equals the other nor a key of the previous revision.
+      ['rotation to two equal new keys', encoded(3, 3, 3), false], ['rotation to the old policy key as state key', encoded(3, 2, 4), false],
+      ['rotation to the old state key as policy key', encoded(3, 3, 1), false], ['rotation to the catalog key as state key', encoded(3, 7, 4), false],
+      ['rotation to the catalog key as policy key', encoded(3, 3, 7), false],
     ] as const)('%s', (_name, next, accepted) => {
       if (accepted) expect(() => mcpCheckMemberSecretSuccessor(previous, next)).not.toThrow()
       else expect(() => mcpCheckMemberSecretSuccessor(previous, next)).toThrow('mcp-keys-changed')

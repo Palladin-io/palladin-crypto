@@ -607,10 +607,18 @@ pub fn check_member_secret_successor(previous: &[u8], next: &[u8]) -> Result<(),
         return Ok(());
     }
     let version = |content: &Value| content["stateKey"]["version"].as_u64();
+    // Both new keys are fresh: neither equals the other nor any key of the previous revision.
+    let old = [
+        &before["stateKey"]["value"],
+        &before["policyKey"]["value"],
+        &before["catalogKey"]["value"],
+    ];
+    let (state, policy) = (&after["stateKey"]["value"], &after["policyKey"]["value"]);
     let rotation = same("catalogKey")
         && version(before).and_then(|value| value.checked_add(1)) == version(after)
-        && before["stateKey"]["value"] != after["stateKey"]["value"]
-        && before["policyKey"]["value"] != after["policyKey"]["value"];
+        && state != policy
+        && !old.contains(&state)
+        && !old.contains(&policy);
     if rotation {
         Ok(())
     } else {

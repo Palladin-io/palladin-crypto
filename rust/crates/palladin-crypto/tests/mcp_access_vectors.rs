@@ -455,6 +455,33 @@ fn a_new_revision_keeps_the_keys_or_rotates_the_state_key_once() {
             assert_eq!(result.unwrap_err(), CryptoError::McpKeysChanged, "{name}");
         }
     }
+    // A rotation draws two fresh keys: neither equals the other nor a key of the previous revision.
+    let catalog = base["content"]["catalogKey"]["value"].clone();
+    let rotated = |state: Value, policy: Value| {
+        let mut secret = base.clone();
+        secret["content"]["stateKey"] = json!({ "version": 3, "value": state });
+        secret["content"]["policyKey"]["value"] = policy;
+        vault_plaintext::encode_member_secret(&secret).unwrap()
+    };
+    for (name, next) in [
+        ("two equal new keys", rotated(key(3), key(3))),
+        ("the old policy key as state key", rotated(key(2), key(4))),
+        ("the old state key as policy key", rotated(key(3), key(1))),
+        (
+            "the catalog key as state key",
+            rotated(catalog.clone(), key(4)),
+        ),
+        (
+            "the catalog key as policy key",
+            rotated(key(3), catalog.clone()),
+        ),
+    ] {
+        assert_eq!(
+            check_member_secret_successor(&previous, &next).unwrap_err(),
+            CryptoError::McpKeysChanged,
+            "{name}"
+        );
+    }
     let other =
         vault_plaintext::encode_member_secret(&fixture["entry"]["memberSecrets"]["key"]).unwrap();
     assert_eq!(

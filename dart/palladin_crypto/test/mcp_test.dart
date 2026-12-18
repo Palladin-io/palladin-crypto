@@ -226,13 +226,11 @@ void main() {
   test('a new revision keeps the keys or rotates the state key once', () {
     String key(int byte) =>
         base64Url.encode(List.filled(32, byte)).replaceAll('=', '');
-    List<int> encoded(int version, int state, int policy, [int? catalog]) {
+    List<int> encoded(int version, int state, int policy, [int catalog = 7]) {
       final secret = jsonDecode(jsonEncode(secrets['oauth']));
       secret['content']['stateKey'] = {'version': version, 'value': key(state)};
       secret['content']['policyKey'] = {'value': key(policy)};
-      if (catalog != null) {
-        secret['content']['catalogKey'] = {'value': key(catalog)};
-      }
+      secret['content']['catalogKey'] = {'value': key(catalog)};
       return utf8.encode(jsonEncode(secret));
     }
 
@@ -248,6 +246,12 @@ void main() {
       ('rotation with another catalog key', encoded(3, 3, 4, 9), false),
       ('lower version', encoded(1, 3, 4), false),
       ('another policy key without rotation', encoded(2, 1, 5), false),
+      // A rotation draws two fresh keys, unlike each other and every old key.
+      ('rotation to two equal new keys', encoded(3, 3, 3), false),
+      ('rotation to the old policy key as state key', encoded(3, 2, 4), false),
+      ('rotation to the old state key as policy key', encoded(3, 3, 1), false),
+      ('rotation to the catalog key as state key', encoded(3, 7, 4), false),
+      ('rotation to the catalog key as policy key', encoded(3, 3, 7), false),
     ];
     for (final (name, next, accepted) in cases) {
       void check() =>
