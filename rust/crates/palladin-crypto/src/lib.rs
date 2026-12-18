@@ -209,6 +209,9 @@ pub enum CryptoError {
     /// An opened scope copy has expired; nothing is sealed from it.
     #[error("mcp-grant-expired")]
     McpGrantExpired,
+    /// A new revision of an MCP Entry changes its keys other than by one state key rotation.
+    #[error("mcp-keys-changed")]
+    McpKeysChanged,
     /// The Vault still signs with a frozen Ed25519 key; a Member client must migrate it before
     /// it can sign a format that has no Ed25519 form.
     #[error("vault-signing-key-migration-required")]

@@ -158,6 +158,16 @@ String mcpToolAccess({
   classification: classification,
 );
 
+/// Fails with `mcp-keys-changed` unless `next` may follow `previous` as a revision of one MCP
+/// Entry. Call it before sealing every new revision.
+void mcpCheckMemberSecretSuccessor({
+  required List<int> previous,
+  required List<int> next,
+}) => RustLib.instance.api.crateApiMcpMcpCheckMemberSecretSuccessor(
+  previous: previous,
+  next: next,
+);
+
 /// Whether the OAuth `resource` names the server `{ url, host }`, as every reader checks it.
 bool mcpResourceMatches({
   required String serverJson,

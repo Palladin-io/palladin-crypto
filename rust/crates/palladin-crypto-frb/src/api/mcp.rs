@@ -176,6 +176,14 @@ pub fn mcp_tool_access(
         .map_err(core_error)
 }
 
+/// Fails with `mcp-keys-changed` unless `next` may follow `previous` as a revision of one MCP
+/// Entry. Call it before sealing every new revision.
+#[frb(sync)]
+pub fn mcp_check_member_secret_successor(previous: Vec<u8>, next: Vec<u8>) -> CryptoResult<()> {
+    let (previous, next) = (Zeroizing::new(previous), Zeroizing::new(next));
+    mcp_json::check_member_secret_successor(&previous, &next).map_err(core_error)
+}
+
 /// Whether the OAuth `resource` names the server `{ url, host }`, as every reader checks it.
 #[frb(sync)]
 pub fn mcp_resource_matches(server_json: String, resource: String) -> CryptoResult<bool> {

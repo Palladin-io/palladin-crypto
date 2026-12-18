@@ -34,6 +34,9 @@
     `@` or `%`, no backslash; the issuer's authority is ASCII. `auth.resource` must name the server
     (`mcpResourceMatches`), otherwise every reader refuses with `mcp-resource-mismatch`.
   - An MCP Entry is never shared: `palladin.entry-share.v1` carries none of its fields.
+  - `mcpCheckMemberSecretSuccessor(previous, next)`: a new revision of an MCP Entry keeps its three keys,
+    or one state key rotation to the next version renews the state and policy keys; otherwise
+    `mcp-keys-changed`. Clients call it before sealing every new revision.
   - `openMcpAccessReason`: the reason and the requested tool scope of an MCP access request.
   - `openSubmissionAsApprover` opens payload v3 for `entryType` 5.
   - Dart: the same operations in `api/mcp.dart`, with JSON text and handles; `mcpOpenObjectAsync` (catalog and

@@ -223,6 +223,43 @@ void main() {
     }
   });
 
+  test('a new revision keeps the keys or rotates the state key once', () {
+    String key(int byte) =>
+        base64Url.encode(List.filled(32, byte)).replaceAll('=', '');
+    List<int> encoded(int version, int state, int policy, [int? catalog]) {
+      final secret = jsonDecode(jsonEncode(secrets['oauth']));
+      secret['content']['stateKey'] = {'version': version, 'value': key(state)};
+      secret['content']['policyKey'] = {'value': key(policy)};
+      if (catalog != null) {
+        secret['content']['catalogKey'] = {'value': key(catalog)};
+      }
+      return utf8.encode(jsonEncode(secret));
+    }
+
+    final previous = encoded(2, 1, 2);
+    final cases = <(String, List<int>, bool)>[
+      ('unchanged keys', encoded(2, 1, 2), true),
+      ('rotation to the next version', encoded(3, 3, 4), true),
+      ('two versions ahead', encoded(4, 3, 4), false),
+      ('same version, another state key', encoded(2, 3, 2), false),
+      ('rotation with the old state key', encoded(3, 1, 4), false),
+      ('rotation with the old policy key', encoded(3, 3, 2), false),
+      ('another catalog key', encoded(2, 1, 2, 9), false),
+      ('rotation with another catalog key', encoded(3, 3, 4, 9), false),
+      ('lower version', encoded(1, 3, 4), false),
+      ('another policy key without rotation', encoded(2, 1, 5), false),
+    ];
+    for (final (name, next, accepted) in cases) {
+      void check() =>
+          mcpCheckMemberSecretSuccessor(previous: previous, next: next);
+      if (accepted) {
+        check();
+      } else {
+        expect(check, throwsCrypto('mcp-keys-changed'), reason: name);
+      }
+    }
+  });
+
   test('generates independent keys and refuses another key role', () {
     final generated = jsonDecode(mcpGenerateKeys());
     expect(generated['stateKey']['version'], 1);

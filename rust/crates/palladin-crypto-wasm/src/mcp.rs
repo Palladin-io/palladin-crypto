@@ -124,6 +124,13 @@ pub fn mcp_tool_access(
         .map_err(core_error)
 }
 
+/// Throws `mcp-keys-changed` unless `next` may follow `previous` as a revision of one MCP Entry.
+#[wasm_bindgen(js_name = mcpCheckMemberSecretSuccessor)]
+pub fn mcp_check_member_secret_successor(previous: Vec<u8>, next: Vec<u8>) -> Result<(), JsError> {
+    let (previous, next) = (Zeroizing::new(previous), Zeroizing::new(next));
+    mcp_json::check_member_secret_successor(&previous, &next).map_err(core_error)
+}
+
 #[wasm_bindgen(js_name = mcpResourceMatches)]
 pub fn mcp_resource_matches(server_json: &str, resource: &str) -> Result<bool, JsError> {
     mcp_json::resource_matches(&json(server_json), resource).map_err(core_error)

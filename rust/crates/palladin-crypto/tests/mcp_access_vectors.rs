@@ -392,6 +392,77 @@ fn apply(document: &mut Value, change: &Value) {
     }
 }
 
+/// A new revision keeps the three keys, or rotates the state key once with a new policy key.
+#[test]
+fn a_new_revision_keeps_the_keys_or_rotates_the_state_key_once() {
+    use palladin_crypto::encoding::to_base64_url;
+    use palladin_crypto::mcp_objects::check_member_secret_successor;
+    let fixture = fixture();
+    let base = fixture["entry"]["memberSecrets"]["oauth"].clone();
+    let key = |byte: u8| json!(to_base64_url(&[byte; 32]));
+    let with = |version: u64, state: u8, policy: u8, catalog: Option<u8>| {
+        let mut secret = base.clone();
+        secret["content"]["stateKey"] = json!({ "version": version, "value": key(state) });
+        secret["content"]["policyKey"]["value"] = key(policy);
+        if let Some(catalog) = catalog {
+            secret["content"]["catalogKey"]["value"] = key(catalog);
+        }
+        vault_plaintext::encode_member_secret(&secret).unwrap()
+    };
+    let previous = with(2, 1, 2, None);
+    let mut notes = base.clone();
+    notes["content"]["stateKey"] = json!({ "version": 2, "value": key(1) });
+    notes["content"]["policyKey"]["value"] = key(2);
+    notes["content"]["notes"] = json!("synthetic");
+    let notes = vault_plaintext::encode_member_secret(&notes).unwrap();
+    for (name, next, accepted) in [
+        ("unchanged keys", with(2, 1, 2, None), true),
+        ("another field", notes, true),
+        ("rotation to the next version", with(3, 3, 4, None), true),
+        ("two versions ahead", with(4, 3, 4, None), false),
+        (
+            "same version, another state key",
+            with(2, 3, 2, None),
+            false,
+        ),
+        (
+            "rotation with the old state key",
+            with(3, 1, 4, None),
+            false,
+        ),
+        (
+            "rotation with the old policy key",
+            with(3, 3, 2, None),
+            false,
+        ),
+        ("another catalog key", with(2, 1, 2, Some(9)), false),
+        (
+            "rotation with another catalog key",
+            with(3, 3, 4, Some(9)),
+            false,
+        ),
+        ("lower version", with(1, 3, 4, None), false),
+        (
+            "another policy key without rotation",
+            with(2, 1, 5, None),
+            false,
+        ),
+    ] {
+        let result = check_member_secret_successor(&previous, &next);
+        if accepted {
+            assert!(result.is_ok(), "{name}");
+        } else {
+            assert_eq!(result.unwrap_err(), CryptoError::McpKeysChanged, "{name}");
+        }
+    }
+    let other =
+        vault_plaintext::encode_member_secret(&fixture["entry"]["memberSecrets"]["key"]).unwrap();
+    assert_eq!(
+        check_member_secret_successor(&other, &previous).unwrap_err(),
+        CryptoError::InvalidProfile
+    );
+}
+
 /// A client that checks only the resource must never get a match for a server no reader accepts.
 #[test]
 fn the_exported_resource_comparison_needs_a_valid_server() {

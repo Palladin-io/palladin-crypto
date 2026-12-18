@@ -590,6 +590,34 @@ pub fn open_approved_catalog(
     }
 }
 
+/// Whether `next` may follow `previous` as a revision of the same MCP Entry: all three keys stay,
+/// or one state key rotation moves `stateKey` to exactly the next version with a new value and a
+/// new `policyKey`, while `catalogKey` stays. Both are encoded MemberSecrets the caller opened.
+pub fn check_member_secret_successor(previous: &[u8], next: &[u8]) -> Result<(), CryptoError> {
+    let parse = |bytes| {
+        crate::vault_plaintext::parse_member_secret(bytes)
+            .ok()
+            .filter(|secret| secret.as_value()["entryType"] == "mcp")
+            .ok_or(CryptoError::InvalidProfile)
+    };
+    let (previous, next) = (parse(previous)?, parse(next)?);
+    let (before, after) = (&previous.as_value()["content"], &next.as_value()["content"]);
+    let same = |key: &str| before[key] == after[key];
+    if same("stateKey") && same("policyKey") && same("catalogKey") {
+        return Ok(());
+    }
+    let version = |content: &Value| content["stateKey"]["version"].as_u64();
+    let rotation = same("catalogKey")
+        && version(before).and_then(|value| value.checked_add(1)) == version(after)
+        && before["stateKey"]["value"] != after["stateKey"]["value"]
+        && before["policyKey"]["value"] != after["policyKey"]["value"];
+    if rotation {
+        Ok(())
+    } else {
+        Err(CryptoError::McpKeysChanged)
+    }
+}
+
 /// The origin of a server URL as a token state names it: `https://host[:port]`, lowercase ASCII
 /// host, no default port, no slash. The only way to derive the value.
 pub fn server_origin(url: &str) -> Result<String, CryptoError> {

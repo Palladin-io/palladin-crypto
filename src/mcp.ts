@@ -282,6 +282,15 @@ export const sealMcpGrantScope = (vaultKey: SecretKeyHandle, context: McpGrantSc
 export const openMcpGrantScope = (vaultKey: SecretKeyHandle, expected: McpGrantScopeExpected, envelope: McpObjectEnvelope): McpGrantScopeV1 =>
   open('mcpGrantScope', vaultKey, expected, envelope)
 
+/**
+ * Throws `mcp-keys-changed` unless `next` may follow `previous` as a revision of one MCP Entry: all
+ * three keys stay, or one state key rotation to the next version renews the state and policy keys.
+ * Both are encoded MemberSecrets; call it before sealing every new revision.
+ */
+export function mcpCheckMemberSecretSuccessor(previous: Uint8Array, next: Uint8Array): void {
+  call((core) => core.mcpCheckMemberSecretSuccessor(previous, next), mcpError)
+}
+
 /** Whether the OAuth `resource` names the server, as every reader checks it; a mismatch is `mcp-resource-mismatch`. */
 export function mcpResourceMatches(server: { url: string, host: string }, resource: string): boolean {
   return call((core) => core.mcpResourceMatches(json(server), resource), mcpError)

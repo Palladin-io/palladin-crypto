@@ -335,6 +335,11 @@ fn seal_basis(value: &Value) -> Result<SealBasis<'_>, JsError> {
     }
 }
 
+/// [`mcp_objects::check_member_secret_successor`] for the facades.
+pub fn check_member_secret_successor(previous: &[u8], next: &[u8]) -> Result<(), JsError> {
+    mcp_objects::check_member_secret_successor(previous, next).map_err(core_error)
+}
+
 /// Whether the OAuth `resource` names the server `{ url, host }`, as every reader checks it. A
 /// server that no reader accepts, such as a host that is not the URL's, never matches.
 pub fn resource_matches(server: &Value, resource: &str) -> Result<bool, JsError> {

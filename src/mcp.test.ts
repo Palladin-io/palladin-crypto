@@ -12,7 +12,7 @@ import { fingerprint32ByteKey, SIGNING_KEY_KIND } from './signing-key-fingerprin
 import { toBase64Url } from './encoding'
 import type { SecretKeyHandle } from './key-handle'
 import {
-  generateMcpKeys, listMcpTools, mcpResourceMatches, mcpApprovedToolsDigest, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpServerOrigin, mcpToolAccess, mcpToolChanged, mcpToolDigest, mcpToolRef, openApprovedMcpCatalog, openMcpAccessReason,
+  generateMcpKeys, listMcpTools, mcpCheckMemberSecretSuccessor, mcpResourceMatches, mcpApprovedToolsDigest, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpServerOrigin, mcpToolAccess, mcpToolChanged, mcpToolDigest, mcpToolRef, openApprovedMcpCatalog, openMcpAccessReason,
   openMcpCatalog, openMcpCatalogProposal, openMcpGrantScope, openMcpTokenState, openMcpToolPolicy, reduceMcpCatalog,
   sealMcpAccessPackage, sealMcpCatalog, sealMcpCatalogProposal, sealMcpGrantScope, sealMcpTokenState, sealMcpToolPolicy,
   type McpAccessPackageV1, type McpCatalogV1, type McpObjectEnvelope, type McpListedTool, type McpToolList, type McpScope, type McpToolAccess, type McpAccessPackageInput, type McpReducedTool, type McpGrantScopeV1,
@@ -244,6 +244,26 @@ describe('MCP references and tool scope', () => {
     }
     expect(matched).toBeGreaterThan(3)
     expect(mcpResourceMatches({ url: 'https://mcp.example.com/mcp', host: 'evil.example' }, 'https://evil.example/mcp')).toBe(false)
+  })
+
+  describe('a new revision keeps the keys or rotates the state key once', () => {
+    const key = (byte: number) => toBase64Url(new Uint8Array(32).fill(byte))
+    const content = secrets.oauth.content as { stateKey: object, policyKey: object, catalogKey: object }
+    const encoded = (version: number, state: number, policy: number, catalog?: number) => encodeMemberSecret({
+      ...secrets.oauth,
+      content: { ...content, stateKey: { version, value: key(state) }, policyKey: { value: key(policy) }, ...(catalog ? { catalogKey: { value: key(catalog) } } : {}) },
+    } as MemberSecretV1)
+    const previous = encoded(2, 1, 2)
+    it.each([
+      ['unchanged keys', encoded(2, 1, 2), true], ['rotation to the next version', encoded(3, 3, 4), true],
+      ['two versions ahead', encoded(4, 3, 4), false], ['same version, another state key', encoded(2, 3, 2), false],
+      ['rotation with the old state key', encoded(3, 1, 4), false], ['rotation with the old policy key', encoded(3, 3, 2), false],
+      ['another catalog key', encoded(2, 1, 2, 9), false], ['rotation with another catalog key', encoded(3, 3, 4, 9), false],
+      ['lower version', encoded(1, 3, 4), false], ['another policy key without rotation', encoded(2, 1, 5), false],
+    ] as const)('%s', (_name, next, accepted) => {
+      if (accepted) expect(() => mcpCheckMemberSecretSuccessor(previous, next)).not.toThrow()
+      else expect(() => mcpCheckMemberSecretSuccessor(previous, next)).toThrow('mcp-keys-changed')
+    })
   })
 
   it.each(['oauth', 'header'] as const)('never shares the %s MCP Entry', (name) => {
