@@ -17,7 +17,7 @@ use crate::mcp_access::{
 };
 use crate::mcp_objects::{
     GrantScopeRecipient, McpDocument, McpEntryScope, McpObjectContext, McpObjectEnvelope,
-    canonical, open_grant_scope, seal_grant_scope, seal_payload,
+    canonical, open_grant_scope, seal_next_grant_scope, seal_payload,
 };
 use crate::vault_plaintext::{self, MemberSecret};
 use crate::{
@@ -165,7 +165,7 @@ pub fn reseal_package(
         package_revision,
         copy.vault_key_version,
     );
-    let member_scope = seal_grant_scope(
+    let member_scope = seal_next_grant_scope(
         copy.vault_key,
         &context,
         input.scope,

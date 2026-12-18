@@ -1452,6 +1452,25 @@ mod producer {
             attempt(&fresh, VAULT_KEY_VERSION, 2),
             Err(CryptoError::McpRecipientChanged)
         );
+        // Only a new decision writes a copy directly, at package revision 1.
+        let later = McpObjectContext::grant_scope(
+            entry_scope(&fixture["ids"]),
+            id(&fixture["ids"]["grantId"]),
+            2,
+            VAULT_KEY_VERSION,
+        );
+        assert_eq!(
+            seal_grant_scope(
+                &vault_key,
+                &later,
+                &json!({ "kind": "all" }),
+                &recipient,
+                None,
+                1
+            )
+            .unwrap_err(),
+            CryptoError::InvalidDescriptor
+        );
         // A new decision never takes a copy, and a copy basis never seals a first package.
         assert!(
             seal_package(

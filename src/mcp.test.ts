@@ -106,6 +106,11 @@ describe('MCP objects', () => {
   it.each(fixture.objects.positive as ObjectVector[])('opens $name and seals it with a fresh nonce', (vector) => {
     const { open, seal } = operation(vector)
     expect(open(vector.envelope)).toEqual(vector.document)
+    // A copy after revision 1 comes only from the package producer.
+    if (vector.purpose === 'mcpGrantScope' && vector.context.revision !== '1') {
+      expect(() => seal(vector.document as never)).toThrow(STAGE_ERRORS.context)
+      return
+    }
     const sealed = seal(vector.document as never)
     expect(sealed.descriptor).toEqual(vector.envelope.descriptor)
     expect(sealed.encodedSuitePayload).not.toBe(vector.envelope.encodedSuitePayload)
@@ -414,6 +419,11 @@ describe('McpAccess package', () => {
     const another = fixture.reseals.find(({ name }) => name === 'another-agent')!
     const fresh = sealedCopy({ ...(copy as McpGrantScopeV1), recipient: { ...(copy as McpGrantScopeV1).recipient, agentId: another.sealedTo.agentId } })
     expect(reseal(fresh)).toThrow('mcp-recipient-changed')
+    // Only a new decision writes a copy directly, at package revision 1.
+    expect(() => sealMcpGrantScope(copyKey(), { ...entry, grantId: ids.grantId, packageRevision: '2', vaultKeyVersion }, {
+      scope: { kind: 'all' }, expiresAt: null, stateKeyVersion: 1,
+      recipient: { agentId: ids.agentId, agentAccessEpoch: 2, agentKeyVersion: 2, keySuiteId: 'palladin-xwing-v1', publicKey: keys.agentEncryption.publicKey },
+    })).toThrow(STAGE_ERRORS.context)
   })
 
   it('reseals in a state key rotation only from the copy of the replaced revision', () => {

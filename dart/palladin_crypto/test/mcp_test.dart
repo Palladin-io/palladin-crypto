@@ -154,6 +154,20 @@ void main() {
     for (final vector in vectors(fixture['objects']['positive'])) {
       test('opens and seals ${vector['name']}', () {
         expect(open(vector, vector['envelope']), vector['document']);
+        // A copy after revision 1 comes only from the package producer.
+        if (vector['purpose'] == 'mcpGrantScope' &&
+            vector['context']['revision'] != '1') {
+          expect(
+            () => mcpSealObject(
+              kind: 'mcpGrantScope',
+              key: keyOf(vector),
+              contextJson: contextOf(vector),
+              documentJson: jsonEncode(sealInput(vector)),
+            ),
+            throwsCrypto('cryptographic envelope descriptor is invalid'),
+          );
+          return;
+        }
         final sealed = jsonDecode(
           mcpSealObject(
             kind: vector['purpose'] as String,
@@ -485,6 +499,7 @@ void main() {
     Map<String, dynamic> sealedCopy({
       String? agentId,
       int stateKeyVersion = 1,
+      String packageRevision = '1',
     }) {
       final copy = vectors(fixture['reseals']).first['copy'];
       final recipient = copy['recipient'] as Map<String, dynamic>;
@@ -497,7 +512,7 @@ void main() {
             'vaultId': ids['vaultId'],
             'entryId': ids['entryId'],
             'grantId': ids['grantId'],
-            'packageRevision': '1',
+            'packageRevision': packageRevision,
             'vaultKeyVersion': fixture['keys']['vaultKeyVersion'],
           }),
           documentJson: jsonEncode({
@@ -588,6 +603,11 @@ void main() {
           ...next,
           'basis': basis('openedScope', sealedCopy(stateKeyVersion: 2)),
         }),
+        throwsCrypto('cryptographic envelope descriptor is invalid'),
+      );
+      // Only a new decision writes a copy directly, at package revision 1.
+      expect(
+        () => sealedCopy(packageRevision: '2'),
         throwsCrypto('cryptographic envelope descriptor is invalid'),
       );
       expect(

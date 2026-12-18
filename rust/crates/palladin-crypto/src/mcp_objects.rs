@@ -414,9 +414,32 @@ pub struct GrantScopeRecipient<'a> {
     pub public_key: &'a RecipientPublicKey,
 }
 
-/// The members' copy of a grant scope (`{ kind, tools? }`). The fingerprint comes from the
-/// public key, never from the caller; `expires_at` is an instant or `None`.
+/// The members' copy of a member's new decision, at package revision 1 (`{ kind, tools? }`). The
+/// fingerprint comes from the public key, never from the caller; `expires_at` is an instant or
+/// `None`. Every later copy comes from the package producer, which takes the recipient from the
+/// copy before it.
 pub fn seal_grant_scope(
+    vault_key: &[u8],
+    context: &McpObjectContext,
+    scope: &Value,
+    recipient: &GrantScopeRecipient<'_>,
+    expires_at: Option<&str>,
+    state_key_version: u32,
+) -> Result<McpObjectEnvelope, CryptoError> {
+    if context.revision != 1 {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    seal_next_grant_scope(
+        vault_key,
+        context,
+        scope,
+        recipient,
+        expires_at,
+        state_key_version,
+    )
+}
+
+pub(crate) fn seal_next_grant_scope(
     vault_key: &[u8],
     context: &McpObjectContext,
     scope: &Value,

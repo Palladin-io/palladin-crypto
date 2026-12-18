@@ -34,7 +34,7 @@
     returns the copy for the new revision with the package (`{ package, memberScope }`). In a
     state key rotation the basis is `rotatedScope` with the replaced MemberSecret, which the sealed
     one must follow by exactly one rotation; the copy must belong to the replaced revision. No
-    operation takes a plaintext copy.
+    operation takes a plaintext copy, and `sealMcpGrantScope` writes only the copy of revision 1.
   - Server, issuer and resource addresses have one form: exactly `https://`, an authority without
     `@` or `%`, no backslash; the issuer's authority is ASCII. `auth.resource` must name the server
     (`mcpResourceMatches`), otherwise every reader refuses with `mcp-resource-mismatch`.
