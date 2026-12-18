@@ -351,18 +351,33 @@ fn seal_basis<'a>(
             vault_key_version: u32_field(value, "vaultKeyVersion")?,
         })
     };
-    match (value["kind"].as_str(), previous) {
-        (Some("newDecision"), None) => Ok(SealBasis::NewDecision),
-        (Some("openedScope"), None) => Ok(SealBasis::OpenedScope {
+    // Only a member's decision names a scope; every other seal keeps the copy's.
+    let kind = value["kind"].as_str();
+    let scope = match (kind, value.get("scope")) {
+        (Some("newDecision" | "scopeChange"), Some(scope)) => Some(scope),
+        (Some("openedScope" | "rotatedScope"), None) => None,
+        (Some("newDecision" | "scopeChange" | "openedScope" | "rotatedScope"), _) => {
+            return Err(input_error("scope"));
+        }
+        _ => return Err(input_error("basis")),
+    };
+    match (kind, scope, previous) {
+        (Some("newDecision"), Some(scope), None) => Ok(SealBasis::NewDecision { scope }),
+        (Some("openedScope"), None, None) => Ok(SealBasis::OpenedScope {
             copy: copy()?,
             now: text_field(value, "now")?,
         }),
-        (Some("rotatedScope"), Some(previous)) => Ok(SealBasis::RotatedScope {
+        (Some("rotatedScope"), None, Some(previous)) => Ok(SealBasis::RotatedScope {
             copy: copy()?,
             previous,
             now: text_field(value, "now")?,
         }),
-        (Some("rotatedScope"), None) => Err(input_error("previousMemberSecret")),
+        (Some("rotatedScope"), None, None) => Err(input_error("previousMemberSecret")),
+        (Some("scopeChange"), Some(scope), None) => Ok(SealBasis::ScopeChange {
+            copy: copy()?,
+            scope,
+            now: text_field(value, "now")?,
+        }),
         _ => Err(input_error("basis")),
     }
 }
@@ -434,11 +449,14 @@ pub fn seal_access_package(input: &Value, secrets: PackageSecrets<'_>) -> Result
         .vault_key
         .map(|key| key.require(&[KeyKind::VaultKey]).map_err(handle_error))
         .transpose()?;
+    // The scope travels only inside the basis that may name one.
+    if input.get("scope").is_some() {
+        return Err(input_error("scope"));
+    }
     let seal_input = SealMcpAccessInput {
         grant: &grant,
         encoded_member_secret: secrets.member_secret,
         key_entry: key_entry.as_ref(),
-        scope: &input["scope"],
         basis: seal_basis(
             &input["basis"],
             envelope.as_ref(),
@@ -448,7 +466,7 @@ pub fn seal_access_package(input: &Value, secrets: PackageSecrets<'_>) -> Result
     };
     let publication = typed(&input["vaultSigningPublication"], "vaultSigningPublication")?;
     let signer = signer(&publication, secrets.vault_signing_key)?;
-    let (package, member_scope) = if matches!(seal_input.basis, SealBasis::NewDecision) {
+    let (package, member_scope) = if matches!(seal_input.basis, SealBasis::NewDecision { .. }) {
         (seal_package(&seal_input, &signer, revision), None)
     } else {
         match reseal_package(&seal_input, &signer, revision) {

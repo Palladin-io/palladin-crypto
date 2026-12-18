@@ -1073,8 +1073,7 @@ mod producer {
                 grant: &self.grant,
                 encoded_member_secret: &self.member_secret,
                 key_entry: self.key_entry.as_ref(),
-                scope,
-                basis: SealBasis::NewDecision,
+                basis: SealBasis::NewDecision { scope },
             }
         }
 
@@ -1317,7 +1316,8 @@ mod producer {
     }
 
     /// A seal after the member's decision takes the recipient and the expiry from the copy, which
-    /// the core opens itself; a copy no member wrote never gets that far.
+    /// the core opens itself; a copy no member wrote never gets that far. A plain reseal also keeps
+    /// the copy's scope, and only a scope change names another one.
     #[test]
     fn a_seal_from_a_scope_copy_keeps_its_recipient() {
         let fixture = fixture();
@@ -1326,7 +1326,11 @@ mod producer {
             .find(|vector| vector["name"] == "oauth-all")
             .unwrap();
         let vault_key = vault_key(&fixture);
-        for case in items(&fixture, "/reseals") {
+        let read_only = json!({ "kind": "readOnly" });
+        for (case, change) in items(&fixture, "/reseals")
+            .iter()
+            .flat_map(|case| [(case, None), (case, Some(&read_only))])
+        {
             let name = case["name"].as_str().unwrap();
             let Some(envelope) = sealed_copy(&fixture, &case["copy"]) else {
                 assert_eq!(case["code"], "payload", "{name}");
@@ -1350,17 +1354,21 @@ mod producer {
                 vault_key: &vault_key,
                 vault_key_version: VAULT_KEY_VERSION,
             };
+            let now = case["now"].as_str().unwrap();
+            let basis = match change {
+                None => SealBasis::OpenedScope { copy, now },
+                Some(scope) => SealBasis::ScopeChange { copy, scope, now },
+            };
             let input = SealMcpAccessInput {
-                basis: SealBasis::OpenedScope {
-                    copy,
-                    now: case["now"].as_str().unwrap(),
-                },
+                basis,
                 ..inputs.seal(&vector["scope"])
             };
             let result = reseal_package(&input, &inputs.signer(), 2);
+            let scope = change.unwrap_or(&case["copy"]);
             match case["code"].as_str() {
                 None => {
-                    let (_, member_scope) = result.unwrap();
+                    let (package, member_scope) = result.unwrap();
+                    assert_eq!(package.scope_kind, scope["kind"], "{name}");
                     // The new copy names the same recipient and expiry at the next revision.
                     let context = McpObjectContext::grant_scope(
                         entry_scope(&fixture["ids"]),
@@ -1381,7 +1389,8 @@ mod producer {
                         case["copy"]["expiresAt"],
                         "{name}"
                     );
-                    assert_eq!(opened.as_value()["kind"], vector["scope"]["kind"], "{name}");
+                    assert_eq!(opened.as_value()["kind"], scope["kind"], "{name}");
+                    assert_eq!(opened.as_value()["tools"], scope["tools"], "{name}");
                 }
                 Some(code) => {
                     let expected = match code {
@@ -1440,6 +1449,24 @@ mod producer {
         );
         assert_eq!(
             attempt(&envelope, VAULT_KEY_VERSION, 3),
+            Err(CryptoError::InvalidDescriptor)
+        );
+        // The copy of another grant of the same Entry and Agent opens for that grant only.
+        let mut other_grant = Inputs::new(&fixture, vector);
+        other_grant.grant.grant_id = id(&fixture["ids"]["otherId"]);
+        let input = SealMcpAccessInput {
+            basis: SealBasis::OpenedScope {
+                copy: SealedCopy {
+                    envelope: &envelope,
+                    vault_key: &vault_key,
+                    vault_key_version: VAULT_KEY_VERSION,
+                },
+                now,
+            },
+            ..other_grant.seal(&vector["scope"])
+        };
+        assert_eq!(
+            reseal_package(&input, &other_grant.signer(), 2).map(drop),
             Err(CryptoError::InvalidDescriptor)
         );
         // A member may write a fresh copy for any Agent, but never one that moves this grant.

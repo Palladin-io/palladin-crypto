@@ -493,11 +493,13 @@ void main() {
       'grantId': ids['grantId'],
       'agentId': ids['agentId'],
       'agentAccessEpoch': 2,
-      'scope': {'kind': 'readWrite'},
       'recipientKeySuiteId': 'palladin-xwing-v1',
       'recipientAgentKeyVersion': 2,
       'vaultSigningPublication': vaultSigning['current']['publication'],
-      'basis': {'kind': 'newDecision'},
+      'basis': {
+        'kind': 'newDecision',
+        'scope': {'kind': 'readWrite'},
+      },
     };
     final memberSecret = utf8.encode(jsonEncode(secrets['header']));
     final keySecret = utf8.encode(jsonEncode(secrets['key']));
@@ -624,6 +626,15 @@ void main() {
         }),
         throwsCrypto('cryptographic envelope descriptor is invalid'),
       );
+      // The copy of one grant never reseals another grant of the same Entry and Agent.
+      expect(
+        () => reseal({
+          ...next,
+          'grantId': ids['otherId'],
+          'basis': basis('openedScope', copy),
+        }),
+        throwsCrypto('cryptographic envelope descriptor is invalid'),
+      );
       // Only a new decision writes a copy directly, at package revision 1.
       expect(
         () => sealedCopy(packageRevision: '2'),
@@ -633,6 +644,29 @@ void main() {
         () => seal({...input, 'packageRevision': '2'}),
         throwsCrypto('cryptographic envelope descriptor is invalid'),
       );
+    });
+
+    test('takes a scope only with a member decision', () {
+      final next = {...input, 'packageRevision': '2'};
+      const scope = {'kind': 'readOnly'};
+      final opened = basis('openedScope', sealedCopy());
+      for (final (request, previous) in [
+        ({...next, 'basis': {...opened, 'scope': scope}}, null),
+        (
+          {
+            ...next,
+            'basis': {...basis('rotatedScope', sealedCopy()), 'scope': scope},
+          },
+          memberSecret,
+        ),
+        ({...next, 'basis': opened, 'scope': scope}, null),
+        ({...next, 'basis': basis('scopeChange', sealedCopy())}, null),
+      ]) {
+        expect(
+          () => reseal(request, previous: previous),
+          throwsCrypto('Invalid MCP input scope'),
+        );
+      }
     });
 
     test('reseals in a state key rotation only from the replaced revision', () {
@@ -679,12 +713,23 @@ void main() {
       };
       expect(stable(sealed), stable(vector['package']));
 
+      // A plain reseal keeps the copy's scope; only a scope change names another one.
+      final kept = jsonDecode(
+        reseal({
+          ...input,
+          'packageRevision': '2',
+          'basis': basis('openedScope', sealedCopy()),
+        }),
+      )['package'];
+      expect(kept['scopeKind'], vectors(fixture['reseals']).first['copy']['kind']);
       final next = jsonDecode(
         reseal({
           ...input,
           'packageRevision': '2',
-          'scope': {'kind': 'readOnly'},
-          'basis': basis('openedScope', sealedCopy()),
+          'basis': {
+            ...basis('scopeChange', sealedCopy()),
+            'scope': {'kind': 'readOnly'},
+          },
         }),
       )['package'];
       expect(next['packageRevision'], '2');

@@ -51,24 +51,31 @@ pub struct SealMcpAccessInput<'a> {
     /// The exact opened MemberSecret of the MCP Entry at `mcp_revision`.
     pub encoded_member_secret: &'a [u8],
     pub key_entry: Option<&'a McpKeyEntry>,
-    /// `{ kind, tools? }`.
-    pub scope: &'a Value,
     pub basis: SealBasis<'a>,
 }
 
 /// Why a package is sealed. A grant has one recipient for its whole life, which only a member's
 /// decision sets; every later seal takes it from the scope copy, which the core opens itself.
+/// Only a member's decision names a tool scope (`{ kind, tools? }`): a new grant or a scope
+/// change. Every other seal keeps the scope of the copy, so a repair, an Entry update or a
+/// rotation cannot change it.
 #[derive(Clone, Copy)]
 pub enum SealBasis<'a> {
     /// A member creates the access: a new grant, an approved request or submission.
-    NewDecision,
-    /// Any later seal, from the members' copy at the current package revision.
+    NewDecision { scope: &'a Value },
+    /// Any later seal with the scope of the members' copy at the current package revision.
     OpenedScope { copy: SealedCopy<'a>, now: &'a str },
     /// A seal in a state key rotation. `previous` is the client's verified current MemberSecret,
     /// which the sealed one replaces by exactly one rotation; `copy` was made under it.
     RotatedScope {
         copy: SealedCopy<'a>,
         previous: &'a [u8],
+        now: &'a str,
+    },
+    /// A member changes the scope of an existing grant; recipient and expiry stay the copy's.
+    ScopeChange {
+        copy: SealedCopy<'a>,
+        scope: &'a Value,
         now: &'a str,
     },
 }
@@ -127,26 +134,47 @@ pub fn seal_package(
     package_revision: u64,
 ) -> Result<McpAccessPackage, CryptoError> {
     // A new grant starts at 1; every later revision needs the copy that names its recipient.
-    if !matches!(input.basis, SealBasis::NewDecision) || package_revision != 1 {
+    let SealBasis::NewDecision { scope } = input.basis else {
+        return Err(CryptoError::InvalidDescriptor);
+    };
+    if package_revision != 1 {
         return Err(CryptoError::InvalidDescriptor);
     }
-    seal_revision(input, signer, package_revision, Randomness::default())
+    seal_revision(
+        input,
+        scope,
+        signer,
+        package_revision,
+        Randomness::default(),
+    )
 }
 
 /// Seals the next package from the members' copy at the current revision, and the copy for the
-/// new revision: same recipient and expiry, `input.scope`, the sealed MemberSecret's state key
-/// version and the same Vault key version.
+/// new revision: same recipient and expiry, the copy's scope or a [`SealBasis::ScopeChange`],
+/// the sealed MemberSecret's state key version and the same Vault key version.
 pub fn reseal_package(
     input: &SealMcpAccessInput<'_>,
     signer: &VaultSigner<'_>,
     package_revision: u64,
 ) -> Result<(McpAccessPackage, McpObjectEnvelope), CryptoError> {
-    let (SealBasis::OpenedScope { copy, .. } | SealBasis::RotatedScope { copy, .. }) = input.basis
+    let (SealBasis::OpenedScope { copy, .. }
+    | SealBasis::RotatedScope { copy, .. }
+    | SealBasis::ScopeChange { copy, .. }) = input.basis
     else {
         return Err(CryptoError::InvalidDescriptor);
     };
-    let package = seal_revision(input, signer, package_revision, Randomness::default())?;
-    let opened = open_copy(input, copy, package_revision)?;
+    let opened = checked_copy(input, copy, package_revision)?;
+    let scope = match input.basis {
+        SealBasis::ScopeChange { scope, .. } => scope.clone(),
+        _ => scope_of(&opened),
+    };
+    let package = seal_revision(
+        input,
+        &scope,
+        signer,
+        package_revision,
+        Randomness::default(),
+    )?;
     let grant = input.grant;
     let recipient = GrantScopeRecipient {
         agent_id: grant.agent_id,
@@ -168,7 +196,7 @@ pub fn reseal_package(
     let member_scope = seal_next_grant_scope(
         copy.vault_key,
         &context,
-        input.scope,
+        &scope,
         &recipient,
         opened.as_value()["expiresAt"].as_str(),
         state_key_version,
@@ -183,7 +211,20 @@ pub fn seal_package_with_randomness(
     package_revision: u64,
     randomness: &McpAccessVectorRandomness,
 ) -> Result<McpAccessPackage, CryptoError> {
-    seal_revision(input, signer, package_revision, randomness.fixed())
+    let SealBasis::NewDecision { scope } = input.basis else {
+        return Err(CryptoError::InvalidDescriptor);
+    };
+    seal_revision(input, scope, signer, package_revision, randomness.fixed())
+}
+
+/// The tool scope `{ kind, tools? }` of an opened copy.
+fn scope_of(copy: &McpDocument) -> Value {
+    let copy = copy.as_value();
+    let mut scope = json!({ "kind": copy["kind"] });
+    if let Some(tools) = copy.get("tools") {
+        scope["tools"] = tools.clone();
+    }
+    scope
 }
 
 fn member_secret(encoded: &[u8], entry_type: &str) -> Result<MemberSecret, CryptoError> {
@@ -219,9 +260,12 @@ fn open_copy(
     package_revision: u64,
 ) -> Result<McpDocument, CryptoError> {
     let version = match input.basis {
-        SealBasis::NewDecision => return Err(CryptoError::InvalidDescriptor),
-        SealBasis::OpenedScope { .. } => member_secret(input.encoded_member_secret, "mcp")?
-            .as_value()["content"]["stateKey"]["version"]
+        SealBasis::NewDecision { .. } => return Err(CryptoError::InvalidDescriptor),
+        SealBasis::OpenedScope { .. } | SealBasis::ScopeChange { .. } => member_secret(
+            input.encoded_member_secret,
+            "mcp",
+        )?
+        .as_value()["content"]["stateKey"]["version"]
             .clone(),
         SealBasis::RotatedScope { previous, .. } => {
             rotated_from(previous, input.encoded_member_secret)?
@@ -244,14 +288,19 @@ fn open_copy(
     open_grant_scope(copy.vault_key, &context, copy.envelope, version)
 }
 
-fn check_basis(input: &SealMcpAccessInput<'_>, package_revision: u64) -> Result<(), CryptoError> {
-    let (copy, now) = match input.basis {
-        SealBasis::NewDecision => return Ok(()),
-        SealBasis::OpenedScope { copy, now } | SealBasis::RotatedScope { copy, now, .. } => {
-            (copy, now)
-        }
+/// The opened copy, after the recipient and expiry checks.
+fn checked_copy(
+    input: &SealMcpAccessInput<'_>,
+    sealed: SealedCopy<'_>,
+    package_revision: u64,
+) -> Result<McpDocument, CryptoError> {
+    let now = match input.basis {
+        SealBasis::NewDecision { .. } => return Err(CryptoError::InvalidDescriptor),
+        SealBasis::OpenedScope { now, .. }
+        | SealBasis::RotatedScope { now, .. }
+        | SealBasis::ScopeChange { now, .. } => now,
     };
-    let opened = open_copy(input, copy, package_revision)?;
+    let opened = open_copy(input, sealed, package_revision)?;
     let copy = opened.as_value();
     let grant = input.grant;
     let fingerprint = grant
@@ -274,12 +323,13 @@ fn check_basis(input: &SealMcpAccessInput<'_>, package_revision: u64) -> Result<
     let now = instant(now)?;
     match copy["expiresAt"].as_str() {
         Some(expires_at) if instant(expires_at)? <= now => Err(CryptoError::McpGrantExpired),
-        _ => Ok(()),
+        _ => Ok(opened),
     }
 }
 
 fn seal_revision(
     input: &SealMcpAccessInput<'_>,
+    scope: &Value,
     signer: &VaultSigner<'_>,
     package_revision: u64,
     randomness: Randomness<'_>,
@@ -290,7 +340,6 @@ fn seal_revision(
     }
     let secret = member_secret(input.encoded_member_secret, "mcp")?;
     let content = &secret.as_value()["content"];
-    check_basis(input, package_revision)?;
     let mut scopes = vec![McpAccessScope {
         entry_id: grant.entry.entry_id.to_string(),
         entry_revision: grant.mcp_revision.to_string(),
@@ -318,7 +367,7 @@ fn seal_revision(
         agent_access_epoch: grant.agent_access_epoch,
         mcp_revision: grant.mcp_revision.to_string(),
         package_revision: package_revision.to_string(),
-        scope_kind: input.scope["kind"].as_str().unwrap_or_default().to_owned(),
+        scope_kind: scope["kind"].as_str().unwrap_or_default().to_owned(),
         scopes,
         recipient_agent_key_version: grant.recipient_key_version,
         recipient_agent_key_fingerprint: to_base64_url(&recipient_fingerprint),
@@ -338,7 +387,7 @@ fn seal_revision(
     let mut payload = json!({
         "schema": PAYLOAD_SCHEMA,
         "binding": package.binding(),
-        "scope": input.scope,
+        "scope": scope,
         "server": content["server"],
         "auth": content["auth"],
         "extraHeaders": content["extraHeaders"],

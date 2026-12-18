@@ -200,7 +200,6 @@ export interface McpAccessPackageInput extends McpEntryScope {
   grantId: string
   agentId: string
   agentAccessEpoch: number
-  scope: McpScope
   /** The Agent's published encryption key. */
   recipientAgentKey: { keySuiteId: string, keyVersion: number, publicKey: Uint8Array }
   vaultSigningPublication: SigningKeyPublication
@@ -210,17 +209,19 @@ export interface McpAccessPackageInput extends McpEntryScope {
    * Agent or key fails with `mcp-recipient-changed` and an expired one with `mcp-grant-expired`.
    * `now` is the device clock as an instant, never a time from the server.
    */
-  basis: { kind: 'newDecision' } | McpScopeCopyBasis
+  basis: { kind: 'newDecision', scope: McpScope } | McpScopeCopyBasis
 }
 
 /**
  * A later seal from the encrypted members' copy at the current package revision; the core opens it
  * with `vaultKey` and never takes a plaintext copy. `vaultKeyVersion` comes from the member's own
- * opened Vault key envelope. In a state key rotation `rotatedScope` also takes `previous`, the
- * verified current MemberSecret that the sealed one replaces by exactly one rotation.
+ * opened Vault key envelope. `openedScope` (repair, Entry update) and `rotatedScope` keep the
+ * copy's tool scope; only `scopeChange`, a member's decision, names another one. In a state key
+ * rotation `rotatedScope` also takes `previous`, the verified current MemberSecret that the sealed
+ * one replaces by exactly one rotation. A `scope` anywhere else fails with `Invalid MCP input scope`.
  */
 export type McpScopeCopyBasis = { copy: McpObjectEnvelope, vaultKey: SecretKeyHandle, vaultKeyVersion: number, now: string }
-  & ({ kind: 'openedScope' } | { kind: 'rotatedScope', previous: Uint8Array })
+  & ({ kind: 'openedScope' } | { kind: 'rotatedScope', previous: Uint8Array } | { kind: 'scopeChange', scope: McpScope })
 
 /** `memberScope` is the copy for the new revision, or null after a new decision, whose copy the member seals with {@link sealMcpGrantScope}. */
 export interface McpSealedAccess { package: McpAccessPackageV1, memberScope: McpObjectEnvelope | null }
@@ -394,7 +395,7 @@ function packageArguments({ encodedMemberSecret, keyEntry, recipientAgentKey, va
  */
 export function sealMcpAccessPackage(input: McpAccessPackageInput & { packageRevision: string }): McpSealedAccess {
   const { basis } = input
-  return JSON.parse(withKey(input.vaultSigningPrivateKey, (signingKey) => basis?.kind === 'openedScope' || basis?.kind === 'rotatedScope'
+  return JSON.parse(withKey(input.vaultSigningPrivateKey, (signingKey) => basis?.kind !== undefined && basis.kind !== 'newDecision'
     ? withKey(basis.vaultKey, (vaultKey) => call((core) => core.mcpResealAccessPackage(
       ...packageArguments(input), signingKey, vaultKey, basis.kind === 'rotatedScope' ? basis.previous : undefined), mcpError))
     : call((core) => core.mcpSealAccessPackage(...packageArguments(input), signingKey), mcpError))) as McpSealedAccess

@@ -337,10 +337,10 @@ function sealInput(name: string): McpAccessPackageInput {
   return {
     ...entry, mcpRevision: vector.package.mcpRevision, encodedMemberSecret: encodeMemberSecret(secrets[vector.memberSecret as 'oauth' | 'header']),
     ...(keyScope ? { keyEntry: { entryId: keyScope.entryId, entryRevision: keyScope.entryRevision, encodedMemberSecret: encodeMemberSecret(secrets.key) } } : {}),
-    grantId: ids.grantId, agentId: ids.agentId, agentAccessEpoch: vector.package.agentAccessEpoch, scope: vector.scope as McpScope,
+    grantId: ids.grantId, agentId: ids.agentId, agentAccessEpoch: vector.package.agentAccessEpoch,
     recipientAgentKey: { keySuiteId: 'palladin-xwing-v1', keyVersion: 2, publicKey: fromBase64Url(keys.agentEncryption.publicKey, 1216) },
     ...signer('current'),
-    basis: { kind: 'newDecision' },
+    basis: { kind: 'newDecision', scope: vector.scope as McpScope },
   }
 }
 
@@ -363,7 +363,10 @@ describe('McpAccess package', () => {
     const { copy, now } = fixture.reseals[0]
     const basis = { kind: 'openedScope', copy: sealedCopy(copy as McpGrantScopeV1), vaultKey: copyKey(), vaultKeyVersion, now } as const
     expect(() => sealMcpAccessPackage({ ...input, packageRevision: '2' })).toThrow(STAGE_ERRORS.context)
-    const next = sealMcpAccessPackage({ ...input, basis, packageRevision: '2', scope: { kind: 'readOnly' } }).package
+    // A plain reseal keeps the copy's scope; only a member's scope change names another one.
+    const kept = sealMcpAccessPackage({ ...input, basis, packageRevision: '2' }).package
+    expect(openAsAgent(kept, { ...vector.expected, packageRevision: '2' }).scope).toEqual({ kind: copy.kind, tools: copy.tools })
+    const next = sealMcpAccessPackage({ ...input, basis: { ...basis, kind: 'scopeChange', scope: { kind: 'readOnly' } }, packageRevision: '2' }).package
     expect(next).toMatchObject({ packageRevision: '2', scopeKind: 'readOnly', grantId: sealed.grantId })
     expect(next.encodedPackageCiphertext).not.toBe(sealed.encodedPackageCiphertext)
     expect(openAsAgent(next, { ...vector.expected, packageRevision: '2' }).scope).toEqual({ kind: 'readOnly' })
@@ -403,7 +406,7 @@ describe('McpAccess package', () => {
     const { package: sealed, memberScope } = seal()
     expect(sealed.packageRevision).toBe('2')
     const opened = openMcpGrantScope(copyKey(), { ...entry, grantId: ids.grantId, packageRevision: '2', vaultKeyVersion, stateKeyVersion }, memberScope!)
-    expect(opened).toMatchObject({ kind: 'all', recipient: copy.recipient, expiresAt: copy.expiresAt, stateKeyVersion })
+    expect(opened).toMatchObject({ kind: copy.kind, tools: copy.tools, recipient: copy.recipient, expiresAt: copy.expiresAt, stateKeyVersion })
   })
 
   it('refuses every copy a client could bring', () => {
@@ -419,6 +422,8 @@ describe('McpAccess package', () => {
     const another = fixture.reseals.find(({ name }) => name === 'another-agent')!
     const fresh = sealedCopy({ ...(copy as McpGrantScopeV1), recipient: { ...(copy as McpGrantScopeV1).recipient, agentId: another.sealedTo.agentId } })
     expect(reseal(fresh)).toThrow('mcp-recipient-changed')
+    // The copy of one grant never reseals another grant of the same Entry and Agent.
+    expect(() => sealMcpAccessPackage({ ...input, grantId: ids.otherId, basis: { kind: 'openedScope', copy: envelope, vaultKey: copyKey(), vaultKeyVersion, now } })).toThrow(STAGE_ERRORS.context)
     // Only a new decision writes a copy directly, at package revision 1.
     expect(() => sealMcpGrantScope(copyKey(), { ...entry, grantId: ids.grantId, packageRevision: '2', vaultKeyVersion }, {
       scope: { kind: 'all' }, expiresAt: null, stateKeyVersion: 1,
@@ -439,6 +444,19 @@ describe('McpAccess package', () => {
     expect(() => sealMcpAccessPackage({ ...input, basis: { ...rotation, previous: next } })).toThrow('mcp-keys-changed')
     expect(() => sealMcpAccessPackage({ ...input, basis: { ...rotation, previous: undefined as never } })).toThrow('Invalid MCP input previousMemberSecret')
     expect(() => sealMcpAccessPackage({ ...input, basis: { kind: 'openedScope', copy: envelope, vaultKey: copyKey(), vaultKeyVersion, now } })).toThrow(STAGE_ERRORS.context)
+  })
+
+  it('takes a scope only with a member decision', () => {
+    const { copy, now } = fixture.reseals[0]
+    const input = { ...sealInput('oauth-all'), packageRevision: '2' }
+    const copyBasis = { copy: sealedCopy(copy as McpGrantScopeV1), vaultKey: copyKey(), vaultKeyVersion, now }
+    const scope = { kind: 'readOnly' } as const
+    for (const basis of [{ ...copyBasis, kind: 'openedScope', scope }, { ...copyBasis, kind: 'rotatedScope', previous: input.encodedMemberSecret, scope }]) {
+      expect(() => sealMcpAccessPackage({ ...input, basis: basis as never })).toThrow('Invalid MCP input scope')
+    }
+    // The previous top-level field is refused too, so a client on the old shape cannot reseal.
+    expect(() => sealMcpAccessPackage({ ...input, basis: { ...copyBasis, kind: 'openedScope' }, scope } as never)).toThrow('Invalid MCP input scope')
+    expect(() => sealMcpAccessPackage({ ...input, basis: { ...copyBasis, kind: 'scopeChange' } as never })).toThrow('Invalid MCP input scope')
   })
 
   it('needs a choice of the basis', () => {
