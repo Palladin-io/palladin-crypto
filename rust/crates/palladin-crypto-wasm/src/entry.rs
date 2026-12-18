@@ -133,6 +133,31 @@ pub fn reseal_unsupported_entry_for_deletion(
     .map_err(core_error)
 }
 
+#[wasm_bindgen(js_name = resealUnsupportedEntryForRotation)]
+pub fn reseal_unsupported_entry_for_rotation(
+    coordinates_json: &str,
+    current_json: &str,
+    current_vault_key: &SecretKeyHandle,
+    current_vault_discovery_key: &SecretKeyHandle,
+    target_vault_key: &SecretKeyHandle,
+    target_vault_discovery_key: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    vault_entry::reseal_unsupported_entry_for_rotation(
+        &json(coordinates_json),
+        &json(current_json),
+        (
+            current_vault_key.bytes(&[KeyKind::VaultKey])?,
+            current_vault_discovery_key.bytes(&[KeyKind::VaultDiscoveryKey])?,
+        ),
+        (
+            target_vault_key.bytes(&[KeyKind::VaultKey])?,
+            target_vault_discovery_key.bytes(&[KeyKind::VaultDiscoveryKey])?,
+        ),
+    )
+    .map(|envelopes| envelopes.to_string())
+    .map_err(core_error)
+}
+
 #[wasm_bindgen(js_name = openHistoricalMemberSecret)]
 pub fn open_historical_member_secret(
     entry_key_json: &str,

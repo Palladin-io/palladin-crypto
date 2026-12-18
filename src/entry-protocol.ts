@@ -93,6 +93,35 @@ export async function resealUnsupportedEntryForDeletion(
   ), entryError))) as Omit<CanonicalEntryEnvelopes, 'agentDiscovery'>
 }
 
+export interface CurrentUnsupportedEntryEnvelopes extends CurrentEntryEnvelopes {
+  agentDiscovery?: VaultEnvelopeContract<EmptyBinding> | null
+  agentDiscoveryRevision?: string
+}
+
+export interface EntryRotationKeys {
+  vaultKey: SecretKeyHandle
+  vaultDiscoveryKey: SecretKeyHandle
+}
+
+/**
+ * Vault-key rotation of an Entry whose MemberIndex reads as `unsupported`, at its unchanged
+ * revision: the core seals the current MemberIndex, MemberSecret and (when given) AgentDiscovery
+ * again byte for byte under the target keys, keeping the Entry DEK and the MemberSecret operation
+ * like {@link resealCurrentCanonicalEntry}. `entryKeyVersion` must be the current Entry key's
+ * version. The plaintext and the DEK are never returned; a known Entry type is refused.
+ */
+export async function resealUnsupportedEntryForRotation(
+  coordinates: EntryCryptoCoordinates & { entryKeyVersion: number },
+  current: CurrentUnsupportedEntryEnvelopes,
+  keys: { current: EntryRotationKeys, target: EntryRotationKeys },
+): Promise<CanonicalEntryEnvelopes> {
+  return JSON.parse(withKey(keys.current.vaultKey, (currentVault) => withKey(keys.current.vaultDiscoveryKey, (currentDiscovery) =>
+    withKey(keys.target.vaultKey, (targetVault) => withKey(keys.target.vaultDiscoveryKey, (targetDiscovery) =>
+      call((core) => core.resealUnsupportedEntryForRotation(
+        toCoreJson(coordinates), toCoreJson(current), currentVault, currentDiscovery, targetVault, targetDiscovery,
+      ), entryError)))))) as CanonicalEntryEnvelopes
+}
+
 /** Same writer as {@link sealCurrentCanonicalEntry}; there is one MemberSecret model. */
 export const sealCanonicalEntry = sealCurrentCanonicalEntry
 
