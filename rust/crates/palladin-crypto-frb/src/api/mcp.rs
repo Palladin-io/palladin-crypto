@@ -6,7 +6,7 @@ use palladin_crypto::key_handle::KeyKind;
 use palladin_crypto::mcp_json::{self, PackageSecrets};
 use zeroize::Zeroizing;
 
-use super::error::CryptoResult;
+use super::error::{CryptoResult, PalladinCryptoException};
 use super::handle::SecretKeyHandle;
 use super::protocol::json;
 use super::transfer::core_error;
@@ -57,14 +57,20 @@ pub fn mcp_open_approved_catalog(
         .map_err(core_error)
 }
 
-/// [`mcp_open_object`] on a Rust worker thread, for a catalog that would block the UI isolate.
-/// The key stays a handle inside the core.
+/// [`mcp_open_object`] on a Rust worker thread, for a catalog or proposal that would block the UI
+/// isolate; other kinds are small and stay synchronous. The key stays a handle inside the core.
 pub fn mcp_open_object_async(
     kind: String,
     key: &SecretKeyHandle,
     context_json: String,
     envelope_json: String,
 ) -> CryptoResult<String> {
+    if !matches!(kind.as_str(), "mcpCatalog" | "mcpCatalogProposal") {
+        return Err(PalladinCryptoException::new(
+            "TypeError",
+            "Invalid MCP input kind",
+        ));
+    }
     mcp_open_object(kind, key, context_json, envelope_json)
 }
 

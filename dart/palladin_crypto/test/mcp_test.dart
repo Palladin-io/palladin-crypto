@@ -207,6 +207,20 @@ void main() {
       ),
       throwsA(isA<PalladinCryptoException>()),
     );
+    // Only a catalog or a proposal is large enough to leave the UI isolate.
+    for (final vector in vectors(fixture['objects']['positive'])) {
+      if ((vector['purpose'] as String).startsWith('mcpCatalog')) continue;
+      await expectLater(
+        mcpOpenObjectAsync(
+          kind: vector['purpose'] as String,
+          key: keyOf(vector),
+          contextJson: contextOf(vector),
+          envelopeJson: jsonEncode(vector['envelope']),
+        ),
+        throwsCrypto('Invalid MCP input kind'),
+        reason: vector['name'] as String,
+      );
+    }
   });
 
   test('generates independent keys and refuses another key role', () {

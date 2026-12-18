@@ -49,8 +49,8 @@ String mcpOpenApprovedCatalog({
   envelopeJson: envelopeJson,
 );
 
-/// [`mcp_open_object`] on a Rust worker thread, for a catalog that would block the UI isolate.
-/// The key stays a handle inside the core.
+/// [`mcp_open_object`] on a Rust worker thread, for a catalog or proposal that would block the UI
+/// isolate; other kinds are small and stay synchronous. The key stays a handle inside the core.
 Future<String> mcpOpenObjectAsync({
   required String kind,
   required SecretKeyHandle key,

@@ -392,6 +392,23 @@ fn apply(document: &mut Value, change: &Value) {
     }
 }
 
+/// A client that checks only the resource must never get a match for a server no reader accepts.
+#[test]
+fn the_exported_resource_comparison_needs_a_valid_server() {
+    use palladin_crypto::mcp_json::resource_matches;
+    let server = |url: &str, host: &str| json!({ "url": url, "host": host });
+    let url = "https://mcp.example.com/mcp";
+    assert!(resource_matches(&server(url, "mcp.example.com"), url).unwrap());
+    assert!(!resource_matches(&server(url, "evil.example"), "https://evil.example/mcp").unwrap());
+    assert!(
+        !resource_matches(
+            &server("https://localhost/mcp", "localhost"),
+            "https://localhost/mcp"
+        )
+        .unwrap()
+    );
+}
+
 #[test]
 fn discovery_of_an_mcp_entry_carries_its_three_fields_and_an_optional_description() {
     let fixture = fixture();

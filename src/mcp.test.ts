@@ -17,6 +17,7 @@ import {
   sealMcpAccessPackage, sealMcpCatalog, sealMcpCatalogProposal, sealMcpGrantScope, sealMcpTokenState, sealMcpToolPolicy,
   type McpAccessPackageV1, type McpCatalogV1, type McpObjectEnvelope, type McpListedTool, type McpToolList, type McpScope, type McpToolAccess, type McpAccessPackageInput, type McpReducedTool, type McpGrantScopeV1,
 } from './mcp'
+import { createEntryShareSnapshot, entryShareFields } from './entry-share-selection'
 import { openEncryptedReason, type VaultPrivateKeyEnvelopeContract } from './reason-protocol'
 import { openMcpAccessPackageAsAgent, sealMcpAccessReason } from './test-vectors'
 import { importKey } from './testing/legacy/bytes'
@@ -225,6 +226,29 @@ describe('MCP references and tool scope', () => {
     expect(mcpResourceMatches(server, 'HTTPS://MCP.example.com:443/mcp')).toBe(true)
     expect(mcpResourceMatches(server, 'https://mcp.example.com/mcp')).toBe(false)
     expect(mcpResourceMatches(server, 'https://evil.example\\@mcp.example.com/mcp')).toBe(false)
+  })
+
+  // A client that checks only the resource before an OAuth request must never ask for a token that every reader refuses.
+  it('matches a resource only for a server every reader accepts', () => {
+    const urls = ['https://mcp.example.com/mcp', 'https://mcp.example.com:8443/', 'https://bücher.example/mcp', 'https://evil.example/mcp', 'http://mcp.example.com/mcp', 'https://localhost/mcp']
+    const hosts = ['mcp.example.com', 'evil.example', 'xn--bcher-kva.example', 'MCP.example.com', 'localhost']
+    const resources = ['https://mcp.example.com/mcp', 'https://mcp.example.com', 'https://mcp.example.com:8443', 'https://evil.example/mcp', 'https://evil.example', 'https://xn--bcher-kva.example/mcp', 'https://localhost/mcp']
+    let matched = 0
+    for (const url of urls) for (const host of hosts) for (const resource of resources) {
+      const content = { ...secrets.oauth.content, server: { url, host }, auth: { ...(secrets.oauth.content as { auth: object }).auth, resource } }
+      let accepted = true
+      try { encodeMemberSecret({ ...secrets.oauth, content } as MemberSecretV1) } catch { accepted = false }
+      const matches = mcpResourceMatches({ url, host }, resource)
+      expect(matches, `${url} ${host} ${resource}`).toBe(accepted)
+      if (matches) matched += 1
+    }
+    expect(matched).toBeGreaterThan(3)
+    expect(mcpResourceMatches({ url: 'https://mcp.example.com/mcp', host: 'evil.example' }, 'https://evil.example/mcp')).toBe(false)
+  })
+
+  it.each(['oauth', 'header'] as const)('never shares the %s MCP Entry', (name) => {
+    expect(entryShareFields(secrets[name])).toEqual({ fields: [], unsupported: [] })
+    expect(() => createEntryShareSnapshot(secrets[name])).toThrow()
   })
 
   it('names the origin of a server in one way', () => {

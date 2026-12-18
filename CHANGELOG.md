@@ -9,8 +9,8 @@
     through a GrantPayload; AgentDiscovery carries `mcp.authKind`, `mcp.catalogKey`,
     `mcp.host` and an optional `description` (at most 2048 bytes), with no capability.
   - Key kinds `mcp-state-key`, `mcp-catalog-key` and `mcp-policy-key`: `generateMcpKeys()` and
-    `mcpKeyHandles(content)`. The policy key seals the tool policy and the member grant scopes, which
-    an Agent with only discovery can neither read nor forge; it shares `stateKey.version`.
+    `mcpKeyHandles(content)`. The policy key seals the tool policy, which an Agent with only discovery
+    can neither read nor forge; it shares `stateKey.version`.
   - `sealMcpTokenState`/`openMcpTokenState`, `…McpCatalog`, `…McpToolPolicy`, `…McpCatalogProposal`
     and `…McpGrantScope` (envelope purposes 11-15). The members' scope copy is sealed with the Vault
     key and names its recipient, expiry and state key version; the core computes the recipient's
@@ -36,8 +36,9 @@
   - An MCP Entry is never shared: `palladin.entry-share.v1` carries none of its fields.
   - `openMcpAccessReason`: the reason and the requested tool scope of an MCP access request.
   - `openSubmissionAsApprover` opens payload v3 for `entryType` 5.
-  - Dart: the same operations in `api/mcp.dart`, with JSON text and handles; `mcpOpenObjectAsync` and
-    `mcpOpenApprovedCatalogAsync` open a large catalog on a Rust worker thread, with the key as a handle.
+  - Dart: the same operations in `api/mcp.dart`, with JSON text and handles; `mcpOpenObjectAsync` (catalog and
+    proposal only) and `mcpOpenApprovedCatalogAsync` open a large catalog on a Rust worker thread, with the
+    key as a handle.
   - Rust, for the Agent runtime: `mcp_access::open`, `mcp_objects`, `seal_mcp_access_reason` and
     `mcp_tool_list`, `build_agent_submission_v3`; `CryptoError::VaultSigningKeyMigrationRequired` and
     `CryptoError::McpCatalogTooLarge`.

@@ -335,13 +335,12 @@ fn seal_basis(value: &Value) -> Result<SealBasis<'_>, JsError> {
     }
 }
 
-/// Whether the OAuth `resource` names the server `{ url, host }`, as every reader checks it.
+/// Whether the OAuth `resource` names the server `{ url, host }`, as every reader checks it. A
+/// server that no reader accepts, such as a host that is not the URL's, never matches.
 pub fn resource_matches(server: &Value, resource: &str) -> Result<bool, JsError> {
-    Ok(crate::vault_plaintext::schema::mcp::resource_matches(
-        text_field(server, "url")?,
-        text_field(server, "host")?,
-        resource,
-    ))
+    let (url, host) = (text_field(server, "url")?, text_field(server, "host")?);
+    Ok(crate::vault_plaintext::schema::mcp::server(server).is_ok()
+        && crate::vault_plaintext::schema::mcp::resource_matches(url, host, resource))
 }
 
 pub fn scope_covers(scope: &Value, tool: &str, access_name: &str) -> Result<bool, JsError> {
