@@ -208,9 +208,12 @@ export interface McpAccessPackageInput extends McpEntryScope {
   /**
    * A member's new decision, or any later seal from the opened scope copy: then a copy for another
    * Agent or key fails with `mcp-recipient-changed` and an expired one with `mcp-grant-expired`.
-   * `now` is the device clock as an instant, never a time from the server.
+   * `now` is the device clock as an instant, never a time from the server. In a state key rotation
+   * `rotatedScope` takes the copy made under `previous`, the verified current MemberSecret that the
+   * sealed one replaces by exactly one rotation.
    */
   basis: { kind: 'newDecision' } | { kind: 'openedScope', copy: McpGrantScopeV1, now: string }
+    | { kind: 'rotatedScope', copy: McpGrantScopeV1, previous: Uint8Array, now: string }
 }
 
 const mcpError = (kind: string, detail: string): Error | undefined =>
@@ -361,9 +364,13 @@ export function mcpScopeIncludes(scope: McpScope, tool: string, access: McpToolA
 
 type PackageArguments = [input: string, memberSecret: Uint8Array, keyMemberSecret: Uint8Array | undefined, recipientPublicKey: Uint8Array]
 
-function packageArguments({ encodedMemberSecret, keyEntry, recipientAgentKey, vaultSigningPrivateKey: _key, ...context }: McpAccessPackageInput): PackageArguments {
+const previousOf = ({ basis }: McpAccessPackageInput): Uint8Array | undefined => basis?.kind === 'rotatedScope' ? basis.previous : undefined
+
+function packageArguments({ encodedMemberSecret, keyEntry, recipientAgentKey, vaultSigningPrivateKey: _key, basis, ...context }: McpAccessPackageInput): PackageArguments {
+  // The previous MemberSecret holds keys, so it crosses as bytes and never inside the JSON input.
   const request = {
     ...context,
+    basis: basis && Object.fromEntries(Object.entries(basis).filter(([field]) => field !== 'previous')),
     recipientKeySuiteId: recipientAgentKey.keySuiteId,
     recipientAgentKeyVersion: recipientAgentKey.keyVersion,
     ...(keyEntry ? { keyEntry: { entryId: keyEntry.entryId, entryRevision: keyEntry.entryRevision } } : {}),
@@ -379,7 +386,7 @@ function packageArguments({ encodedMemberSecret, keyEntry, recipientAgentKey, va
  * `vault-signing-key-migration-required`.
  */
 export const sealMcpAccessPackage = (input: McpAccessPackageInput & { packageRevision: string }): McpAccessPackageV1 =>
-  JSON.parse(withKey(input.vaultSigningPrivateKey, (key) => call((core) => core.mcpSealAccessPackage(...packageArguments(input), key), mcpError))) as McpAccessPackageV1
+  JSON.parse(withKey(input.vaultSigningPrivateKey, (key) => call((core) => core.mcpSealAccessPackage(...packageArguments(input), key, previousOf(input)), mcpError))) as McpAccessPackageV1
 
 /** `openEncryptedReason` for an MCP access request: the reason and the tool scope the Agent asks for. */
 export function openMcpAccessReason(

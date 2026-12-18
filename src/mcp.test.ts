@@ -379,6 +379,20 @@ describe('McpAccess package', () => {
     else expect(seal).toThrow(code === 'context' ? STAGE_ERRORS.context : code === 'payload' ? STAGE_ERRORS.payload : code)
   })
 
+  it('reseals in a state key rotation only from the copy of the replaced revision', () => {
+    const key = (byte: number) => toBase64Url(new Uint8Array(32).fill(byte))
+    const content = secrets.oauth.content as { stateKey: object, policyKey: object }
+    const previous = encodeMemberSecret(secrets.oauth)
+    const next = encodeMemberSecret({ ...secrets.oauth, content: { ...content, stateKey: { version: 2, value: key(3) }, policyKey: { value: key(4) } } } as MemberSecretV1)
+    const { copy, now } = fixture.reseals[0]
+    const input = { ...sealInput('oauth-all'), encodedMemberSecret: next, packageRevision: '2' }
+    const rotation = { kind: 'rotatedScope', copy: copy as McpGrantScopeV1, previous, now } as const
+    expect(sealMcpAccessPackage({ ...input, basis: rotation }).packageRevision).toBe('2')
+    expect(() => sealMcpAccessPackage({ ...input, basis: { ...rotation, previous: next } })).toThrow('mcp-keys-changed')
+    expect(() => sealMcpAccessPackage({ ...input, basis: { ...rotation, previous: undefined as never } })).toThrow('Invalid MCP input previousMemberSecret')
+    expect(() => sealMcpAccessPackage({ ...input, basis: { kind: 'openedScope', copy: copy as McpGrantScopeV1, now } })).toThrow(STAGE_ERRORS.context)
+  })
+
   it('needs a choice of the basis', () => {
     const { basis: _basis, ...input } = sealInput('oauth-all')
     expect(() => sealMcpAccessPackage({ ...input, packageRevision: '1' } as never)).toThrow('Invalid MCP input basis')

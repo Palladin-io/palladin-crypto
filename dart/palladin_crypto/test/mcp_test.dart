@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:palladin_crypto/palladin_crypto.dart';
@@ -479,6 +480,47 @@ void main() {
       recipientPublicKey: recipient,
       vaultSigningPrivateKey: signingKey(signer),
     );
+    test('reseals in a state key rotation only from the replaced revision', () {
+      String key(int byte) =>
+          base64Url.encode(List.filled(32, byte)).replaceAll('=', '');
+      final next = jsonDecode(jsonEncode(secrets['header']));
+      next['content']['stateKey'] = {'version': 2, 'value': key(3)};
+      next['content']['policyKey'] = {'value': key(4)};
+      final copy = vectors(fixture['reseals']).first['copy'];
+      String rotate(Map<String, dynamic> basis, List<int>? previous) =>
+          mcpSealAccessPackage(
+            inputJson: jsonEncode({
+              ...input,
+              'packageRevision': '2',
+              'basis': basis,
+            }),
+            memberSecret: utf8.encode(jsonEncode(next)),
+            keyMemberSecret: keySecret,
+            recipientPublicKey: recipient,
+            vaultSigningPrivateKey: signingKey('current'),
+            previousMemberSecret: previous == null
+                ? null
+                : Uint8List.fromList(previous),
+          );
+      final rotation = {
+        'kind': 'rotatedScope',
+        'copy': copy,
+        'now': '2026-12-17T12:00:00Z',
+      };
+      expect(
+        jsonDecode(rotate(rotation, memberSecret))['packageRevision'],
+        '2',
+      );
+      expect(
+        () => rotate(rotation, null),
+        throwsCrypto('Invalid MCP input previousMemberSecret'),
+      );
+      expect(
+        () => rotate({...rotation, 'kind': 'openedScope'}, null),
+        throwsCrypto('cryptographic envelope descriptor is invalid'),
+      );
+    });
+
     test('seals a package, its next revision and one after a key rotation', () {
       final sealed = jsonDecode(seal(input));
       final vector = vectors(

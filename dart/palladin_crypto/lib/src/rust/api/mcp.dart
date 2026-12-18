@@ -195,12 +195,14 @@ String mcpSealAccessPackage({
   Uint8List? keyMemberSecret,
   required List<int> recipientPublicKey,
   required SecretKeyHandle vaultSigningPrivateKey,
+  Uint8List? previousMemberSecret,
 }) => RustLib.instance.api.crateApiMcpMcpSealAccessPackage(
   inputJson: inputJson,
   memberSecret: memberSecret,
   keyMemberSecret: keyMemberSecret,
   recipientPublicKey: recipientPublicKey,
   vaultSigningPrivateKey: vaultSigningPrivateKey,
+  previousMemberSecret: previousMemberSecret,
 );
 
 /// The `{ reason, mcpScope }` of an MCP access request, with every check of the reason contract.

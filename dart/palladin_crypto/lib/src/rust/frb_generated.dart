@@ -576,6 +576,7 @@ abstract class RustLibApi extends BaseApi {
     Uint8List? keyMemberSecret,
     required List<int> recipientPublicKey,
     required SecretKeyHandle vaultSigningPrivateKey,
+    Uint8List? previousMemberSecret,
   });
 
   String crateApiTestVectorsMcpSealAccessReason({
@@ -4320,6 +4321,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     Uint8List? keyMemberSecret,
     required List<int> recipientPublicKey,
     required SecretKeyHandle vaultSigningPrivateKey,
+    Uint8List? previousMemberSecret,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -4333,6 +4335,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             vaultSigningPrivateKey,
             serializer,
           );
+          sse_encode_opt_list_prim_u_8_strict(previousMemberSecret, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 94)!;
         },
         codec: SseCodec(
@@ -4346,6 +4349,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           keyMemberSecret,
           recipientPublicKey,
           vaultSigningPrivateKey,
+          previousMemberSecret,
         ],
         apiImpl: this,
       ),
@@ -4361,6 +4365,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "keyMemberSecret",
           "recipientPublicKey",
           "vaultSigningPrivateKey",
+          "previousMemberSecret",
         ],
       );
 

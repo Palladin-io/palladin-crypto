@@ -324,13 +324,21 @@ pub fn access_of_tool(
 }
 
 /// `{ kind: "newDecision" }` or `{ kind: "openedScope", copy, now }`; there is no default.
-fn seal_basis(value: &Value) -> Result<SealBasis<'_>, JsError> {
-    match value["kind"].as_str() {
-        Some("newDecision") => Ok(SealBasis::NewDecision),
-        Some("openedScope") => Ok(SealBasis::OpenedScope {
+/// `{ kind: "newDecision" }`, `{ kind: "openedScope", copy, now }` or `{ kind: "rotatedScope",
+/// copy, now }` with the previous MemberSecret as bytes; there is no default.
+fn seal_basis<'a>(value: &'a Value, previous: Option<&'a [u8]>) -> Result<SealBasis<'a>, JsError> {
+    match (value["kind"].as_str(), previous) {
+        (Some("newDecision"), None) => Ok(SealBasis::NewDecision),
+        (Some("openedScope"), None) => Ok(SealBasis::OpenedScope {
             copy: &value["copy"],
             now: text_field(value, "now")?,
         }),
+        (Some("rotatedScope"), Some(previous)) => Ok(SealBasis::RotatedScope {
+            copy: &value["copy"],
+            previous,
+            now: text_field(value, "now")?,
+        }),
+        (Some("rotatedScope"), None) => Err(input_error("previousMemberSecret")),
         _ => Err(input_error("basis")),
     }
 }
@@ -359,6 +367,8 @@ pub struct PackageSecrets<'a> {
     pub key_member_secret: Option<Zeroizing<Vec<u8>>>,
     pub recipient_public_key: &'a [u8],
     pub vault_signing_key: &'a SecretKey,
+    /// The MemberSecret a `rotatedScope` basis replaces; absent otherwise.
+    pub previous_member_secret: Option<Zeroizing<Vec<u8>>>,
 }
 
 /// Seals a package at `input.packageRevision`.
@@ -394,7 +404,10 @@ pub fn seal_access_package(input: &Value, secrets: PackageSecrets<'_>) -> Result
         encoded_member_secret: secrets.member_secret,
         key_entry: key_entry.as_ref(),
         scope: &input["scope"],
-        basis: seal_basis(&input["basis"])?,
+        basis: seal_basis(
+            &input["basis"],
+            secrets.previous_member_secret.as_deref().map(Vec::as_slice),
+        )?,
     };
     let publication = typed(&input["vaultSigningPublication"], "vaultSigningPublication")?;
     let signer = signer(&publication, secrets.vault_signing_key)?;

@@ -61,6 +61,13 @@ pub enum SealBasis<'a> {
     NewDecision,
     /// Any later seal. `copy` is the opened `McpGrantScope`, `now` the device clock as an instant.
     OpenedScope { copy: &'a Value, now: &'a str },
+    /// A seal in a state key rotation. `previous` is the client's verified current MemberSecret,
+    /// which the sealed one replaces by exactly one rotation; `copy` was made under it.
+    RotatedScope {
+        copy: &'a Value,
+        previous: &'a [u8],
+        now: &'a str,
+    },
 }
 
 /// The Vault signing key and its authoritative publication.
@@ -129,12 +136,38 @@ fn member_secret(encoded: &[u8], entry_type: &str) -> Result<MemberSecret, Crypt
 
 /// The copy must belong to this MemberSecret, name the Agent and key the package is sealed to and
 /// not have expired.
+/// The state key version of `previous`, when `next` replaces it by exactly one rotation; unchanged
+/// keys are not a rotation.
+fn rotated_from(previous: &[u8], next: &[u8]) -> Result<Value, CryptoError> {
+    crate::mcp_objects::check_member_secret_successor(previous, next)?;
+    let version = |bytes| {
+        member_secret(bytes, "mcp")
+            .map(|secret| secret.as_value()["content"]["stateKey"]["version"].clone())
+    };
+    let (before, after) = (version(previous)?, version(next)?);
+    if before.as_u64().and_then(|value| value.checked_add(1)) == after.as_u64() {
+        Ok(before)
+    } else {
+        Err(CryptoError::McpKeysChanged)
+    }
+}
+
 fn check_basis(input: &SealMcpAccessInput<'_>, content: &Value) -> Result<(), CryptoError> {
-    let SealBasis::OpenedScope { copy, now } = input.basis else {
-        return Ok(());
+    let (copy, now, version) = match input.basis {
+        SealBasis::NewDecision => return Ok(()),
+        SealBasis::OpenedScope { copy, now } => (copy, now, content["stateKey"]["version"].clone()),
+        SealBasis::RotatedScope {
+            copy,
+            previous,
+            now,
+        } => (
+            copy,
+            now,
+            rotated_from(previous, input.encoded_member_secret)?,
+        ),
     };
     vault_plaintext::schema::mcp::grant_scope(copy).map_err(|_| CryptoError::InvalidProfile)?;
-    if copy["stateKeyVersion"] != content["stateKey"]["version"] {
+    if copy["stateKeyVersion"] != version {
         return Err(CryptoError::InvalidDescriptor);
     }
     let grant = input.grant;

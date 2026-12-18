@@ -204,6 +204,7 @@ pub fn mcp_seal_access_package(
     key_member_secret: Option<Vec<u8>>,
     recipient_public_key: Vec<u8>,
     vault_signing_private_key: &SecretKeyHandle,
+    previous_member_secret: Option<Vec<u8>>,
 ) -> CryptoResult<String> {
     let member_secret = Zeroizing::new(member_secret);
     let secrets = PackageSecrets {
@@ -211,6 +212,7 @@ pub fn mcp_seal_access_package(
         key_member_secret: key_member_secret.map(Zeroizing::new),
         recipient_public_key: &recipient_public_key,
         vault_signing_key: vault_signing_private_key.key(),
+        previous_member_secret: previous_member_secret.map(Zeroizing::new),
     };
     mcp_json::seal_access_package(&json(&input_json), secrets).map_err(core_error)
 }

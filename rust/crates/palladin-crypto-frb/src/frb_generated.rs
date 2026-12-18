@@ -3914,6 +3914,7 @@ fn wire__crate__api__mcp__mcp_seal_access_package_impl(
             let api_vault_signing_private_key = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SecretKeyHandle>,
             >>::sse_decode(&mut deserializer);
+            let api_previous_member_secret = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::error::PalladinCryptoException>((move || {
                 let mut api_vault_signing_private_key_guard = None;
@@ -3942,6 +3943,7 @@ fn wire__crate__api__mcp__mcp_seal_access_package_impl(
                     api_key_member_secret,
                     api_recipient_public_key,
                     &*api_vault_signing_private_key_guard,
+                    api_previous_member_secret,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())

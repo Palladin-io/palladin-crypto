@@ -30,6 +30,8 @@
     revision is sealed from the current Entry; no operation reads or signs the previous package.
     The caller chooses the basis: a member's new decision, or the opened scope copy, whose other
     recipient is `mcp-recipient-changed` and whose expiry is `mcp-grant-expired`.
+    In a state key rotation the basis is `rotatedScope` with the replaced MemberSecret, which the
+    sealed one must follow by exactly one rotation; the copy must belong to the replaced revision.
   - Server, issuer and resource addresses have one form: exactly `https://`, an authority without
     `@` or `%`, no backslash; the issuer's authority is ASCII. `auth.resource` must name the server
     (`mcpResourceMatches`), otherwise every reader refuses with `mcp-resource-mismatch`.

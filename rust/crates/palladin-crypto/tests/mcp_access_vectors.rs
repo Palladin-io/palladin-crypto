@@ -1295,4 +1295,129 @@ mod producer {
         };
         assert!(seal_package(&missing, &inputs.signer(), 2).is_err());
     }
+
+    /// A state key rotation reseals every kept grant from its copy made under the replaced
+    /// MemberSecret, and only for exactly one rotation.
+    #[test]
+    fn a_rotation_reseals_only_from_the_copy_of_the_replaced_revision() {
+        use palladin_crypto::encoding::to_base64_url;
+        let fixture = fixture();
+        let vector = items(&fixture, "/packages/positive")
+            .iter()
+            .find(|vector| vector["name"] == "oauth-all")
+            .unwrap();
+        let reseal = items(&fixture, "/reseals")
+            .iter()
+            .find(|case| case["name"] == "same-recipient")
+            .unwrap();
+        let secret = |version: u64, byte: u8| {
+            let mut secret = fixture["entry"]["memberSecrets"]["oauth"].clone();
+            secret["content"]["stateKey"] =
+                json!({ "version": version, "value": to_base64_url(&[byte; 32]) });
+            secret["content"]["policyKey"]["value"] = json!(to_base64_url(&[byte + 1; 32]));
+            vault_plaintext::encode_member_secret(&secret).unwrap()
+        };
+        let copy = |version: u64, change: &dyn Fn(&mut Value)| {
+            let mut copy = reseal["copy"].clone();
+            copy["stateKeyVersion"] = json!(version);
+            change(&mut copy);
+            copy
+        };
+        let same = |_: &mut Value| {};
+        let now = reseal["now"].as_str().unwrap();
+        let other_agent =
+            |copy: &mut Value| copy["recipient"]["agentId"] = fixture["ids"]["otherId"].clone();
+        let expired = |copy: &mut Value| copy["expiresAt"] = json!("2026-01-01T00:00:00Z");
+        type Case = (
+            &'static str,
+            Zeroizing<Vec<u8>>,
+            Zeroizing<Vec<u8>>,
+            Value,
+            Result<(), CryptoError>,
+        );
+        let cases: [Case; 9] = [
+            (
+                "one rotation from the copy of the replaced revision",
+                secret(2, 1),
+                secret(3, 3),
+                copy(2, &same),
+                Ok(()),
+            ),
+            (
+                "no rotation",
+                secret(2, 1),
+                secret(2, 1),
+                copy(2, &same),
+                Err(CryptoError::McpKeysChanged),
+            ),
+            (
+                "two rotations",
+                secret(1, 1),
+                secret(3, 3),
+                copy(1, &same),
+                Err(CryptoError::McpKeysChanged),
+            ),
+            (
+                "a copy of the new revision",
+                secret(2, 1),
+                secret(3, 3),
+                copy(3, &same),
+                Err(CryptoError::InvalidDescriptor),
+            ),
+            (
+                "an ended grant's copy of an older revision",
+                secret(2, 1),
+                secret(3, 3),
+                copy(1, &same),
+                Err(CryptoError::InvalidDescriptor),
+            ),
+            (
+                "a rotation that reuses a key",
+                secret(2, 1),
+                secret(3, 1),
+                copy(2, &same),
+                Err(CryptoError::McpKeysChanged),
+            ),
+            (
+                "another recipient",
+                secret(2, 1),
+                secret(3, 3),
+                copy(2, &other_agent),
+                Err(CryptoError::McpRecipientChanged),
+            ),
+            (
+                "an expired copy",
+                secret(2, 1),
+                secret(3, 3),
+                copy(2, &expired),
+                Err(CryptoError::McpGrantExpired),
+            ),
+            (
+                "the copy of the replaced revision without rotation basis",
+                secret(2, 1),
+                secret(3, 3),
+                copy(2, &same),
+                Err(CryptoError::InvalidDescriptor),
+            ),
+        ];
+        for (index, (name, previous, next, copy, expected)) in cases.into_iter().enumerate() {
+            let mut inputs = Inputs::new(&fixture, vector);
+            inputs.member_secret = next;
+            let basis = if index == 8 {
+                SealBasis::OpenedScope { copy: &copy, now }
+            } else {
+                SealBasis::RotatedScope {
+                    copy: &copy,
+                    previous: &previous,
+                    now,
+                }
+            };
+            let input = SealMcpAccessInput {
+                basis,
+                ..inputs.seal(&vector["scope"])
+            };
+            let result = seal_package(&input, &inputs.signer(), 2).map(drop);
+            assert_eq!(result, expected, "{name}");
+        }
+    }
 }
