@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.0-rc.2
+
+### Added
+
+- `resealUnsupportedEntryForRotation(coordinates, current, { current, target })`: Vault-key
+  rotation of an Entry whose type reads as `unsupported`, at its unchanged revision. The core
+  seals the current MemberIndex, MemberSecret and, when given, AgentDiscovery again byte for byte
+  for the target member-key generation, Vault key and Vault Discovery key. Like
+  `resealCurrentCanonicalEntry` it keeps the Entry DEK, so earlier revisions sharing its key
+  version stay readable, and the MemberSecret keeps its operation. `entryKeyVersion` must be the
+  current Entry key's version. The plaintext and the DEK are never returned and a known type is
+  refused. Mobile needs no counterpart: it handles Entry plaintext as bytes through the Dart binding.
+- `@palladin/crypto-testing`: `sealEntryPlaintexts` also seals an AgentDiscovery plaintext when
+  given `{ agentDiscovery, vaultDiscoveryKey }`.
+
 ## 0.21.0-rc.1
 
 ### Added

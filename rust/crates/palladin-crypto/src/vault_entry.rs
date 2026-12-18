@@ -541,6 +541,102 @@ pub fn reseal_unsupported_entry_for_deletion(
     current: &Value,
     vault_key: &[u8],
 ) -> Result<Value, JsError> {
+    let (index_bytes, secret_bytes) = open_unsupported_entry(coordinates, current, vault_key)?;
+    let entry_dek = palladin_crypto_primitives::rng::array::<32>()
+        .map_err(|_| error("randomness unavailable"))?;
+    seal_entry_plaintexts(
+        coordinates,
+        &index_bytes,
+        &secret_bytes,
+        entry_dek.as_slice(),
+        vault_key,
+        &json!(DELETE_OPERATION),
+    )
+    .map(Value::Object)
+}
+
+/// Vault-key rotation of an Entry whose type this core does not know, at its unchanged revision:
+/// the current MemberIndex, MemberSecret and (when `current.agentDiscovery` is present)
+/// AgentDiscovery are sealed again byte for byte for the target generation, Vault key and Vault
+/// Discovery key. Like [`reseal_current_canonical_entry`] it keeps the Entry DEK, so earlier
+/// revisions sharing its key version stay readable, and the MemberSecret keeps its operation.
+/// `current` is the deletion shape plus optional `agentDiscovery` and `agentDiscoveryRevision`;
+/// `coordinates.entryKeyVersion` must name the current Entry key's version. The plaintext and
+/// the DEK are neither interpreted nor returned, and a known type is refused.
+pub fn reseal_unsupported_entry_for_rotation(
+    coordinates: &Value,
+    current: &Value,
+    current_keys: (&[u8], &[u8]),
+    target_keys: (&[u8], &[u8]),
+) -> Result<Value, JsError> {
+    let ((current_vault_key, current_discovery_key), (target_vault_key, target_discovery_key)) =
+        (current_keys, target_keys);
+    let entry_key_version = defined(coordinates.get("entryKeyVersion"))
+        .and_then(Value::as_u64)
+        .filter(|version| *version > 0)
+        .ok_or_else(|| type_error("An existing Entry key requires its positive entryKeyVersion"))?;
+    if current["entryKey"]["descriptor"]["keyVersion"].as_u64() != Some(entry_key_version) {
+        return Err(error(
+            "Entry key does not have the caller's entryKeyVersion",
+        ));
+    }
+    let (index_bytes, secret_bytes) =
+        open_unsupported_entry(coordinates, current, current_vault_key)?;
+    let entry_dek = open_entry_key(&current["entryKey"], current_vault_key, coordinates)?;
+    let entry_dek = entry_dek
+        .require(&[crate::key_handle::KeyKind::EntryKey])
+        .map_err(|_| error("key-kind"))?;
+    // Authenticated: the operation is part of the MemberSecret AAD opened above.
+    let operation = &current["memberSecret"]["descriptor"]["binding"]["operation"];
+    let mut envelopes = seal_entry_plaintexts(
+        coordinates,
+        &index_bytes,
+        &secret_bytes,
+        entry_dek,
+        target_vault_key,
+        operation,
+    )?;
+    let agent_discovery =
+        match defined(current.get("agentDiscovery")).filter(|value| !value.is_null()) {
+            Some(envelope) => {
+                let descriptor = envelope.get("descriptor").unwrap_or(&Value::Null);
+                let mut expected = coordinates.clone();
+                expected["revision"] = current
+                    .get("agentDiscoveryRevision")
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                #[allow(clippy::cast_precision_loss)]
+                assert_entry_envelope(descriptor, &expected, AGENT_DISCOVERY as f64)?;
+                let bytes = open_vault_envelope(
+                    envelope,
+                    derived(current_discovery_key, descriptor)?.as_slice(),
+                    None,
+                )?;
+                let target = entry_descriptor(
+                    coordinates,
+                    &revision_of(coordinates, "agentDiscoveryRevision"),
+                    AGENT_DISCOVERY,
+                    coordinates.get("vdkVersion").unwrap_or(&Value::Null),
+                    json!({}),
+                );
+                let key = derived(target_discovery_key, &target)?;
+                seal_vault_envelope(&target, &bytes, key.as_slice(), None)?
+            }
+            None => Value::Null,
+        };
+    envelopes.insert("agentDiscovery".into(), agent_discovery);
+    Ok(Value::Object(envelopes))
+}
+
+type Plaintext = Zeroizing<Vec<u8>>;
+
+/// The MemberIndex and MemberSecret bytes of the current revision of an Entry whose MemberIndex
+/// reads as `unsupported`; a known type is refused.
+fn open_unsupported_entry(
+    coordinates: &Value,
+    current: &Value,
+    vault_key: &[u8],
+) -> Result<(Plaintext, Plaintext), JsError> {
     let open = |envelope: &str, revision: &str, purpose: u64| {
         let mut expected = coordinates.clone();
         expected["revision"] = current.get(revision).cloned().unwrap_or(Value::Null);
@@ -565,38 +661,44 @@ pub fn reseal_unsupported_entry_for_deletion(
         ));
     }
     let secret_bytes = open("memberSecret", "revision", MEMBER_SECRET)?;
-    let entry_dek = palladin_crypto_primitives::rng::array::<32>()
-        .map_err(|_| error("randomness unavailable"))?;
-    seal_entry_plaintexts(
-        coordinates,
-        &index_bytes,
-        &secret_bytes,
-        entry_dek.as_slice(),
-        vault_key,
-        &json!(DELETE_OPERATION),
-    )
-    .map(Value::Object)
+    Ok((index_bytes, secret_bytes))
 }
 
 /// Seals caller-chosen plaintext bytes, so consumers' tests can hold an Entry of a future type.
+/// `discovery` is the AgentDiscovery plaintext and the Vault Discovery key, when there is one.
 #[cfg(feature = "test-vectors")]
 pub fn seal_entry_plaintexts_for_tests(
     coordinates: &Value,
     index_bytes: &[u8],
     secret_bytes: &[u8],
     vault_key: &[u8],
+    discovery: Option<(&[u8], &[u8])>,
 ) -> Result<Value, JsError> {
     let entry_dek = palladin_crypto_primitives::rng::array::<32>()
         .map_err(|_| error("randomness unavailable"))?;
-    seal_entry_plaintexts(
+    let mut envelopes = seal_entry_plaintexts(
         coordinates,
         index_bytes,
         secret_bytes,
         entry_dek.as_slice(),
         vault_key,
         &json!(1),
-    )
-    .map(Value::Object)
+    )?;
+    if let Some((discovery_bytes, vault_discovery_key)) = discovery {
+        let descriptor = entry_descriptor(
+            coordinates,
+            &revision_of(coordinates, "agentDiscoveryRevision"),
+            AGENT_DISCOVERY,
+            coordinates.get("vdkVersion").unwrap_or(&Value::Null),
+            json!({}),
+        );
+        let key = derived(vault_discovery_key, &descriptor)?;
+        envelopes.insert(
+            "agentDiscovery".into(),
+            seal_vault_envelope(&descriptor, discovery_bytes, key.as_slice(), None)?,
+        );
+    }
+    Ok(Value::Object(envelopes))
 }
 
 /// `coordinates[field]`, or the Entry revision when the caller gave none.
@@ -1421,5 +1523,305 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    const FUTURE_INDEX: &[u8] = br#"{"color":null,"customIndex":[],"description":null,"entryType":"futureType","icon":{"kind":"glyph","value":"key"},"memberLabel":"Future entry","schema":"palladin.member-index.v1","urlDomain":"example.com","username":"alice"}"#;
+    // Not canonical and not a known schema: only a byte-for-byte reseal keeps it.
+    const FUTURE_SECRET: &[u8] = br#"{"z":"future secret","entryType":"futureType","a":[1.5]}"#;
+    const FUTURE_DISCOVERY: &[u8] = br#"{"schema":"future-discovery","x":1}"#;
+    const ROTATION_KEYS: ([u8; 32], [u8; 32], [u8; 32], [u8; 32]) =
+        ([5; 32], [6; 32], [8; 32], [7; 32]);
+
+    /// An unsupported Entry at generation 4 (revision 7, index revision 6, discovery revision 7)
+    /// under a fixed DEK, and its earlier MemberSecret at revision 6 under the same DEK.
+    fn unsupported_entry(index: &[u8]) -> (Value, Value) {
+        let (old_vk, old_vdk, _, _) = ROTATION_KEYS;
+        let mut coordinates = rotation_coordinates(4);
+        coordinates["memberIndexRevision"] = json!("6");
+        let mut envelopes = seal_entry_plaintexts(
+            &coordinates,
+            index,
+            FUTURE_SECRET,
+            &[9; 32],
+            &old_vk,
+            &json!(2),
+        )
+        .unwrap();
+        let discovery = entry_descriptor(
+            &coordinates,
+            &json!("7"),
+            AGENT_DISCOVERY,
+            &json!(1),
+            json!({}),
+        );
+        let key = derived(&old_vdk, &discovery).unwrap();
+        envelopes.insert(
+            "agentDiscovery".into(),
+            seal_vault_envelope(&discovery, FUTURE_DISCOVERY, key.as_slice(), None).unwrap(),
+        );
+        for (field, revision) in [
+            ("revision", "7"),
+            ("memberIndexRevision", "6"),
+            ("agentDiscoveryRevision", "7"),
+        ] {
+            envelopes.insert(field.into(), json!(revision));
+        }
+        coordinates["revision"] = json!("6");
+        let history = seal_entry_plaintexts(
+            &coordinates,
+            index,
+            b"{\"older\":true}",
+            &[9; 32],
+            &old_vk,
+            &json!(1),
+        )
+        .unwrap();
+        (Value::Object(envelopes), history["memberSecret"].clone())
+    }
+
+    fn rotation_target() -> Value {
+        let mut coordinates = rotation_coordinates(5);
+        coordinates["memberIndexRevision"] = json!("6");
+        coordinates["agentDiscoveryRevision"] = json!("7");
+        coordinates["entryKeyRevision"] = json!("2");
+        coordinates["vdkVersion"] = json!(2);
+        coordinates
+    }
+
+    fn rotate(coordinates: &Value, current: &Value) -> Result<Value, JsError> {
+        let (old_vk, old_vdk, new_vk, new_vdk) = ROTATION_KEYS;
+        reseal_unsupported_entry_for_rotation(
+            coordinates,
+            current,
+            (&old_vk, &old_vdk),
+            (&new_vk, &new_vdk),
+        )
+    }
+
+    fn opened(
+        entry_key: &Value,
+        envelope: &Value,
+        revision: &str,
+        purpose: u64,
+        rule: GenerationRule,
+    ) -> Vec<u8> {
+        let mut expected = rotation_expected();
+        expected["revision"] = json!(revision);
+        open_entry_envelope(
+            entry_key,
+            envelope,
+            &ROTATION_KEYS.2,
+            &expected,
+            purpose,
+            rule,
+            "mismatch",
+        )
+        .unwrap()
+        .to_vec()
+    }
+
+    #[test]
+    fn rotation_reseals_an_unsupported_entry_byte_for_byte_under_its_entry_dek() {
+        let (current, history) = unsupported_entry(FUTURE_INDEX);
+        let rotated = rotate(&rotation_target(), &current).unwrap();
+        let text = rotated.to_string();
+        assert!(!text.contains("future") && !text.contains("Future"));
+        for envelope in ["entryKey", "memberIndex", "memberSecret", "agentDiscovery"] {
+            assert_eq!(
+                rotated[envelope]["descriptor"]["memberKeyGeneration"], 5,
+                "{envelope}"
+            );
+        }
+        assert_eq!(rotated["entryKey"]["descriptor"]["resourceRevision"], "2");
+        assert_eq!(
+            rotated["memberIndex"]["descriptor"]["resourceRevision"],
+            "6"
+        );
+        assert_eq!(
+            rotated["memberSecret"]["descriptor"]["resourceRevision"],
+            "7"
+        );
+        assert_eq!(
+            rotated["memberSecret"]["descriptor"]["binding"]["operation"],
+            2
+        );
+        assert_eq!(rotated["agentDiscovery"]["descriptor"]["keyVersion"], 2);
+
+        let dek =
+            open_entry_key(&rotated["entryKey"], &ROTATION_KEYS.2, &rotation_expected()).unwrap();
+        assert_eq!(
+            dek.require(&[crate::key_handle::KeyKind::EntryKey])
+                .unwrap(),
+            &[9; 32]
+        );
+        let entry_key = &rotated["entryKey"];
+        assert_eq!(
+            opened(
+                entry_key,
+                &rotated["memberIndex"],
+                "6",
+                MEMBER_INDEX,
+                GenerationRule::Equal
+            ),
+            FUTURE_INDEX
+        );
+        assert_eq!(
+            opened(
+                entry_key,
+                &rotated["memberSecret"],
+                "7",
+                MEMBER_SECRET,
+                GenerationRule::Equal
+            ),
+            FUTURE_SECRET
+        );
+        assert_eq!(
+            opened(
+                entry_key,
+                &history,
+                "6",
+                MEMBER_SECRET,
+                GenerationRule::KeyAtLeastEnvelope
+            ),
+            b"{\"older\":true}"
+        );
+        let discovery = &rotated["agentDiscovery"];
+        let key = derived(&ROTATION_KEYS.3, &discovery["descriptor"]).unwrap();
+        assert_eq!(
+            open_vault_envelope(discovery, key.as_slice(), None)
+                .unwrap()
+                .as_slice(),
+            FUTURE_DISCOVERY
+        );
+        let index = open_member_index(entry_key, &rotated["memberIndex"], &ROTATION_KEYS.2, &{
+            let mut expected = rotation_expected();
+            expected["revision"] = json!("6");
+            expected
+        })
+        .unwrap();
+        assert_eq!(index["entryType"], "unsupported");
+
+        let mut without = current.clone();
+        without.as_object_mut().unwrap().remove("agentDiscovery");
+        assert!(rotate(&rotation_target(), &without).unwrap()["agentDiscovery"].is_null());
+    }
+
+    #[test]
+    fn rotation_of_an_unsupported_entry_refuses_wrong_keys_bindings_and_revisions() {
+        let (current, _) = unsupported_entry(FUTURE_INDEX);
+        let mut coordinates = rotation_coordinates(4);
+        coordinates["memberIndexRevision"] = json!("6");
+        let other = seal_entry_plaintexts(
+            &coordinates,
+            FUTURE_INDEX,
+            FUTURE_SECRET,
+            &[4; 32],
+            &ROTATION_KEYS.0,
+            &json!(2),
+        )
+        .unwrap();
+        let (old_vk, old_vdk, new_vk, new_vdk) = ROTATION_KEYS;
+        let target = rotation_target();
+        let with = |field: &str, value: Value| {
+            let mut changed = current.clone();
+            changed[field] = value;
+            changed
+        };
+        let mut tampered = current["memberSecret"].clone();
+        let payload = tampered["encodedSuitePayload"].as_str().unwrap().to_owned();
+        let last = if payload.ends_with('A') { "B" } else { "A" };
+        tampered["encodedSuitePayload"] = json!(format!("{}{last}", &payload[..payload.len() - 1]));
+        let mut moved = current["agentDiscovery"].clone();
+        moved["descriptor"]["scope"]["entryId"] = json!("44444444-4444-4444-8444-444444444444");
+        let mut wrong_generation = current["memberSecret"].clone();
+        wrong_generation["descriptor"]["memberKeyGeneration"] = json!(3);
+
+        let known_index = String::from_utf8(FUTURE_INDEX.to_vec())
+            .unwrap()
+            .replace("futureType", "key");
+        let cases: Vec<(&str, Result<Value, JsError>)> = vec![
+            (
+                "known type",
+                rotate(&target, &unsupported_entry(known_index.as_bytes()).0),
+            ),
+            (
+                "tampered MemberSecret",
+                rotate(&target, &with("memberSecret", tampered)),
+            ),
+            (
+                "other Entry's MemberSecret",
+                rotate(
+                    &target,
+                    &with("memberSecret", other["memberSecret"].clone()),
+                ),
+            ),
+            (
+                "MemberSecret generation",
+                rotate(&target, &with("memberSecret", wrong_generation)),
+            ),
+            ("revision", rotate(&target, &with("revision", json!("6")))),
+            (
+                "discovery revision",
+                rotate(&target, &with("agentDiscoveryRevision", json!("6"))),
+            ),
+            (
+                "discovery of another Entry",
+                rotate(&target, &with("agentDiscovery", moved)),
+            ),
+            (
+                "another Entry",
+                rotate(
+                    &{
+                        let mut changed = target.clone();
+                        changed["entryId"] = json!("44444444-4444-4444-8444-444444444444");
+                        changed
+                    },
+                    &current,
+                ),
+            ),
+            (
+                "key version",
+                rotate(
+                    &{
+                        let mut changed = target.clone();
+                        changed["entryKeyVersion"] = json!(3);
+                        changed
+                    },
+                    &current,
+                ),
+            ),
+            (
+                "no key version",
+                rotate(
+                    &{
+                        let mut changed = target.clone();
+                        changed.as_object_mut().unwrap().remove("entryKeyVersion");
+                        changed
+                    },
+                    &current,
+                ),
+            ),
+            (
+                "current Vault key",
+                reseal_unsupported_entry_for_rotation(
+                    &target,
+                    &current,
+                    (&new_vk, &old_vdk),
+                    (&new_vk, &new_vdk),
+                ),
+            ),
+            (
+                "current Discovery key",
+                reseal_unsupported_entry_for_rotation(
+                    &target,
+                    &current,
+                    (&old_vk, &new_vdk),
+                    (&new_vk, &new_vdk),
+                ),
+            ),
+        ];
+        for (name, result) in cases {
+            assert!(result.is_err(), "{name}");
+        }
     }
 }

@@ -12,7 +12,9 @@ import { buildCanonicalGrantEnvelope, buildCanonicalGrantEnvelopeV2 } from './gr
 import { createPasskey, normalizePasskeyPrivateKey, PasskeyError, selectPasskeyAlgorithm, signPasskeyAssertion, type CreatedPasskey, type CreatePasskeyInput, type PasskeyAssertion } from './passkey'
 import { sha256Digest } from './portable-sha256'
 import { createPasskeyWithRandomness, signPasskeyAssertionWithRandomness } from './test-vectors'
-import { generateRecipientKeyPair } from './testing/legacy/bytes'
+import { openCurrentMemberSecret, openHistoricalMemberSecret, openMemberIndex, resealCurrentCanonicalEntry, sealCurrentCanonicalEntry } from './entry-protocol'
+import { openEntryKey } from './vault-keys'
+import { generateRecipientKeyPair, importKey } from './testing/legacy/bytes'
 
 const code = (operation: () => unknown): string | undefined => {
   try {
@@ -23,6 +25,7 @@ const code = (operation: () => unknown): string | undefined => {
     return (error as PasskeyError).code
   }
 }
+const randomBytesSync = () => crypto.getRandomValues(new Uint8Array(32))
 const template = fixture.memberSecrets[0].memberSecret as MemberSecretV1
 const secretWith = (content: unknown): MemberSecretV1 => ({ ...template, content } as MemberSecretV1)
 const encoded = (created: CreatedPasskey) => ({
@@ -188,5 +191,39 @@ describe.each([
     expect(verify(message)).toBe(true)
     message[0] ^= 1
     expect(verify(message)).toBe(false)
+  })
+})
+
+describe('a passkey Entry in a Vault-key rotation', () => {
+  const coordinates = {
+    organizationId: '00112233-4455-4677-8899-aabbccddeeff', vaultId: '11112222-3333-4444-8555-666677778888',
+    entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', revision: '4', entryKeyVersion: 2,
+    vaultKeyVersion: 1, vdkVersion: 1, memberKeyGeneration: 1,
+  }
+  const expected = { ...coordinates, revision: '4' }
+  const cases = fixture.memberSecrets.flatMap(({ name, memberSecret, stored }) =>
+    ([[1, 'created'], [3, 'archived'], [5, 'deleted']] as const).map(([operation, state]) => ({ name, state, operation, memberSecret, stored })))
+
+  it.each(cases)('$name $state keeps its key and every field', async ({ memberSecret, stored, operation }) => {
+    const [vaultKey, vdk, targetKey, targetVdk] = ['vault-key', 'vault-discovery-key', 'vault-key', 'vault-discovery-key']
+      .map((kind) => importKey(kind as never, randomBytesSync()))
+    const before = await sealCurrentCanonicalEntry(coordinates, memberSecret as MemberSecretV1, vaultKey, vdk, operation)
+    const secret = await openCurrentMemberSecret(before.entryKey, before.memberSecret, vaultKey, expected)
+    const dek = openEntryKey(before.entryKey, vaultKey, coordinates)
+    const after = await resealCurrentCanonicalEntry({
+      ...coordinates, entryKeyRevision: '2', vaultKeyVersion: 2, vdkVersion: 2, memberKeyGeneration: 2,
+    }, secret, dek, targetKey, targetVdk, before.memberSecret.descriptor.binding.operation)
+    dek.free()
+
+    const rotated = await openCurrentMemberSecret(after.entryKey, after.memberSecret, targetKey, expected)
+    expect(rotated).toEqual(secret)
+    expect(rotated).toEqual(stored)
+    expect(after.memberSecret.descriptor.binding.operation).toBe(operation)
+    await expect(openMemberIndex(after.entryKey, after.memberIndex, targetKey, expected)).resolves.toMatchObject({ entryType: 'passkey' })
+    await expect(openHistoricalMemberSecret(after.entryKey, before.memberSecret, targetKey, expected)).resolves.toEqual(secret)
+    const { rpId } = rotated.content as PasskeyContentV1
+    const hash = new Uint8Array(32).fill(7)
+    expect(signPasskeyAssertionWithRandomness(rotated, rpId, hash, new Uint8Array(32)))
+      .toEqual(signPasskeyAssertionWithRandomness(secret, rpId, hash, new Uint8Array(32)))
   })
 })

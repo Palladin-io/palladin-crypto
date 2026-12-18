@@ -233,18 +233,21 @@ export function openAgentDiscoveryAsAgent(
 }
 
 /**
- * The Entry key, MemberIndex and MemberSecret envelopes of plaintext the caller chose, without the
- * plaintext contract, so a test can hold an Entry of a type this package does not know.
+ * The Entry key, MemberIndex, MemberSecret and, when `discovery` is given, AgentDiscovery envelopes
+ * of plaintext the caller chose, without the plaintext contract, so a test can hold an Entry of a
+ * type this package does not know.
  */
 export function sealEntryPlaintexts(
   coordinates: EntryCryptoCoordinates,
   plaintext: { memberIndex: Record<string, unknown>, memberSecret: Record<string, unknown> },
   vaultKey: Uint8Array,
-): Omit<CanonicalEntryEnvelopes, 'agentDiscovery'> {
+  discovery?: { agentDiscovery: Record<string, unknown>, vaultDiscoveryKey: Uint8Array },
+): Omit<CanonicalEntryEnvelopes, 'agentDiscovery'> & { agentDiscovery?: CanonicalEntryEnvelopes['agentDiscovery'] } {
   const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
   return JSON.parse(call((vectors) => vectors.sealEntryPlaintexts(
     toCoreJson(coordinates), bytes(plaintext.memberIndex), bytes(plaintext.memberSecret), vaultKey,
-  ))) as Omit<CanonicalEntryEnvelopes, 'agentDiscovery'>
+    discovery && bytes(discovery.agentDiscovery), discovery?.vaultDiscoveryKey,
+  ))) as Omit<CanonicalEntryEnvelopes, 'agentDiscovery'> & { agentDiscovery?: CanonicalEntryEnvelopes['agentDiscovery'] }
 }
 
 function unwrapVaultDiscoveryKey({ wrappedVdk, agent, expected }: AgentVaultDiscoveryKey): Uint8Array {

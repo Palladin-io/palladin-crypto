@@ -36,7 +36,7 @@ package's own core and never mix with `@palladin/crypto` handles:
 | `openScriptExecutionPackageAsAgent(package, agent, expected)` | A Script execution package as the recipient agent opens it |
 | `openGrantEnvelopeAsAgent(envelope, agent, expected)` | The GrantPayload bytes of a delivery-bound Grant envelope |
 | `openAgentDiscoveryAsAgent(envelope, { wrappedVdk, agent, expected })` | An Entry's AgentDiscovery: the Vault Discovery key wrapped to the agent (key-wrapper purpose 2, recipient kind 1) is unwrapped against `expected`, or the key bytes are given directly |
-| `sealEntryPlaintexts(coordinates, { memberIndex, memberSecret }, vaultKey)` | Entry envelopes of any plaintext, e.g. an Entry of a future type |
+| `sealEntryPlaintexts(coordinates, { memberIndex, memberSecret }, vaultKey, discovery?)` | Entry envelopes of any plaintext, e.g. an Entry of a future type; AgentDiscovery too when `discovery` is `{ agentDiscovery, vaultDiscoveryKey }` |
 | `buildAgentSubmission(input)` | An entry submission to the approvers of a manifest, from fresh Agent keys; the content is sealed without the contract rules |
 | `resignAgentSubmission(submission, agentSigningSecret)` | The submission signed again after a test changed its fields |
 
