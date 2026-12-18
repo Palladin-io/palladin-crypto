@@ -12,7 +12,9 @@
     `mcpKeyHandles(content)`. The policy key seals the tool policy and the member grant scopes, which
     an Agent with only discovery can neither read nor forge; it shares `stateKey.version`.
   - `sealMcpTokenState`/`openMcpTokenState`, `…McpCatalog`, `…McpToolPolicy`, `…McpCatalogProposal`
-    and `…McpGrantScope` (envelope purposes 11-15). The expected scope, revision and key version are
+    and `…McpGrantScope` (envelope purposes 11-15). The members' scope copy is sealed with the Vault
+    key and names its recipient, expiry and state key version; the core computes the recipient's
+    fingerprint and refuses a copy of another state key version. The expected scope, revision and key version are
     arguments; a token state of another issuer or another server origin (`mcpServerOrigin`) and a
     catalog with a foreign `catalogRef` or `toolDigest` are refused. `openApprovedMcpCatalog` also
     refuses a catalog that differs from what the member approved, even in a shortened text.
@@ -26,6 +28,12 @@
     fits. `mcpApprovedToolsDigest` for the tool policy and `mcpToolChanged` for the next publication.
   - `sealMcpAccessPackage` (key-wrapper purpose 11, X-Wing and Ed25519 + ML-DSA-65 only). Every
     revision is sealed from the current Entry; no operation reads or signs the previous package.
+    The caller chooses the basis: a member's new decision, or the opened scope copy, whose other
+    recipient is `mcp-recipient-changed` and whose expiry is `mcp-grant-expired`.
+  - Server, issuer and resource addresses have one form: exactly `https://`, an authority without
+    `@` or `%`, no backslash; the issuer's authority is ASCII. `auth.resource` must name the server
+    (`mcpResourceMatches`), otherwise every reader refuses with `mcp-resource-mismatch`.
+  - An MCP Entry is never shared: `palladin.entry-share.v1` carries none of its fields.
   - `openMcpAccessReason`: the reason and the requested tool scope of an MCP access request.
   - `openSubmissionAsApprover` opens payload v3 for `entryType` 5.
   - Dart: the same operations in `api/mcp.dart`, with JSON text and handles.

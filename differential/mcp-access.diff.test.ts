@@ -174,23 +174,25 @@ const entry = { organizationId: ids.organizationId, vaultId: ids.vaultId, entryI
 const hex = (value: string) => new Uint8Array(Buffer.from(value, 'hex'))
 const rawKeys: Record<string, Uint8Array> = {
   mcpTokenState: hex(fixture.keys.stateKeyHex), mcpCatalog: hex(fixture.keys.catalogKeyHex), mcpCatalogProposal: hex(fixture.keys.catalogKeyHex),
-  mcpToolPolicy: hex(fixture.keys.policyKeyHex), mcpGrantScope: hex(fixture.keys.policyKeyHex),
+  mcpToolPolicy: hex(fixture.keys.policyKeyHex), mcpGrantScope: hex(fixture.keys.vaultKeyHex),
 }
 const handles = core.mcpKeyHandles(fixture.entry.memberSecrets.oauth.content)
 const references = reference.createReferences(rawKeys.mcpCatalog, entry)
 const issuer = fixture.entry.memberSecrets.oauth.content.auth.issuer
 const serverOrigin = core.mcpServerOrigin(fixture.entry.memberSecrets.oauth.content.server.url)
 const positive = (name: string) => clone(fixture.objects.positive.find((item) => item.name === name)!.document) as Json
-const context = { ...entry, stateRevision: '7', stateKeyVersion: 1, catalogRevision: '7', policyRevision: '7', baseCatalogRevision: '6', grantId: ids.grantId, packageRevision: '7', issuer, serverOrigin }
+const vaultKey = importKey('vault-key', hex(fixture.keys.vaultKeyHex))
+const context = { ...entry, stateRevision: '7', stateKeyVersion: 1, vaultKeyVersion: 1, catalogRevision: '7', policyRevision: '7', baseCatalogRevision: '6', grantId: ids.grantId, packageRevision: '7', issuer, serverOrigin }
 const coreObjects: Record<string, { seal(document: never): core.McpObjectEnvelope, open(envelope: core.McpObjectEnvelope): unknown }> = {
   mcpTokenState: { seal: (document) => core.sealMcpTokenState(handles.stateKey, context, document), open: (envelope) => core.openMcpTokenState(handles.stateKey, context, envelope) },
   mcpCatalog: { seal: (document) => core.sealMcpCatalog(handles.catalogKey, context, document), open: (envelope) => core.openMcpCatalog(handles.catalogKey, context, envelope) },
   mcpCatalogProposal: { seal: (document) => core.sealMcpCatalogProposal(handles.catalogKey, context, document), open: (envelope) => core.openMcpCatalogProposal(handles.catalogKey, context, envelope) },
   mcpToolPolicy: { seal: (document) => core.sealMcpToolPolicy(handles.policyKey, context, document), open: (envelope) => core.openMcpToolPolicy(handles.policyKey, context, envelope) },
-  mcpGrantScope: { seal: (document) => core.sealMcpGrantScope(handles.policyKey, context, document), open: (envelope) => core.openMcpGrantScope(handles.policyKey, context, envelope) },
+  // The core writes a copy from its parts and computes the recipient, so only its reader is compared.
+  mcpGrantScope: { seal: () => { throw new Error('a copy is written from its parts') }, open: (envelope) => core.openMcpGrantScope(vaultKey, context, envelope) },
 }
 const descriptorOf = (purpose: string) => reference.objectDescriptor(purpose, { ...entry, grantId: purpose === 'mcpGrantScope' ? ids.grantId : undefined, revision: '7', keyVersion: 1 })
-const openReference = (purpose: string, envelope: unknown) => reference.openObject(rawKeys[purpose], descriptorOf(purpose), envelope, { references, issuer, serverOrigin })
+const openReference = (purpose: string, envelope: unknown) => reference.openObject(rawKeys[purpose], descriptorOf(purpose), envelope, { references, issuer, serverOrigin, stateKeyVersion: 1 })
 const sealBytes = (purpose: string, plaintext: Uint8Array) => reference.sealPlaintext(rawKeys[purpose], descriptorOf(purpose), plaintext, new Uint8Array(24).fill(3))
 
 /** A changed tool is refused for its digest alone, so the references follow the change where they can. */
@@ -224,7 +226,7 @@ describe('MCP: the protocol reference and the core decide alike', () => {
     const input = jsonText(mutated(document).map((value) => isCatalog ? relinked(value) : value))
     await compare(`open ${name}`, runs.objects, input, (json) => openReference(purpose, sealBytes(purpose, utf8(json))), (json) => coreObjects[purpose].open(sealBytes(purpose, utf8(json))))
     // What the core seals, the reference opens, and the core refuses to seal what it would not open.
-    await compare(`seal ${name}`, runs.objects, mutated(document).map((value) => isCatalog ? relinked(value) : value),
+    if (purpose !== 'mcpGrantScope') await compare(`seal ${name}`, runs.objects, mutated(document).map((value) => isCatalog ? relinked(value) : value),
       (value) => openReference(purpose, sealBytes(purpose, utf8(reference.canonical(value)))), (value) => openReference(purpose, coreObjects[purpose].seal(value as never)))
   })
 
@@ -265,7 +267,7 @@ describe('MCP: the protocol reference and the core decide alike', () => {
     ['id', uuid, inSecret('oauth', (content, value) => { content.signInEntryId = value })],
     ['key', base64url, inSecret('oauth', (content, value) => { content.catalogKey.value = value })],
     ['account label', text, inSecret('oauth', (content, value) => { content.auth.accountLabel = value })],
-    ['server', fc.tuple(url, fc.oneof(host, fc.constant(null))), inSecret('oauth', (content, [serverUrl, stored]) => { content.server = { url: serverUrl, host: reference.publicHost(serverUrl) ?? stored } })],
+    ['server', fc.tuple(url, fc.oneof(host, fc.constant(null))), inSecret('oauth', (content, [serverUrl, stored]) => { content.server = { url: serverUrl, host: reference.publicHost(serverUrl) ?? stored }; content.auth.resource = reference.serverOrigin(serverUrl) ?? 'https://mcp.example.com' })],
     ['discovery host', fc.oneof(host, edited(fc.constant('mcp.example.com'))), [(value) => { reference.checkAgentDiscovery(discovery(value)); return discovery(value) }, (value) => parseAgentDiscovery(utf8(JSON.stringify(discovery(value))))]],
     ['index host', fc.oneof(host, edited(fc.constant('mcp.example.com'))), [(value) => { reference.checkAgentDiscovery(discovery(value)); return index(value) }, (value) => parseMemberIndex(utf8(JSON.stringify(index(value))))]],
   ])('field: %s', async (name, input, [theirs, ours]) => {
@@ -452,16 +454,19 @@ describe('MCP: the core keeps the limits of the contract', async () => {
   }
   const ruleReaders: typeof readers = {
     ...readers,
+    // The reader compares the copy with the MemberSecret's state key version; here it is the copy's own.
+    mcpGrantScope: (value) => core.openMcpGrantScope(vaultKey, { ...context, stateKeyVersion: Number.isSafeInteger(value?.stateKeyVersion) && value.stateKeyVersion > 0 ? value.stateKeyVersion : 1 },
+      sealBytes('mcpGrantScope', utf8(reference.canonical(value)))),
     memberSecret: (value) => parseMemberSecret(utf8(JSON.stringify(value))),
     listedTools: (value) => core.reduceMcpCatalog(value, 1_000_000),
   }
   it('decides every rule case as the contract says', async () => {
     const wrong: string[] = []
-    for (const { name, base, changes, accepted } of ruleCases.cases as { name: string, base: keyof typeof ruleCases.bases, changes: { path: Path, value?: unknown }[], accepted: boolean }[]) {
+    for (const { name, base, changes, accepted, code } of ruleCases.cases as { name: string, base: keyof typeof ruleCases.bases, changes: { path: Path, value?: unknown }[], accepted: boolean, code?: string }[]) {
       const { kind, document } = ruleCases.bases[base]
       const read = ruleReaders[kind] ?? ((value: unknown) => coreObjects[kind].open(sealBytes(kind, utf8(reference.canonical(value)))))
-      const result = await (async () => read(changed(document as Json, changes), kind))().then(() => true, () => false)
-      if (result !== accepted) wrong.push(name)
+      const result = await (async () => read(changed(document as Json, changes), kind))().then(() => true, (error: Error) => error.message)
+      if ((result === true) !== accepted || (code !== undefined && result !== code)) wrong.push(`${name}: ${result}`)
     }
     expect(wrong).toEqual([])
   })

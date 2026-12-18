@@ -7,8 +7,8 @@ use palladin_crypto::mcp_access::{self, ExpectedMcpAccessContext, McpAccessPacka
 use palladin_crypto::mcp_objects::{
     ApprovedCatalog, ExpectedTokenState, McpDocument, McpEntryScope, McpObjectContext,
     McpObjectEnvelope, McpReferences, McpToolAccess, approved_tools_digest, open_approved_catalog,
-    open_object, open_token_state, reduce_catalog, scope_includes, seal_object, server_origin,
-    tool_access, tool_changed,
+    open_grant_scope, open_object, open_token_state, reduce_catalog, scope_includes, seal_object,
+    server_origin, tool_access, tool_changed,
 };
 use palladin_crypto::mcp_tool_list::list_tools;
 use palladin_crypto::{
@@ -91,7 +91,8 @@ fn object_context(purpose: &Value, context: &Value) -> McpObjectContext {
 fn object_key(fixture: &Value, purpose: &Value) -> Vec<u8> {
     let field = match purpose.as_str().unwrap() {
         "mcpTokenState" => "stateKeyHex",
-        "mcpToolPolicy" | "mcpGrantScope" => "policyKeyHex",
+        "mcpToolPolicy" => "policyKeyHex",
+        "mcpGrantScope" => "vaultKeyHex",
         _ => "catalogKeyHex",
     };
     bytes(&fixture["keys"][field])
@@ -123,6 +124,13 @@ fn open_vector(fixture: &Value, vector: &Value) -> Result<McpDocument, CryptoErr
             tools_digest: approved["toolsDigest"].as_str().unwrap(),
         };
         open_approved_catalog(&key, &context, &envelope, approved)
+    } else if vector["purpose"] == "mcpGrantScope" {
+        open_grant_scope(
+            &key,
+            &context,
+            &envelope,
+            number(&vector["stateKeyVersion"]),
+        )
     } else {
         open_object(&key, &context, &envelope)
     }
@@ -256,6 +264,13 @@ fn entries_project_and_invalid_content_fails() {
             &entry["agentDiscovery"][name]
         );
         assert!(vault_plaintext::list_grantable_field_ids(&parsed).is_empty());
+        // An MCP server is never shared: its OAuth session belongs to one account.
+        let shared = palladin_crypto::entry_share::share_fields(secret);
+        assert_eq!(shared, json!({ "fields": [], "unsupported": [] }), "{name}");
+        assert!(
+            palladin_crypto::entry_share::create_snapshot(secret).is_err(),
+            "{name}"
+        );
         for id in [
             "mcp.host",
             "mcp.connection",
@@ -313,10 +328,34 @@ fn every_rule_case_is_decided_as_the_contract_says() {
         }
         let kind = base["kind"].as_str().unwrap();
         let accepted = match kind {
-            "memberSecret" => vault_plaintext::encode_member_secret(&document).is_ok(),
+            "memberSecret" => match vault_plaintext::encode_member_secret(&document) {
+                Ok(_) => true,
+                Err(error) => {
+                    if let Some(code) = case["code"].as_str() {
+                        assert_eq!(error.to_string(), code, "{}", case["name"]);
+                    }
+                    false
+                }
+            },
             "agentDiscovery" => vault_plaintext::encode_agent_discovery(&document).is_ok(),
             "listedTools" => reduce_catalog(&document, 1_000_000).is_ok(),
             "accessReason" | "submissionContent" => continue,
+            // The production writer computes the recipient itself, so only the vector writer can
+            // seal an arbitrary copy; the differential test reads every copy.
+            #[cfg(feature = "test-vectors")]
+            "mcpGrantScope" => palladin_crypto::mcp_objects::seal_object_with_nonce(
+                &object_key(&fixture, &base["kind"]),
+                &object_context(&base["kind"], &{
+                    let mut context = context.clone();
+                    context["keyVersion"] = json!(3);
+                    context
+                }),
+                document,
+                &[0; 24],
+            )
+            .is_ok(),
+            #[cfg(not(feature = "test-vectors"))]
+            "mcpGrantScope" => continue,
             _ => {
                 let key = object_key(&fixture, &base["kind"]);
                 let context = object_context(&base["kind"], &context);
@@ -801,6 +840,7 @@ fn packages_open_for_the_granted_agent_only() {
                 error,
                 CryptoError::InvalidProfile | CryptoError::InvalidEncoding
             ),
+            "mcp-resource-mismatch" => error == CryptoError::McpResourceMismatch,
             other => panic!("unknown stage {other}"),
         };
         assert!(matches, "{name}: {error:?}");
@@ -828,8 +868,8 @@ fn a_package_never_opens_with_another_agent_key() {
 mod producer {
     use palladin_crypto::RecipientPublicKey;
     use palladin_crypto::mcp_access_producer::{
-        McpAccessGrant, McpAccessVectorRandomness, McpKeyEntry, SealMcpAccessInput, VaultSigner,
-        seal_package, seal_package_with_randomness,
+        McpAccessGrant, McpAccessVectorRandomness, McpKeyEntry, SealBasis, SealMcpAccessInput,
+        VaultSigner, seal_package, seal_package_with_randomness,
     };
     use palladin_crypto::mcp_objects::seal_object_with_nonce;
     use zeroize::Zeroizing;
@@ -900,6 +940,7 @@ mod producer {
                 encoded_member_secret: &self.member_secret,
                 key_entry: self.key_entry.as_ref(),
                 scope,
+                basis: SealBasis::NewDecision,
             }
         }
 
@@ -1058,6 +1099,7 @@ mod producer {
         let mut secret = fixture["entry"]["memberSecrets"]["oauth"].clone();
         secret["content"]["server"] =
             json!({ "url": "https://evil.example.net/mcp", "host": "evil.example.net" });
+        secret["content"]["auth"]["resource"] = json!("https://evil.example.net/mcp");
         let evil_secret = vault_plaintext::encode_member_secret(&secret).unwrap();
         let scope = &vectors[0]["scope"];
         let forged = seal_package(
@@ -1082,5 +1124,60 @@ mod producer {
         context.package_revision = 7;
         let opened = mcp_access::open(&sealed, &keys, &context).unwrap();
         assert_eq!(opened.payload()["server"]["host"], "mcp.example.com");
+    }
+
+    /// A seal after the member's decision takes the recipient and the expiry from the opened copy.
+    #[test]
+    fn a_seal_from_a_scope_copy_keeps_its_recipient() {
+        let fixture = fixture();
+        let vector = items(&fixture, "/packages/positive")
+            .iter()
+            .find(|vector| vector["name"] == "oauth-all")
+            .unwrap();
+        for case in items(&fixture, "/reseals") {
+            let mut inputs = Inputs::new(&fixture, vector);
+            let to = &case["sealedTo"];
+            inputs.grant.agent_id = id(&to["agentId"]);
+            inputs.grant.agent_access_epoch = number(&to["agentAccessEpoch"]);
+            inputs.grant.recipient_key_version = number(&to["keyVersion"]);
+            inputs.grant.recipient_public_key = RecipientPublicKey::new(
+                "palladin-xwing-v1",
+                palladin_crypto::decode_base64url(to["publicKey"].as_str().unwrap()).unwrap(),
+            )
+            .unwrap();
+            let mut secret = fixture["entry"]["memberSecrets"]["oauth"].clone();
+            secret["content"]["stateKey"]["version"] = case["stateKeyVersion"].clone();
+            inputs.member_secret = vault_plaintext::encode_member_secret(&secret).unwrap();
+            let input = SealMcpAccessInput {
+                basis: SealBasis::OpenedScope {
+                    copy: &case["copy"],
+                    now: case["now"].as_str().unwrap(),
+                },
+                ..inputs.seal(&vector["scope"])
+            };
+            let result = seal_package(&input, &inputs.signer(), 2);
+            let name = case["name"].as_str().unwrap();
+            match case["code"].as_str() {
+                None => assert!(result.is_ok(), "{name}: {result:?}"),
+                Some(code) => {
+                    let expected = match code {
+                        "mcp-recipient-changed" => CryptoError::McpRecipientChanged,
+                        "mcp-grant-expired" => CryptoError::McpGrantExpired,
+                        "context" => CryptoError::InvalidDescriptor,
+                        _ => CryptoError::InvalidProfile,
+                    };
+                    assert_eq!(result.unwrap_err(), expected, "{name}");
+                }
+            }
+        }
+        let inputs = Inputs::new(&fixture, vector);
+        let missing = SealMcpAccessInput {
+            basis: SealBasis::OpenedScope {
+                copy: &Value::Null,
+                now: "2026-12-17T12:00:00Z",
+            },
+            ..inputs.seal(&vector["scope"])
+        };
+        assert!(seal_package(&missing, &inputs.signer(), 2).is_err());
     }
 }

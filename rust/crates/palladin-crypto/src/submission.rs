@@ -122,6 +122,9 @@ const SIGNATURE_FIELDS: [&str; 3] = ["signature", "continuitySignature", "agentS
 pub enum SubmissionError {
     #[error("submission has an invalid field value or encoding")]
     InvalidField,
+    /// The OAuth `resource` of a proposed MCP server names another service.
+    #[error("submission names a resource of another server")]
+    McpResourceMismatch,
     #[error("submission field exceeds its size limit")]
     FieldTooLarge,
     #[error("submission has an unknown field")]
@@ -190,6 +193,7 @@ impl SubmissionError {
     pub const fn code(self) -> &'static str {
         match self {
             Self::InvalidField => "invalid-field",
+            Self::McpResourceMismatch => "mcp-resource-mismatch",
             Self::FieldTooLarge => "field-too-large",
             Self::UnknownField => "unknown-field",
             Self::MissingField => "missing-field",

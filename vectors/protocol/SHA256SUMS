@@ -7,7 +7,7 @@ a14c4f68f486df06200958f7bb4e5414ec450c2878e0c62b9e0ff48e8525293e  ./agent-struct
 b769046407c05f33da6070c3a65af590864d524c342f63d89b84badc2d04916b  ./agent-submission/v1/contract.json
 4778ca29b0bee27e8d73c71838f9c51d51ecd59962f7f263272370e53dcf4101  ./agent-submission/v1/fixture.json
 646f98bc2597f74321e8be6cc2ac82d0a25c1dfd7371751feca40b288f4bcfec  ./agent-submission/v2/fixture.json
-7f0bb16a89dac1d9938bb093c84b2db3b3008d24c90cad2de67fda9d72d28337  ./agent-submission/v3/fixture.json
+8b0bc5d305a968b426d7d881c7aece3e8bb501a5f6bb4b4eb573b6e0e9475e28  ./agent-submission/v3/fixture.json
 8ca7c259cc0ecd1ac23ad0b07d1b1849a8cad36f341609977df08344809c3c4c  ./client-signing-keys/v1/contract.json
 50015a348073656c69a2d9027bdc32da45f34ae849ab0f998bd157a4e3c08f94  ./client-signing-keys/v1/fixture.json
 ad4b5ba333dc9d671458d097ab04248cf18cfd009ed600e5b9d425ccb59071e8  ./extension-connect/v1/contract.json
@@ -33,12 +33,12 @@ d88a0b2bc42327ebf9b74e0cf532f453421cb0f2c5ea054a9ddd8a9e2d538ee2  ./key-wrapper/
 197ff3929b10e02c1aebc7e147088f187a18101f242546bf6b3b9645ef4bb0c7  ./key-wrapper/v1/suites/palladin-x25519-sealed-box-v1.json
 ffcd71cc171c70e9a0a2f3e5f2f85573946b1c300a906c583aeafc4c5d49d604  ./key-wrapper/v1/suites/palladin-xwing-v1.json
 9e7b296c7fe7aef90a2a3606d5784452e527067caa63c555df0d77ffa4e223f1  ./key-wrapper/v1/vectors.json
-b0f7430082a30948e2a10fd7c277957c6cc20985ec10774d50142e5dc2ebe8ce  ./mcp-access/test/limit-cases.mjs
-1a827e57a972d7e0866e1521a50745d4bf3a7272f5fb8bfec34a57a8c56859e4  ./mcp-access/test/reference.mjs
+fa215dc747eb8d450f5ba6e30b66784ee343f329144388b368b9e46d98599c27  ./mcp-access/test/limit-cases.mjs
+0dfb0279d43c1bf5ad4da58f7f67098cd66a5b323d513d0fb59336756ceaf538  ./mcp-access/test/reference.mjs
 d21aaa9ee3b34cccd01278968b25eb5e14f662827d3560866c4800af1e5aec14  ./mcp-access/test/tools-list.mjs
-cb43cc7009476efb53759d090eb95d0e61e9cc0b28f92e67aa9b539ba123af33  ./mcp-access/v1/contract.json
-2474e92dbe29cb33eafd910297764f9495ffb71b9e711fa11f350b04433a29c1  ./mcp-access/v1/fixture.json
-13d2cf7970d8ad1513ccd237736642db9b247018e30f836ee1d3dc7049f50be8  ./mcp-access/v1/rule-cases.json
+4ac249bea79f88a3ac39cbd763c29ffc74152284ac708383506797461c861776  ./mcp-access/v1/contract.json
+121bed4f8449b69704f357f55051868b5f5caf68abd7ac7decd83980ffb247ae  ./mcp-access/v1/fixture.json
+c0e4d732bcbbfe6e715cb8caa1f3623affb24f37f1ca61523ff9af4e4a6a4971  ./mcp-access/v1/rule-cases.json
 ed6fa0f6910a7edb7799b7c475dd232c213c70ee436a0c325e06e5facaf8aa2d  ./mcp-access/v1/tools-list.json
 46a3bc0290eee472214fbbaf1a31a23ad51a5556d0f69d1b42ee39aae073c2cc  ./qr-sign-in/v1/contract.json
 e2a28a046db0f023310b6e871cef677115a2190506dded3324bdb0a332b25f81  ./qr-sign-in/v1/vectors.json

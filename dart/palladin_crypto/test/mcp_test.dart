@@ -20,6 +20,7 @@ List<Map<String, dynamic>> vectors(dynamic list) =>
 /// The core's error per vector stage. A wrong reference, a missing approval and a failed
 /// decryption share one error; the Rust vector tests tell them apart.
 const stageErrors = {
+  'mcp-resource-mismatch': ['mcp-resource-mismatch'],
   'context': [
     'cryptographic envelope descriptor is invalid',
     'Invalid MCP input envelope',
@@ -58,10 +59,15 @@ void main() {
     kind: 'mcp-policy-key',
     value: content['policyKey']['value'] as String,
   );
+  final vaultKey = importKeyBytes(
+    kindName: 'vault-key',
+    bytes: hex(fixture['keys']['vaultKeyHex'] as String),
+  );
   SecretKeyHandle keyOf(Map<String, dynamic> vector) =>
       switch (vector['purpose'] as String) {
         'mcpTokenState' => stateKey,
-        'mcpToolPolicy' || 'mcpGrantScope' => policyKey,
+        'mcpToolPolicy' => policyKey,
+        'mcpGrantScope' => vaultKey,
         _ => catalogKey,
       };
 
@@ -99,7 +105,8 @@ void main() {
         _ => {
           'grantId': context['grantId'],
           'packageRevision': revision,
-          'stateKeyVersion': context['keyVersion'],
+          'vaultKeyVersion': context['keyVersion'],
+          'stateKeyVersion': vector['stateKeyVersion'],
         },
       },
     });
@@ -120,6 +127,28 @@ void main() {
           ),
   );
 
+  /// A scope copy is sealed from its parts; the core computes the recipient fingerprint.
+  dynamic sealInput(Map<String, dynamic> vector) {
+    final document = vector['document'] as Map<String, dynamic>;
+    if (vector['purpose'] != 'mcpGrantScope') return document;
+    final recipient = document['recipient'] as Map<String, dynamic>;
+    return {
+      'scope': {
+        'kind': document['kind'],
+        if (document['tools'] != null) 'tools': document['tools'],
+      },
+      'recipient': {
+        'agentId': recipient['agentId'],
+        'agentAccessEpoch': recipient['agentAccessEpoch'],
+        'agentKeyVersion': recipient['agentKeyVersion'],
+        'keySuiteId': 'palladin-xwing-v1',
+        'publicKey': fixture['keys']['agentEncryption']['publicKey'],
+      },
+      'expiresAt': document['expiresAt'],
+      'stateKeyVersion': document['stateKeyVersion'],
+    };
+  }
+
   group('objects', () {
     for (final vector in vectors(fixture['objects']['positive'])) {
       test('opens and seals ${vector['name']}', () {
@@ -129,7 +158,7 @@ void main() {
             kind: vector['purpose'] as String,
             key: keyOf(vector),
             contextJson: contextOf(vector),
-            documentJson: jsonEncode(vector['document']),
+            documentJson: jsonEncode(sealInput(vector)),
           ),
         );
         expect(sealed['descriptor'], vector['envelope']['descriptor']);
@@ -351,6 +380,7 @@ void main() {
       'recipientKeySuiteId': 'palladin-xwing-v1',
       'recipientAgentKeyVersion': 2,
       'vaultSigningPublication': vaultSigning['current']['publication'],
+      'basis': {'kind': 'newDecision'},
     };
     final memberSecret = utf8.encode(jsonEncode(secrets['header']));
     final keySecret = utf8.encode(jsonEncode(secrets['key']));

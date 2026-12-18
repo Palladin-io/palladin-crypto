@@ -49,18 +49,29 @@ pub(crate) const REDUCIBLE_FIELDS: [&str; 4] =
     ["title", "description", "inputSchema", "outputSchema"];
 pub(super) const DISCOVERY_FIELDS: [&str; 3] = ["mcp.authKind", "mcp.catalogKey", "mcp.host"];
 
+/// The error a reader reports when the OAuth `resource` does not name the server.
+pub(crate) const RESOURCE_MISMATCH: &str = "mcp-resource-mismatch";
+
+/// The authority of an address in the one form every parser reads alike: exactly `https://`,
+/// then up to the first `/` or `?`, not empty and without `@` or `%`.
+fn authority(text: &str) -> Option<&str> {
+    let rest = text
+        .get(..8)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("https://"))
+        .and(text.get(8..))?;
+    let authority = &rest[..rest.find(['/', '?']).unwrap_or(rest.len())];
+    (!authority.is_empty() && !authority.contains(['@', '%'])).then_some(authority)
+}
+
 /// The ASCII hostname of a public HTTPS URL without userinfo or fragment.
 fn public_https_host(text: &str) -> Option<String> {
-    let absolute = text
-        .get(..8)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"));
-    if !absolute
+    if authority(text).is_none()
         || text.len() > MAX_URL_BYTES
         || !is_nfc(text)
         || text.contains('#')
         || text
             .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || c == '\u{feff}')
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '\u{feff}' | '\\'))
     {
         return None;
     }
@@ -93,6 +104,47 @@ fn stored_host(value: &Value) -> Checked {
 
 fn https_url(value: &Value) -> Checked {
     ensure(public_https_host(string(value)?).is_some())
+}
+
+/// An issuer comes from metadata and has no stored host, so its authority is plain ASCII.
+fn issuer_url(value: &Value) -> Checked {
+    let text = string(value)?;
+    ensure(public_https_host(text).is_some() && authority(text).is_some_and(|part| part.is_ascii()))
+}
+
+/// Whether `resource` names the server: its URL with the stored host, or its origin. Compared as
+/// text after lowering the scheme and the ASCII letters of the host; a path of only `/` counts as
+/// empty. Nothing else is normalized.
+pub(crate) fn resource_matches(url: &str, host: &str, resource: &str) -> bool {
+    let (Some(server), Some(named)) = (authority(url), authority(resource)) else {
+        return false;
+    };
+    let bare = |rest: &'_ str| if rest == "/" { "" } else { rest }.to_owned();
+    let port = server.rfind(':').map_or("", |index| &server[index..]);
+    let expected = format!("https://{host}{port}{}", bare(&url[8 + server.len()..]));
+    let named = format!(
+        "https://{}{}",
+        named.to_ascii_lowercase(),
+        bare(&resource[8 + named.len()..])
+    );
+    named == expected || server_origin(url).is_some_and(|origin| origin == named)
+}
+
+/// Spec §1.5: a token for another service must never reach this server.
+pub(crate) fn oauth_resource(server: &Value, auth: &Value) -> Checked {
+    if auth["kind"] != "oauth" {
+        return Ok(());
+    }
+    let (url, host, resource) = (
+        string(&server["url"])?,
+        string(&server["host"])?,
+        string(&auth["resource"])?,
+    );
+    if resource_matches(url, host, resource) {
+        Ok(())
+    } else {
+        Err(PlaintextError::Rule(RESOURCE_MISMATCH))
+    }
 }
 
 pub(crate) fn server(value: &Value) -> Checked {
@@ -144,6 +196,14 @@ fn strictly_ascending(values: &[&str]) -> bool {
     values
         .windows(2)
         .all(|pair| pair[0].as_bytes() < pair[1].as_bytes())
+}
+
+fn positive_u32(value: &Value) -> Checked {
+    ensure(
+        value
+            .as_u64()
+            .is_some_and(|number| (1..=u64::from(u32::MAX)).contains(&number)),
+    )
 }
 
 fn non_empty(value: &Value) -> Checked {
@@ -200,7 +260,7 @@ pub(crate) fn auth_and_headers(
                 ],
                 &[],
             )?;
-            https_url(&object["issuer"])?;
+            issuer_url(&object["issuer"])?;
             https_url(&object["resource"])?;
             scopes(&object["scopes"])?;
             nullable(&object["preRegisteredClient"], |client| {
@@ -292,6 +352,7 @@ pub(super) fn content(value: &Value) -> Checked {
         &object["extraHeaders"],
         HeaderSecret::KeyEntry,
     )?;
+    oauth_resource(&object["server"], &object["auth"])?;
     state_key(&object["stateKey"])?;
     unversioned_key(&object["catalogKey"])?;
     unversioned_key(&object["policyKey"])?;
@@ -377,7 +438,7 @@ pub(crate) fn token_state(value: &Value) -> Checked {
         &[],
     )?;
     literal(&object["schema"], "palladin.mcp-token-state.v1")?;
-    https_url(&object["issuer"])?;
+    issuer_url(&object["issuer"])?;
     let origin = string(&object["serverOrigin"])?;
     ensure(server_origin(origin).as_deref() == Some(origin))?;
     non_empty(&object["clientId"])?;
@@ -579,10 +640,37 @@ pub(crate) fn tool_policy(value: &Value) -> Checked {
     ensure(strictly_ascending(&tools))
 }
 
+/// A member's copy of the scope, with the Agent and key the member granted.
 pub(crate) fn grant_scope(value: &Value) -> Checked {
-    let object = strict(value, &["schema", "kind"], &["tools"])?;
+    let object = strict(
+        value,
+        &[
+            "schema",
+            "kind",
+            "recipient",
+            "expiresAt",
+            "stateKeyVersion",
+        ],
+        &["tools"],
+    )?;
     literal(&object["schema"], "palladin.mcp-grant-scope.v1")?;
-    scope_tools(object)
+    scope_tools(object)?;
+    let recipient = strict(
+        &object["recipient"],
+        &[
+            "agentId",
+            "agentAccessEpoch",
+            "agentKeyVersion",
+            "agentKeyFingerprint",
+        ],
+        &[],
+    )?;
+    canonical_uuid(&recipient["agentId"])?;
+    positive_u32(&recipient["agentAccessEpoch"])?;
+    positive_u32(&recipient["agentKeyVersion"])?;
+    key_bytes(&recipient["agentKeyFingerprint"])?;
+    nullable(&object["expiresAt"], instant)?;
+    positive_u32(&object["stateKeyVersion"])
 }
 
 /// `{ kind, tools? }`, as a package payload and an access reason carry it.
@@ -623,6 +711,7 @@ pub(crate) fn submission_content(value: &Value) -> Checked {
         &object["extraHeaders"],
         HeaderSecret::Separate,
     )?;
+    oauth_resource(&object["server"], &object["auth"])?;
     ensure(object["signInEntryId"].is_null())?;
     let header = object["auth"]["kind"] == "header";
     ensure(object.contains_key("apiKey") == header)?;

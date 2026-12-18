@@ -150,6 +150,12 @@ pub fn mcp_tool_access(
         .map_err(core_error)
 }
 
+/// Whether the OAuth `resource` names the server `{ url, host }`, as every reader checks it.
+#[frb(sync)]
+pub fn mcp_resource_matches(server_json: String, resource: String) -> CryptoResult<bool> {
+    mcp_json::resource_matches(&json(&server_json), &resource).map_err(core_error)
+}
+
 #[frb(sync)]
 pub fn mcp_scope_includes(scope_json: String, tool: String, access: String) -> CryptoResult<bool> {
     mcp_json::scope_covers(&json(&scope_json), &tool, &access).map_err(core_error)

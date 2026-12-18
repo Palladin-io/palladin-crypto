@@ -124,6 +124,11 @@ pub fn mcp_tool_access(
         .map_err(core_error)
 }
 
+#[wasm_bindgen(js_name = mcpResourceMatches)]
+pub fn mcp_resource_matches(server_json: &str, resource: &str) -> Result<bool, JsError> {
+    mcp_json::resource_matches(&json(server_json), resource).map_err(core_error)
+}
+
 #[wasm_bindgen(js_name = mcpScopeIncludes)]
 pub fn mcp_scope_includes(scope_json: &str, tool: &str, access: &str) -> Result<bool, JsError> {
     mcp_json::scope_covers(&json(scope_json), tool, access).map_err(core_error)

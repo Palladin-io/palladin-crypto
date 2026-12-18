@@ -87,8 +87,18 @@ const key32 = (value) => fromB64(value, 32, 'payload')
 const storedHost = (value) => ensure(typeof value === 'string' && /^[\x21-\x7e]+$/.test(value) && publicHost(`https://${value}`) === value, 'host')
 
 const REFUSED_IN_URL = new RegExp(`[${rules.memberSecretContent.server.urlRefusedCodePoints.map((range) => range.split('-').map((point) => `\\u{${point}}`).join('-')).join('')}]`, 'u')
-export function publicHost(value) {
-  if (typeof value !== 'string' || !value.isWellFormed() || !/^https:\/\//i.test(value) || REFUSED_IN_URL.test(value) || value.normalize('NFC') !== value
+/**
+ * The authority of an address in the one form every parser reads alike: exactly `https://`, then
+ * up to the first `/` or `?`, not empty and without `@` or `%`. Undefined otherwise.
+ */
+function authorityOf(value) {
+  const match = /^https:\/\/([^/?]*)/i.exec(value)
+  return match && match[1] !== '' && !/[@%]/.test(match[1]) ? match[1] : undefined
+}
+const ASCII = /^[\x21-\x7e]+$/
+/** `asciiAuthority`: an issuer comes from metadata and has no stored host, so it is plain ASCII. */
+export function publicHost(value, { asciiAuthority = false } = {}) {
+  if (typeof value !== 'string' || !value.isWellFormed() || authorityOf(value) === undefined || (asciiAuthority && !ASCII.test(authorityOf(value))) || REFUSED_IN_URL.test(value) || value.normalize('NFC') !== value
     || Buffer.byteLength(value) > rules.memberSecretContent.server.urlUtf8Bytes) return undefined
   let url
   try { url = new URL(value) } catch { return undefined }
@@ -102,6 +112,23 @@ export function publicHost(value) {
 
 /** `https://host[:port]` of a server URL: ASCII lowercase host, no default port, no slash. */
 export const serverOrigin = (url) => publicHost(url) === undefined ? undefined : new URL(url).origin
+const issuerHost = (value) => publicHost(value, { asciiAuthority: true })
+
+/**
+ * Whether `resource` names the server: its URL with the stored host, or its origin. Compared as
+ * text after lowering the scheme and the ASCII letters of the host; a path of only `/` counts as
+ * empty. Nothing else is normalized.
+ */
+export function resourceMatches(server, resource) {
+  const parts = (value) => { const authority = typeof value === 'string' ? authorityOf(value) : undefined; return authority && { authority, rest: value.slice('https://'.length + authority.length) } }
+  const url = parts(server.url)
+  const wanted = parts(resource)
+  if (!url || !wanted || typeof server.host !== 'string') return false
+  const port = /:[^:]*$/.exec(url.authority)?.[0] ?? ''
+  const bare = (rest) => rest === '/' ? '' : rest
+  const named = `https://${wanted.authority.replace(/[A-Z]+/g, (letters) => letters.toLowerCase())}${bare(wanted.rest)}`
+  return named === `https://${server.host}${port}${bare(url.rest)}` || named === serverOrigin(server.url)
+}
 
 function scopes(value) {
   ensure(Array.isArray(value) && value.every((scope) => typeof scope === 'string' && /^[\x21\x23-\x5b\x5d-\x7e]+$/.test(scope)) && ascending(value), 'scopes')
@@ -125,7 +152,8 @@ function connection({ server, auth, extraHeaders }, keyFields) {
   let reserved = 'authorization'
   if (auth?.kind === 'oauth') {
     closed(auth, rules.memberSecretContent.auth.oauth.requiredFields)
-    ensure(publicHost(auth.issuer) && publicHost(auth.resource), 'issuer or resource')
+    ensure(issuerHost(auth.issuer) && publicHost(auth.resource), 'issuer or resource')
+    if (!resourceMatches(server, auth.resource)) fail('mcp-resource-mismatch', 'resource')
     scopes(auth.scopes)
     nullable(auth.preRegisteredClient, (client) => {
       closed(client, ['clientId', 'clientSecret', 'tokenEndpointAuthMethod'])
@@ -213,7 +241,7 @@ export function checkAgentDiscovery(discovery) {
 
 export function checkTokenState(state) {
   closed(state, rules.tokenState.requiredFields)
-  ensure(state.schema === rules.tokenState.schema && publicHost(state.issuer), 'token state')
+  ensure(state.schema === rules.tokenState.schema && issuerHost(state.issuer), 'token state')
   ensure(typeof state.serverOrigin === 'string' && serverOrigin(state.serverOrigin) === state.serverOrigin, 'serverOrigin')
   text(state.clientId)
   nullable(state.clientSecret, text)
@@ -385,7 +413,35 @@ const documentChecks = {
   mcpCatalog: checkCatalog,
   mcpToolPolicy: checkPolicy,
   mcpCatalogProposal: checkCatalog,
-  mcpGrantScope: (scope) => { checkScope(scope, ['schema']); ensure(scope.schema === rules.grantScope.schema, 'scope schema') },
+  mcpGrantScope: checkGrantScope,
+}
+
+/** A member's copy of the scope. `stateKeyVersion` is the one of the opened MemberSecret. */
+function checkGrantScope(scope, { stateKeyVersion } = {}) {
+  checkScope(scope, ['schema', 'recipient', 'expiresAt', 'stateKeyVersion'])
+  ensure(scope.schema === rules.grantScope.schema, 'scope schema')
+  const { recipient } = scope
+  closed(recipient, rules.grantScope.recipient.fields)
+  ensure(isUuid(recipient.agentId) && isU32(recipient.agentAccessEpoch) && isU32(recipient.agentKeyVersion), 'recipient')
+  key32(recipient.agentKeyFingerprint)
+  nullable(scope.expiresAt, instant)
+  ensure(isU32(scope.stateKeyVersion), 'stateKeyVersion')
+  if (stateKeyVersion !== undefined && scope.stateKeyVersion !== stateKeyVersion) fail('context', 'stateKeyVersion')
+}
+
+/** Microseconds since the epoch of an instant in the one MCP form. */
+const micros = (value) => BigInt(Date.parse(value.replace(/\.\d+Z$/, 'Z'))) * 1000n + BigInt((/\.(\d+)Z$/.exec(value)?.[1] ?? '').padEnd(6, '0'))
+
+/**
+ * Every seal after the member's decision takes the recipient and the expiry from the opened copy:
+ * `sealedTo` is the Agent and key the producer is about to seal for, `now` the device clock.
+ */
+export function checkReseal(copy, sealedTo, stateKeyVersion, now) {
+  checkGrantScope(copy, { stateKeyVersion })
+  const { recipient } = copy
+  if (recipient.agentId !== sealedTo.agentId || recipient.agentAccessEpoch !== sealedTo.agentAccessEpoch
+    || recipient.agentKeyVersion !== sealedTo.keyVersion || recipient.agentKeyFingerprint !== sealedTo.fingerprint) fail('mcp-recipient-changed', 'recipient')
+  if (copy.expiresAt !== null && micros(copy.expiresAt) <= micros(now)) fail('mcp-grant-expired', 'expiresAt')
 }
 
 /** One document or a part of it, for the limit tests. */
@@ -508,14 +564,15 @@ export function openSealed(key, sealed, aad) {
 }
 
 /** `expected` is built from authenticated context; the envelope's own descriptor is only compared with it. */
-export function openObject(key, expected, envelope, { references, issuer, serverOrigin: expectedOrigin, approved } = {}) {
+export function openObject(key, expected, envelope, { references, issuer, serverOrigin: expectedOrigin, approved, stateKeyVersion } = {}) {
+  if (expected.purpose === 'mcpGrantScope' && stateKeyVersion === undefined) fail('context', 'stateKeyVersion')
   if (canonical(Object.keys(envelope).sort()) !== canonical(['descriptor', 'encodedSuitePayload'])) fail('context', 'envelope')
   if (canonical(envelope.descriptor) !== canonical(expected)) fail('context', 'descriptor')
   const sealed = fromB64(envelope.encodedSuitePayload)
   if (sealed.length > plaintextLimit(expected) + 40) fail('size', 'payload')
   const plaintext = openSealed(envelopePayloadKey(key, expected), sealed, envelopeAad(expected))
   const document = parseCanonical(plaintext)
-  documentChecks[expected.purpose](document, { references })
+  documentChecks[expected.purpose](document, { references, stateKeyVersion })
   if (expected.purpose === 'mcpTokenState') ensure(document.issuer === issuer && document.serverOrigin === expectedOrigin, 'issuer or origin')
   if (approved !== undefined && (document.catalogRef !== approved.catalogRef || approvedToolsDigest(document.tools) !== approved.toolsDigest)) fail('approval', 'catalog')
   return document
@@ -593,6 +650,7 @@ export function signPackage(value, signer) {
 export const producerSignature = (value, signer) =>
   signatures.sign(signer.publication.signatureSuiteId, signer.privateKey, contract.domains.packageSignature, transcript(value), { mldsaRandomness: new Uint8Array(32) })
 
+export const xwingFingerprint = (publicKey) => xwingV1.fingerprint(publicKey, 1, contract.protocolVersion)
 export const recipientKey = (seed, keyVersion) => {
   const publicKey = xwingV1.publicKeyFromPrivateKey(seed)
   return { suiteId: contract.suites.packageDekWrapper, keyKind: 1, keyVersion, publicKey, privateKey: seed, fingerprint: b64(xwingV1.fingerprint(publicKey, 1, contract.protocolVersion)) }

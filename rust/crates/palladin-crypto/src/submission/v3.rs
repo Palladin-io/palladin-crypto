@@ -1,5 +1,6 @@
 //! Payload v3: an Agent proposes a new MCP server, inside the unchanged hybrid transport.
 use super::*;
+use crate::vault_plaintext::PlaintextError;
 use crate::vault_plaintext::schema::mcp as schema;
 
 const DESCRIPTION_MAX_BYTES: usize = 4096;
@@ -70,5 +71,8 @@ pub(crate) fn payload_shape_v3(payload: &Value) -> Result<(), SubmissionError> {
     if let Some(description) = object.get("description") {
         payload_string(description, DESCRIPTION_MAX_BYTES)?;
     }
-    schema::submission_content(&object["content"]).map_err(|_| SubmissionError::InvalidField)
+    schema::submission_content(&object["content"]).map_err(|error| match error {
+        PlaintextError::Rule(schema::RESOURCE_MISMATCH) => SubmissionError::McpResourceMismatch,
+        _ => SubmissionError::InvalidField,
+    })
 }

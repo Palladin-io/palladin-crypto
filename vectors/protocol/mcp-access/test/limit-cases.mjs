@@ -37,8 +37,8 @@ export const limitCases = {
   'plaintext.textUtf16Units.accountLabel': (units) => secret((content) => { content.auth.accountLabel = 'é'.repeat(units) }),
   'plaintext.textUtf16Units.tokenEndpointAuthMethod': (units) => secret((content) => { content.auth.preRegisteredClient = { clientId: 'x', clientSecret: null, tokenEndpointAuthMethod: 'x'.repeat(units) } }),
   'plaintext.textUtf16Units.protocolVersion': (units) => { const value = clone(proposal); value.catalog.protocolVersion = 'x'.repeat(units); return { kind: 'submissionContent', value } },
-  'plaintext.memberSecretContent.server.urlUtf8Bytes': (bytes) => secret((content) => { content.server.url = 'https://mcp.example.com/'.padEnd(bytes, 'x') }),
-  'plaintext.memberSecretContent.server.hostBytes': (bytes) => secret((content) => { content.server = { url: `https://${host(bytes)}/mcp`, host: host(bytes) } }),
+  'plaintext.memberSecretContent.server.urlUtf8Bytes': (bytes) => secret((content) => { content.server.url = 'https://mcp.example.com/'.padEnd(bytes, 'x'); content.auth.resource = 'https://mcp.example.com' }),
+  'plaintext.memberSecretContent.server.hostBytes': (bytes) => secret((content) => { content.server = { url: `https://${host(bytes)}/mcp`, host: host(bytes) }; content.auth.resource = `https://${host(bytes)}` }),
   'plaintext.memberSecretContent.extraHeaders.maximum': (count) => secret((content) => { content.extraHeaders = Array.from({ length: count }, (_, index) => ({ name: `X-${index}`, value: '' })) }),
   'plaintext.agentDiscovery.descriptionUtf8Bytes': (bytes) => {
     const value = clone(fixture.entry.agentDiscovery.described)
@@ -59,7 +59,7 @@ export const limitCases = {
   'plaintext.catalog.descriptionUtf8Bytes': (bytes) => stored({ description: 'x'.repeat(bytes) }),
   'plaintext.catalog.annotationsBytes': (bytes) => ({ kind: 'listedTool', value: tool({ annotations: { a: 'x'.repeat(bytes - canonical({ a: '' }).length) } }) }),
   'plaintext.catalog.maximumDepth': (levels) => stored({ inputSchema: nested(levels) }),
-  'plaintext.grantScope.maximumTools': (count) => ({ kind: 'mcpGrantScope', value: { schema: contract.plaintext.grantScope.schema, kind: 'selected', tools: names(count) } }),
+  'plaintext.grantScope.maximumTools': (count) => ({ kind: 'mcpGrantScope', value: { ...fixture.objects.positive.find(({ name }) => name === 'grant-scope').document, tools: names(count) } }),
   // The byte limit hides this one in a whole document, so it is checked without it.
   'plaintext.accessReason.reasonUtf16Units': (units) => ({ kind: 'accessReasonWithoutByteLimit', value: reason(units) }),
   'plaintext.accessReason.plaintextBytes': (bytes) => ({ kind: 'accessReason', value: reason(bytes - canonical(reason(0)).length) }),

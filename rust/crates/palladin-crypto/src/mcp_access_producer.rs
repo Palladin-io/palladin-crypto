@@ -4,6 +4,8 @@
 use palladin_crypto_primitives::rng;
 use secrecy::SecretBox;
 use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -48,6 +50,17 @@ pub struct SealMcpAccessInput<'a> {
     pub key_entry: Option<&'a McpKeyEntry>,
     /// `{ kind, tools? }`.
     pub scope: &'a Value,
+    pub basis: SealBasis<'a>,
+}
+
+/// Why a package is sealed. A grant has one recipient for its whole life, which only a member's
+/// decision sets; every later seal takes it from the opened scope copy.
+#[derive(Clone, Copy)]
+pub enum SealBasis<'a> {
+    /// A member creates the access: a new grant, an approved request or submission.
+    NewDecision,
+    /// Any later seal. `copy` is the opened `McpGrantScope`, `now` the device clock as an instant.
+    OpenedScope { copy: &'a Value, now: &'a str },
 }
 
 /// The Vault signing key and its authoritative publication.
@@ -114,6 +127,41 @@ fn member_secret(encoded: &[u8], entry_type: &str) -> Result<MemberSecret, Crypt
         .ok_or(CryptoError::InvalidProfile)
 }
 
+/// The copy must belong to this MemberSecret, name the Agent and key the package is sealed to and
+/// not have expired.
+fn check_basis(input: &SealMcpAccessInput<'_>, content: &Value) -> Result<(), CryptoError> {
+    let SealBasis::OpenedScope { copy, now } = input.basis else {
+        return Ok(());
+    };
+    vault_plaintext::schema::mcp::grant_scope(copy).map_err(|_| CryptoError::InvalidProfile)?;
+    if copy["stateKeyVersion"] != content["stateKey"]["version"] {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    let grant = input.grant;
+    let fingerprint = grant
+        .recipient_public_key
+        .fingerprint(RecipientKeyKind::AgentEncryption);
+    let recipient = &copy["recipient"];
+    if recipient["agentId"] != grant.agent_id.to_string()
+        || recipient["agentAccessEpoch"] != grant.agent_access_epoch
+        || recipient["agentKeyVersion"] != grant.recipient_key_version
+        || recipient["agentKeyFingerprint"] != to_base64_url(&fingerprint)
+    {
+        return Err(CryptoError::McpRecipientChanged);
+    }
+    let instant = |text: &str| {
+        OffsetDateTime::parse(text, &Rfc3339)
+            .ok()
+            .filter(|_| crate::submission::is_instant(text))
+            .ok_or(CryptoError::InvalidProfile)
+    };
+    let now = instant(now)?;
+    match copy["expiresAt"].as_str() {
+        Some(expires_at) if instant(expires_at)? <= now => Err(CryptoError::McpGrantExpired),
+        _ => Ok(()),
+    }
+}
+
 fn seal_revision(
     input: &SealMcpAccessInput<'_>,
     signer: &VaultSigner<'_>,
@@ -126,6 +174,7 @@ fn seal_revision(
     }
     let secret = member_secret(input.encoded_member_secret, "mcp")?;
     let content = &secret.as_value()["content"];
+    check_basis(input, content)?;
     let mut scopes = vec![McpAccessScope {
         entry_id: grant.entry.entry_id.to_string(),
         entry_revision: grant.mcp_revision.to_string(),

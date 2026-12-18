@@ -110,7 +110,18 @@ export interface McpToolPolicyV1 {
   classifications: { tool: string, access: Exclude<McpToolAccess, 'unknown'> }[]
 }
 
-export type McpGrantScopeV1 = { schema: 'palladin.mcp-grant-scope.v1' } & McpScope
+/** The Agent and key a member granted. The core computes the fingerprint when it seals a copy. */
+export interface McpGrantRecipient { agentId: string, agentAccessEpoch: number, agentKeyVersion: number, agentKeyFingerprint: string }
+/** The members' copy of a grant scope, under the Vault key. */
+export type McpGrantScopeV1 = { schema: 'palladin.mcp-grant-scope.v1', recipient: McpGrantRecipient, expiresAt: string | null, stateKeyVersion: number } & McpScope
+export interface McpGrantScopeInput {
+  scope: McpScope
+  recipient: { agentId: string, agentAccessEpoch: number, agentKeyVersion: number, keySuiteId: string, publicKey: string }
+  /** An instant, or null when the access does not expire. */
+  expiresAt: string | null
+  /** `stateKey.version` of the opened MemberSecret. */
+  stateKeyVersion: number
+}
 
 export interface McpEntryScope {
   organizationId: string
@@ -134,6 +145,11 @@ export interface McpCatalogProposalContext extends McpEntryScope { baseCatalogRe
 export interface McpGrantScopeContext extends McpEntryScope {
   grantId: string
   packageRevision: string
+  /** From the member's own opened Vault key envelope, never from the copy or the response next to it. */
+  vaultKeyVersion: number
+}
+/** A copy of another `stateKeyVersion` is refused. */
+export interface McpGrantScopeExpected extends McpGrantScopeContext {
   /** `stateKey.version` of the opened MemberSecret. */
   stateKeyVersion: number
 }
@@ -189,6 +205,12 @@ export interface McpAccessPackageInput extends McpEntryScope {
   recipientAgentKey: { keySuiteId: string, keyVersion: number, publicKey: Uint8Array }
   vaultSigningPublication: SigningKeyPublication
   vaultSigningPrivateKey: SecretKeyHandle
+  /**
+   * A member's new decision, or any later seal from the opened scope copy: then a copy for another
+   * Agent or key fails with `mcp-recipient-changed` and an expired one with `mcp-grant-expired`.
+   * `now` is the device clock as an instant, never a time from the server.
+   */
+  basis: { kind: 'newDecision' } | { kind: 'openedScope', copy: McpGrantScopeV1, now: string }
 }
 
 const mcpError = (kind: string, detail: string): Error | undefined =>
@@ -255,10 +277,15 @@ export const sealMcpCatalogProposal = (catalogKey: SecretKeyHandle, context: Mcp
 export const openMcpCatalogProposal = (catalogKey: SecretKeyHandle, expected: McpCatalogProposalContext, envelope: McpObjectEnvelope): McpCatalogV1 =>
   open('mcpCatalogProposal', catalogKey, expected, envelope)
 
-export const sealMcpGrantScope = (policyKey: SecretKeyHandle, context: McpGrantScopeContext, scope: McpGrantScopeV1): McpObjectEnvelope =>
-  seal('mcpGrantScope', policyKey, context, scope)
-export const openMcpGrantScope = (policyKey: SecretKeyHandle, expected: McpGrantScopeContext, envelope: McpObjectEnvelope): McpGrantScopeV1 =>
-  open('mcpGrantScope', policyKey, expected, envelope)
+export const sealMcpGrantScope = (vaultKey: SecretKeyHandle, context: McpGrantScopeContext, input: McpGrantScopeInput): McpObjectEnvelope =>
+  seal('mcpGrantScope', vaultKey, context, input)
+export const openMcpGrantScope = (vaultKey: SecretKeyHandle, expected: McpGrantScopeExpected, envelope: McpObjectEnvelope): McpGrantScopeV1 =>
+  open('mcpGrantScope', vaultKey, expected, envelope)
+
+/** Whether the OAuth `resource` names the server, as every reader checks it; a mismatch is `mcp-resource-mismatch`. */
+export function mcpResourceMatches(server: { url: string, host: string }, resource: string): boolean {
+  return call((core) => core.mcpResourceMatches(json(server), resource), mcpError)
+}
 
 /** `https://host[:port]` of a `server.url`, as a token state names it. Throws for a URL that is not a public HTTPS server. */
 export function mcpServerOrigin(url: string): string {

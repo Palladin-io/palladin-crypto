@@ -133,6 +133,15 @@ String mcpToolAccess({
   classification: classification,
 );
 
+/// Whether the OAuth `resource` names the server `{ url, host }`, as every reader checks it.
+bool mcpResourceMatches({
+  required String serverJson,
+  required String resource,
+}) => RustLib.instance.api.crateApiMcpMcpResourceMatches(
+  serverJson: serverJson,
+  resource: resource,
+);
+
 bool mcpScopeIncludes({
   required String scopeJson,
   required String tool,

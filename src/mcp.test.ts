@@ -12,10 +12,10 @@ import { fingerprint32ByteKey, SIGNING_KEY_KIND } from './signing-key-fingerprin
 import { toBase64Url } from './encoding'
 import type { SecretKeyHandle } from './key-handle'
 import {
-  generateMcpKeys, listMcpTools, mcpApprovedToolsDigest, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpServerOrigin, mcpToolAccess, mcpToolChanged, mcpToolDigest, mcpToolRef, openApprovedMcpCatalog, openMcpAccessReason,
+  generateMcpKeys, listMcpTools, mcpResourceMatches, mcpApprovedToolsDigest, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpServerOrigin, mcpToolAccess, mcpToolChanged, mcpToolDigest, mcpToolRef, openApprovedMcpCatalog, openMcpAccessReason,
   openMcpCatalog, openMcpCatalogProposal, openMcpGrantScope, openMcpTokenState, openMcpToolPolicy, reduceMcpCatalog,
   sealMcpAccessPackage, sealMcpCatalog, sealMcpCatalogProposal, sealMcpGrantScope, sealMcpTokenState, sealMcpToolPolicy,
-  type McpAccessPackageV1, type McpCatalogV1, type McpObjectEnvelope, type McpListedTool, type McpToolList, type McpScope, type McpToolAccess, type McpAccessPackageInput, type McpReducedTool,
+  type McpAccessPackageV1, type McpCatalogV1, type McpObjectEnvelope, type McpListedTool, type McpToolList, type McpScope, type McpToolAccess, type McpAccessPackageInput, type McpReducedTool, type McpGrantScopeV1,
 } from './mcp'
 import { openEncryptedReason, type VaultPrivateKeyEnvelopeContract } from './reason-protocol'
 import { openMcpAccessPackageAsAgent, sealMcpAccessReason } from './test-vectors'
@@ -42,12 +42,13 @@ interface ObjectVector {
   issuer?: string
   serverOrigin?: string
   approved?: { catalogRef: string, toolsDigest: string }
+  stateKeyVersion?: number
   document?: unknown
   envelope: McpObjectEnvelope
 }
 type Operation = { seal(document: never): McpObjectEnvelope, open(envelope: McpObjectEnvelope): unknown }
 
-function operation({ purpose, context, approved, issuer: expectedIssuer = issuer, serverOrigin = origin }: ObjectVector): Operation {
+function operation({ purpose, context, approved, issuer: expectedIssuer = issuer, serverOrigin = origin, stateKeyVersion }: ObjectVector): Operation {
   const { stateKey, catalogKey, policyKey } = handles()
   const scope = { organizationId: context.organizationId, vaultId: context.vaultId, entryId: context.entryId }
   switch (purpose) {
@@ -70,8 +71,17 @@ function operation({ purpose, context, approved, issuer: expectedIssuer = issuer
       return { seal: (proposal) => sealMcpCatalogProposal(catalogKey, expected, proposal), open: (envelope) => openMcpCatalogProposal(catalogKey, expected, envelope) }
     }
     default: {
-      const expected = { ...scope, grantId: context.grantId!, packageRevision: context.revision, stateKeyVersion: context.keyVersion! }
-      return { seal: (value) => sealMcpGrantScope(policyKey, expected, value), open: (envelope) => openMcpGrantScope(policyKey, expected, envelope) }
+      const vaultKey = importKey('vault-key', hex(keys.vaultKeyHex))
+      const expected = { ...scope, grantId: context.grantId!, packageRevision: context.revision, vaultKeyVersion: context.keyVersion! }
+      // The core computes the recipient fingerprint from the Agent key it seals for.
+      const input = ({ kind, tools, recipient, expiresAt, stateKeyVersion }: McpGrantScopeV1 & { tools?: string[] }) => ({
+        scope: (tools ? { kind, tools } : { kind }) as McpScope, expiresAt, stateKeyVersion,
+        recipient: { agentId: recipient.agentId, agentAccessEpoch: recipient.agentAccessEpoch, agentKeyVersion: recipient.agentKeyVersion, keySuiteId: 'palladin-xwing-v1', publicKey: keys.agentEncryption.publicKey },
+      })
+      return {
+        seal: (value) => sealMcpGrantScope(vaultKey, expected, input(value)),
+        open: (envelope) => openMcpGrantScope(vaultKey, { ...expected, stateKeyVersion: stateKeyVersion! }, envelope),
+      }
     }
   }
 }
@@ -87,6 +97,7 @@ const STAGE_ERRORS: Record<string, RegExp> = {
   reference: /^cryptographic authentication failed$/,
   approval: /^cryptographic authentication failed$/,
   binding: /^cryptographic input does not match its declared profile$/,
+  'mcp-resource-mismatch': /^mcp-resource-mismatch$/,
 }
 const errorOf = ({ stage }: { stage: string }) => STAGE_ERRORS[stage]
 
@@ -208,6 +219,14 @@ describe('MCP references and tool scope', () => {
     expect(() => mcpToolAccess(JSON.parse(annotations) as Record<string, unknown>, classification as never)).toThrow()
   })
 
+  it('compares a resource with the server as every reader does', () => {
+    const server = { url: 'https://mcp.example.com:443/mcp', host: 'mcp.example.com' }
+    expect(mcpResourceMatches(server, 'https://mcp.example.com')).toBe(true)
+    expect(mcpResourceMatches(server, 'HTTPS://MCP.example.com:443/mcp')).toBe(true)
+    expect(mcpResourceMatches(server, 'https://mcp.example.com/mcp')).toBe(false)
+    expect(mcpResourceMatches(server, 'https://evil.example\\@mcp.example.com/mcp')).toBe(false)
+  })
+
   it('names the origin of a server in one way', () => {
     for (const { url, origin: expected } of fixture.serverOrigins) {
       if (expected) expect(mcpServerOrigin(url)).toBe(expected)
@@ -268,6 +287,7 @@ function sealInput(name: string): McpAccessPackageInput {
     grantId: ids.grantId, agentId: ids.agentId, agentAccessEpoch: vector.package.agentAccessEpoch, scope: vector.scope as McpScope,
     recipientAgentKey: { keySuiteId: 'palladin-xwing-v1', keyVersion: 2, publicKey: fromBase64Url(keys.agentEncryption.publicKey, 1216) },
     ...signer('current'),
+    basis: { kind: 'newDecision' },
   }
 }
 
@@ -296,6 +316,24 @@ describe('McpAccess package', () => {
     expect(rotated).toMatchObject({ packageRevision: '8', vaultSigningKeyVersion: 4 })
     expect(openAsAgent(rotated, { ...vector.expected, packageRevision: '8', vaultSigningKey: 'rotated' }).server).toEqual(vector.payload.server)
     for (const packageRevision of ['0', undefined]) expect(() => sealMcpAccessPackage({ ...input, packageRevision: packageRevision as never })).toThrow('packageRevision')
+  })
+
+  it.each(fixture.reseals)('seals from a scope copy only for its recipient: $name', ({ copy, sealedTo, stateKeyVersion, now, code }) => {
+    const input = sealInput('oauth-all')
+    const content = secrets.oauth.content as { stateKey: { version: number, value: string } }
+    const encodedMemberSecret = encodeMemberSecret({ ...secrets.oauth, content: { ...content, stateKey: { ...content.stateKey, version: stateKeyVersion } } } as MemberSecretV1)
+    const seal = () => sealMcpAccessPackage({
+      ...input, encodedMemberSecret, packageRevision: '2', agentId: sealedTo.agentId, agentAccessEpoch: sealedTo.agentAccessEpoch,
+      recipientAgentKey: { keySuiteId: 'palladin-xwing-v1', keyVersion: sealedTo.keyVersion, publicKey: fromBase64Url(sealedTo.publicKey, 1216) },
+      basis: { kind: 'openedScope', copy: copy as McpGrantScopeV1, now },
+    })
+    if (code === null) expect(seal().packageRevision).toBe('2')
+    else expect(seal).toThrow(code === 'context' ? STAGE_ERRORS.context : code === 'payload' ? STAGE_ERRORS.payload : code)
+  })
+
+  it('needs a choice of the basis', () => {
+    const { basis: _basis, ...input } = sealInput('oauth-all')
+    expect(() => sealMcpAccessPackage({ ...input, packageRevision: '1' } as never)).toThrow('Invalid MCP input basis')
   })
 
   it('names the migration a legacy key needs', () => {

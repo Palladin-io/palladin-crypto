@@ -15,6 +15,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::encoding::{from_base64_url, to_base64_url};
+use crate::key_wrapper::{RecipientKeyKind, RecipientPublicKey};
 use crate::vault_plaintext::PlaintextError;
 use crate::vault_plaintext::js::zeroize_json;
 use crate::vault_plaintext::schema::mcp as schema;
@@ -44,7 +45,7 @@ impl McpDocument {
         check: impl FnOnce(&Value) -> Result<(), PlaintextError>,
     ) -> Result<Self, CryptoError> {
         let document = Self(value);
-        check(&document.0).map_err(|_| CryptoError::InvalidProfile)?;
+        check(&document.0).map_err(check_error)?;
         Ok(document)
     }
 
@@ -59,7 +60,7 @@ impl McpDocument {
         if document.canonical_bytes()?.as_slice() != bytes {
             return Err(CryptoError::InvalidEncoding);
         }
-        check(&document.0).map_err(|_| CryptoError::InvalidProfile)?;
+        check(&document.0).map_err(check_error)?;
         Ok(document)
     }
 
@@ -70,6 +71,14 @@ impl McpDocument {
 
     pub(crate) fn canonical_bytes(&self) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
         canonical(&self.0)
+    }
+}
+
+/// Every refusal of a document is one error, except a resource of another server.
+fn check_error(error: PlaintextError) -> CryptoError {
+    match error {
+        PlaintextError::Rule(schema::RESOURCE_MISMATCH) => CryptoError::McpResourceMismatch,
+        _ => CryptoError::InvalidProfile,
     }
 }
 
@@ -229,19 +238,21 @@ impl McpObjectContext {
         ))
     }
 
+    /// A member's scope copy is sealed with the Vault key; `vault_key_version` comes from the
+    /// member's own opened Vault key envelope.
     #[must_use]
     pub const fn grant_scope(
         scope: McpEntryScope,
         grant_id: Uuid,
         package_revision: u64,
-        state_key_version: u32,
+        vault_key_version: u32,
     ) -> Self {
         Self {
             kind: McpObjectKind::GrantScope,
             scope,
             grant_id: Some(grant_id),
             revision: package_revision,
-            key_version: state_key_version,
+            key_version: vault_key_version,
         }
     }
 
@@ -383,12 +394,77 @@ fn purpose_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D:
     })
 }
 
+/// A scope copy has its own writer, [`seal_grant_scope`], which computes the recipient itself.
 pub fn seal_object(
     key: &[u8],
     context: &McpObjectContext,
     document: Value,
 ) -> Result<McpObjectEnvelope, CryptoError> {
+    if context.kind == McpObjectKind::GrantScope {
+        return Err(CryptoError::InvalidDescriptor);
+    }
     seal_object_inner(key, context, document, None)
+}
+
+/// The Agent and key a member grants access to.
+pub struct GrantScopeRecipient<'a> {
+    pub agent_id: Uuid,
+    pub agent_access_epoch: u32,
+    pub key_version: u32,
+    pub public_key: &'a RecipientPublicKey,
+}
+
+/// The members' copy of a grant scope (`{ kind, tools? }`). The fingerprint comes from the
+/// public key, never from the caller; `expires_at` is an instant or `None`.
+pub fn seal_grant_scope(
+    vault_key: &[u8],
+    context: &McpObjectContext,
+    scope: &Value,
+    recipient: &GrantScopeRecipient<'_>,
+    expires_at: Option<&str>,
+    state_key_version: u32,
+) -> Result<McpObjectEnvelope, CryptoError> {
+    if context.kind != McpObjectKind::GrantScope {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    let fingerprint = recipient
+        .public_key
+        .fingerprint(RecipientKeyKind::AgentEncryption);
+    let mut document = json!({
+        "schema": "palladin.mcp-grant-scope.v1",
+        "kind": scope["kind"],
+        "recipient": {
+            "agentId": recipient.agent_id.to_string(),
+            "agentAccessEpoch": recipient.agent_access_epoch,
+            "agentKeyVersion": recipient.key_version,
+            "agentKeyFingerprint": to_base64_url(&fingerprint),
+        },
+        "expiresAt": expires_at,
+        "stateKeyVersion": state_key_version,
+    });
+    if let Some(tools) = scope.get("tools") {
+        document["tools"] = tools.clone();
+    }
+    seal_object_inner(vault_key, context, document, None)
+}
+
+/// Opens a scope copy. `state_key_version` is the `stateKey.version` of the opened MemberSecret;
+/// a copy of another version is refused, also a newer one.
+pub fn open_grant_scope(
+    vault_key: &[u8],
+    expected: &McpObjectContext,
+    envelope: &McpObjectEnvelope,
+    state_key_version: u32,
+) -> Result<McpDocument, CryptoError> {
+    if expected.kind != McpObjectKind::GrantScope {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    let document = open_envelope(vault_key, expected, envelope)?;
+    if document.as_value()["stateKeyVersion"] == state_key_version {
+        Ok(document)
+    } else {
+        Err(CryptoError::InvalidDescriptor)
+    }
 }
 
 /// [`seal_object`] with an explicit nonce, only to reproduce shared vectors.
@@ -445,7 +521,10 @@ pub fn open_object(
     expected: &McpObjectContext,
     envelope: &McpObjectEnvelope,
 ) -> Result<McpDocument, CryptoError> {
-    if expected.kind == McpObjectKind::TokenState {
+    if matches!(
+        expected.kind,
+        McpObjectKind::TokenState | McpObjectKind::GrantScope
+    ) {
         return Err(CryptoError::InvalidDescriptor);
     }
     open_envelope(key, expected, envelope)

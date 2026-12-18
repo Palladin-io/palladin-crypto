@@ -200,6 +200,15 @@ pub enum CryptoError {
     /// The MCP catalog does not fit even after every reduction step.
     #[error("mcp-catalog-too-large")]
     McpCatalogTooLarge,
+    /// The OAuth `resource` of an MCP server names another service.
+    #[error("mcp-resource-mismatch")]
+    McpResourceMismatch,
+    /// An opened scope copy names another Agent or key than the package would be sealed to.
+    #[error("mcp-recipient-changed")]
+    McpRecipientChanged,
+    /// An opened scope copy has expired; nothing is sealed from it.
+    #[error("mcp-grant-expired")]
+    McpGrantExpired,
     /// The Vault still signs with a frozen Ed25519 key; a Member client must migrate it before
     /// it can sign a format that has no Ed25519 form.
     #[error("vault-signing-key-migration-required")]

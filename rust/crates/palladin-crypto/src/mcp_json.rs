@@ -9,12 +9,13 @@ use crate::canonical_aad::JsError;
 use crate::key_handle::{KeyHandleError, KeyKind, SecretKey};
 use crate::mcp_access::revision;
 use crate::mcp_access_producer::{
-    McpAccessGrant, McpKeyEntry, SealMcpAccessInput, VaultSigner, seal_package,
+    McpAccessGrant, McpKeyEntry, SealBasis, SealMcpAccessInput, VaultSigner, seal_package,
 };
 use crate::mcp_objects::{
-    self, ApprovedCatalog, ExpectedTokenState, McpDocument, McpEntryScope, McpObjectContext,
-    McpReferences, McpToolAccess, decode_key, open_approved_catalog, open_object, open_token_state,
-    reduce_catalog, scope_includes, seal_object, tool_access,
+    self, ApprovedCatalog, ExpectedTokenState, GrantScopeRecipient, McpDocument, McpEntryScope,
+    McpObjectContext, McpReferences, McpToolAccess, decode_key, open_approved_catalog,
+    open_grant_scope, open_object, open_token_state, reduce_catalog, scope_includes,
+    seal_grant_scope, seal_object, tool_access,
 };
 use crate::vault_plaintext::js::zeroize_json;
 use crate::vault_plaintext::schema::is_canonical_uuid;
@@ -119,9 +120,9 @@ fn object_context(kind: &str, value: &Value) -> Result<(McpObjectContext, KeyKin
                 scope,
                 id(value, "grantId")?,
                 u64_field(value, "packageRevision")?,
-                u32_field(value, "stateKeyVersion")?,
+                u32_field(value, "vaultKeyVersion")?,
             );
-            return Ok((context, KeyKind::McpPolicyKey));
+            return Ok((context, KeyKind::VaultKey));
         }
         _ => return Err(input_error("kind")),
     };
@@ -140,7 +141,46 @@ pub fn seal(
             Ok((context, key))
         })
         .inspect_err(|_| zeroize_json(&mut document))?;
+    if kind == "mcpGrantScope" {
+        return seal_scope_copy(key, &context, &document);
+    }
     to_json(&seal_object(key, &context, document).map_err(core_error)?)
+}
+
+/// `input` is `{ scope, recipient: { agentId, agentAccessEpoch, agentKeyVersion, keySuiteId,
+/// publicKey }, expiresAt, stateKeyVersion }`; the core computes the fingerprint.
+fn seal_scope_copy(
+    key: &[u8],
+    context: &McpObjectContext,
+    input: &Value,
+) -> Result<String, JsError> {
+    let recipient = &input["recipient"];
+    let public_key = RecipientPublicKey::new(
+        text_field(recipient, "keySuiteId")?,
+        crate::decode_base64url(text_field(recipient, "publicKey")?)
+            .map_err(|_| input_error("publicKey"))?,
+    )
+    .map_err(|code| core_error(code.into()))?;
+    let recipient = GrantScopeRecipient {
+        agent_id: id(recipient, "agentId")?,
+        agent_access_epoch: u32_field(recipient, "agentAccessEpoch")?,
+        key_version: u32_field(recipient, "agentKeyVersion")?,
+        public_key: &public_key,
+    };
+    let expires_at = match &input["expiresAt"] {
+        Value::Null => None,
+        Value::String(text) => Some(text.as_str()),
+        _ => return Err(input_error("expiresAt")),
+    };
+    let envelope = seal_grant_scope(
+        key,
+        context,
+        &input["scope"],
+        &recipient,
+        expires_at,
+        u32_field(input, "stateKeyVersion")?,
+    );
+    to_json(&envelope.map_err(core_error)?)
 }
 
 /// A token state also needs `context.issuer` and `context.serverOrigin` of the opened MemberSecret.
@@ -159,6 +199,13 @@ pub fn open(
             server_origin: text_field(context, "serverOrigin")?,
         };
         open_token_state(key, &expected, &envelope, source)
+    } else if kind == "mcpGrantScope" {
+        open_grant_scope(
+            key,
+            &expected,
+            &envelope,
+            u32_field(context, "stateKeyVersion")?,
+        )
     } else {
         open_object(key, &expected, &envelope)
     }
@@ -276,6 +323,27 @@ pub fn access_of_tool(
         .map_err(core_error)
 }
 
+/// `{ kind: "newDecision" }` or `{ kind: "openedScope", copy, now }`; there is no default.
+fn seal_basis(value: &Value) -> Result<SealBasis<'_>, JsError> {
+    match value["kind"].as_str() {
+        Some("newDecision") => Ok(SealBasis::NewDecision),
+        Some("openedScope") => Ok(SealBasis::OpenedScope {
+            copy: &value["copy"],
+            now: text_field(value, "now")?,
+        }),
+        _ => Err(input_error("basis")),
+    }
+}
+
+/// Whether the OAuth `resource` names the server `{ url, host }`, as every reader checks it.
+pub fn resource_matches(server: &Value, resource: &str) -> Result<bool, JsError> {
+    Ok(crate::vault_plaintext::schema::mcp::resource_matches(
+        text_field(server, "url")?,
+        text_field(server, "host")?,
+        resource,
+    ))
+}
+
 pub fn scope_covers(scope: &Value, tool: &str, access_name: &str) -> Result<bool, JsError> {
     Ok(scope_includes(scope, tool, access(access_name)?))
 }
@@ -322,6 +390,7 @@ pub fn seal_access_package(input: &Value, secrets: PackageSecrets<'_>) -> Result
         encoded_member_secret: secrets.member_secret,
         key_entry: key_entry.as_ref(),
         scope: &input["scope"],
+        basis: seal_basis(&input["basis"])?,
     };
     let publication = typed(&input["vaultSigningPublication"], "vaultSigningPublication")?;
     let signer = signer(&publication, secrets.vault_signing_key)?;

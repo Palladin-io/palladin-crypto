@@ -24,7 +24,8 @@
   "keys": {
     "McpStateKey": { "bytes": 32, "handleKind": "mcp-state-key", "version": "u32 from 1, rotated when a grant ends", "holders": ["vault members", "FULL", "McpAccess"] },
     "McpCatalogKey": { "bytes": 32, "handleKind": "mcp-catalog-key", "version": "constant 1", "holders": ["vault members", "FULL", "McpAccess", "every Agent with discovery of the Vault"] },
-    "McpPolicyKey": { "bytes": 32, "handleKind": "mcp-policy-key", "version": "stateKey.version; always rotated together with McpStateKey", "holders": ["vault members", "FULL", "McpAccess"], "neverIn": ["AgentDiscovery", "Agent submission"] },
+    "McpPolicyKey": { "bytes": 32, "handleKind": "mcp-policy-key", "version": "stateKey.version; always rotated together with McpStateKey", "holders": ["vault members", "FULL", "McpAccess"], "neverIn": ["AgentDiscovery", "Agent submission"], "protects": "the tool policy only" },
+    "VaultKey": { "use": "purpose 15, the members' copy of a grant scope; an Agent with McpAccess has no Vault key and cannot forge it", "version": "the Vault key version of the member's own opened Vault key envelope" },
     "generation": "three independent random values, by the member client that creates, imports or approves the Entry; independent of VK, VDK and EntryDEK"
   },
   "envelopePurposes": [
@@ -32,7 +33,7 @@
     { "id": 12, "name": "mcpCatalog", "key": "McpCatalogKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "catalogRevision", "keyVersion": 1, "plaintextBytes": 1000000, "schema": "palladin.mcp-catalog.v1" },
     { "id": 13, "name": "mcpToolPolicy", "key": "McpPolicyKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "policyRevision", "keyVersion": "stateKey.version of the opened MemberSecret or package", "plaintextBytes": 262144, "schema": "palladin.mcp-tool-policy.v1" },
     { "id": 14, "name": "mcpCatalogProposal", "key": "McpCatalogKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "baseCatalogRevision + 1", "keyVersion": 1, "plaintextBytes": 1000000, "schema": "palladin.mcp-catalog.v1" },
-    { "id": 15, "name": "mcpGrantScope", "key": "McpPolicyKey", "scope": ["organization", "vault", "entry", "grantOrRequest"], "resourceRevision": "packageRevision", "keyVersion": "stateKey.version of the opened MemberSecret or package", "plaintextBytes": 262144, "schema": "palladin.mcp-grant-scope.v1" }
+    { "id": 15, "name": "mcpGrantScope", "key": "VaultKey", "scope": ["organization", "vault", "entry", "grantOrRequest"], "resourceRevision": "packageRevision", "keyVersion": "the Vault key version of the member's own opened Vault key envelope, never this envelope or the response next to it", "plaintextBytes": 262144, "schema": "palladin.mcp-grant-scope.v1" }
   ],
   "envelopeEncoding": {
     "normative": "this section and the encodings in fixture.json; the older PLDNV2AD and PLDNV2HK encodings of contracts/vault-v2 do not apply to these envelopes",
@@ -64,7 +65,8 @@
     "organizationId, vaultId, entryId": "caller token or profile, and the request route",
     "stateRevision": "the field next to the envelope, which keeps the last written revision after resetConnection deletes the state; a writer seals the next one, or 1 when it is null; a reader rejects a revision lower than one it has seen in this session",
     "catalogRevision, policyRevision, baseCatalogRevision": "the field next to the envelope",
-    "stateKeyVersion, also for the policy and the grant scope": "stateKey.version of the opened MemberSecret or package, never the envelope",
+    "stateKeyVersion, also for the policy and inside the grant scope": "stateKey.version of the opened MemberSecret or package, never the envelope; a grant scope copy with any other stateKeyVersion is refused",
+    "keyVersion of the grant scope": "the Vault key version of the member's own opened Vault key envelope",
     "grantId": "the grant row",
     "packageRevision": "the grant row; for an Agent the field next to the package in the access response, and the runtime rejects a revision lower than one it has accepted",
     "approvedCatalog": "with autoApproveToolChanges false the recomputed catalogRef and approvedToolsDigest must equal the values in the opened policy; both are expected inputs of a separate opening operation, which fails when one is missing"
@@ -113,9 +115,9 @@
       "schema": "palladin.member-secret.v1",
       "entryType": "mcp",
       "requiredFields": ["server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId", "notes", "customFields"],
-      "server": { "requiredFields": ["url", "host"], "urlUtf8Bytes": 2048, "hostBytes": 253, "urlRefusedCodePoints": ["0000-0020", "0023", "007F-00A0", "1680", "2000-200A", "2028", "2029", "202F", "205F", "3000", "FEFF"], "url": "absolute https in NFC, without userinfo, fragment or any code point of urlRefusedCodePoints", "host": "the ASCII host the URL standard (WHATWG) gives for url, at most hostBytes. The host passes the UTS 46 processing of that standard, with CheckBidi and CheckJoiners, so an xn-- label that does not decode is refused. Not an IP literal, localhost, .local or .internal. The stored host equals it exactly" },
+      "server": { "requiredFields": ["url", "host"], "urlUtf8Bytes": 2048, "hostBytes": 253, "urlRefusedCodePoints": ["0000-0020", "0023", "005C", "007F-00A0", "1680", "2000-200A", "2028", "2029", "202F", "205F", "3000", "FEFF"], "url": "absolute https in NFC, without userinfo, fragment or any code point of urlRefusedCodePoints. It is exactly https:// in any letter case, then the authority up to the first / or ? or the end; the authority is not empty and contains neither @ nor %. @ and % elsewhere are allowed", "host": "the ASCII host the URL standard (WHATWG) gives for url, at most hostBytes. The host passes the UTS 46 processing of that standard, with CheckBidi and CheckJoiners, so an xn-- label that does not decode is refused. Not an IP literal, localhost, .local or .internal. The stored host equals it exactly" },
       "auth": {
-        "oauth": { "requiredFields": ["kind", "issuer", "resource", "scopes", "preRegisteredClient", "subject", "accountLabel"], "scopes": "values.scopeToken, strictly ascending; may be an empty array", "preRegisteredClient": "null or { clientId, clientSecret, tokenEndpointAuthMethod }" },
+        "oauth": { "requiredFields": ["kind", "issuer", "resource", "scopes", "preRegisteredClient", "subject", "accountLabel"], "issuer": "the rules of server.url; its authority is plain ASCII, so an international name is in its xn-- form", "resource": "the rules of server.url; it must match the server, see resource", "scopes": "values.scopeToken, strictly ascending; may be an empty array", "preRegisteredClient": "null or { clientId, clientSecret, tokenEndpointAuthMethod }" },
         "header": { "requiredFields": ["kind", "headerName", "prefix", "keyEntryId"], "keyEntryId": "a key Entry of the same Vault" }
       },
       "extraHeaders": { "members": "{ name, value }, in any order", "maximum": 16, "name": "RFC 9110 token, unique without regard to case", "forbiddenNames": ["Host", "Accept", "Cookie", "Connection", "Transfer-Encoding", "Origin"], "forbiddenPrefixes": ["Content-", "Mcp-"], "forbiddenWithOauth": ["Authorization"], "forbiddenWithHeaderAuth": "auth.headerName", "alsoForAuthHeaderName": "the same forbidden names and prefixes; Authorization is allowed", "comparison": "ASCII case-insensitive" },
@@ -124,6 +126,11 @@
       "policyKey": ["value"],
       "notes": "null or a text, which may be empty",
       "agentFieldAccess": { "mcp.host": ["never", "discovery"], "mcp.authKind": ["never", "discovery"], "mcp.catalogKey": ["never", "discovery"], "mcp.connection": ["never", "onGrantRuntime"], "notes": ["never"], "description": ["never", "discovery"], "custom fields": ["never"], "rule": "the three discovery fields follow discoverable; no MCP field is grantable through GrantPayload" }
+    },
+    "resource": {
+      "documents": "MemberSecret content, submission content and McpAccess package payload with auth.kind oauth, when sealing and when opening",
+      "rule": "U is server.url with a lower-case scheme and its authority without :port replaced by server.host; the port stays as written. R is auth.resource with scheme and host in ASCII lower case. A path of exactly / without a query counts as empty in both. Accepted only when R equals U or R equals the server origin, compared as text, with no other normalization",
+      "failure": "mcp-resource-mismatch"
     },
     "memberIndex": { "entryType": "mcp", "urlDomain": "server.host", "username": null },
     "agentDiscovery": { "entryType": "mcp", "capabilities": [], "fields": ["mcp.authKind", "mcp.catalogKey", "mcp.host"], "optionalFields": { "description": "present exactly when its access is discovery and it is not empty" }, "descriptionUtf8Bytes": 2048, "host": "under the rules of memberSecretContent.server.host", "order": "strictly ascending by id" },
@@ -178,7 +185,14 @@
       }
     },
     "toolPolicy": { "schema": "palladin.mcp-tool-policy.v1", "requiredFields": ["schema", "autoApproveToolChanges", "agentsCanReconnect", "approvedCatalogRef", "approvedToolsDigest", "classifications"], "approvedCatalogRef, approvedToolsDigest": "both required when autoApproveToolChanges is false, both null otherwise", "classifications": "[{ tool, access }], strictly ascending UTF-8 bytes of tool; tool follows catalog.namePattern", "access": ["read", "write", "destructive"] },
-    "grantScope": { "schema": "palladin.mcp-grant-scope.v1", "kind": ["all", "readOnly", "readWrite", "selected"], "maximumTools": 1000, "tools": "1 to maximumTools, strictly ascending UTF-8 bytes, present only for selected" },
+    "grantScope": {
+      "schema": "palladin.mcp-grant-scope.v1", "requiredFields": ["schema", "kind", "recipient", "expiresAt", "stateKeyVersion"], "kind": ["all", "readOnly", "readWrite", "selected"], "maximumTools": 1000, "tools": "1 to maximumTools, strictly ascending UTF-8 bytes, present only for selected",
+      "recipient": { "fields": ["agentId", "agentAccessEpoch", "agentKeyVersion", "agentKeyFingerprint"], "meaning": "the Agent and the key the member granted: agentId, agentAccessEpoch, recipientAgentKeyVersion and recipientAgentKeyFingerprint of the package. The fingerprint is the key-wrapper fingerprint of key kind 1; the producer computes it from the public key it seals to and never takes it from its caller" },
+      "expiresAt": "always present: an instant, or null when the access does not expire",
+      "stateKeyVersion": "the stateKey.version of the MemberSecret the copy was made with",
+      "packageScope": "the scope inside a package and an access reason is { kind, tools } without these fields",
+      "reseal": "a package is sealed either for a new decision of a member or from an opened copy, never without that choice. From a copy, the producer refuses another agentId, agentAccessEpoch, key version or computed fingerprint (mcp-recipient-changed) and a copy whose expiresAt is not after the current time of the device (mcp-grant-expired); nothing is sealed then"
+    },
     "accessReason": {
       "requiredFields": ["reason", "mcpScope"],
       "reason": "non-empty; a writer removes leading and trailing whitespace, a reader does not check it",

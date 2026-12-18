@@ -271,6 +271,7 @@ pub(crate) fn validate_payload(payload: &Value) -> Result<(), PlaintextError> {
         .ok_or(PlaintextError::Schema)?;
     schema::scope(&object["scope"])?;
     schema::server(&object["server"])?;
+    schema::oauth_resource(&object["server"], &object["auth"])?;
     schema::auth_and_headers(
         &object["auth"],
         &object["extraHeaders"],
