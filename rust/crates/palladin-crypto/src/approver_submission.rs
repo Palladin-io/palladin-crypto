@@ -661,6 +661,9 @@ fn decrypt_payload(submission: &Value, dek: &[u8]) -> Result<Value, JsError> {
         )
         .map_err(|_| fail("payload-auth-failed"))?,
     );
+    if mcp {
+        crate::mcp_objects::json_text::check(&plaintext).map_err(|_| fail("invalid-field"))?;
+    }
     let mut payload: Value =
         serde_json::from_slice(&plaintext).map_err(|_| fail("invalid-field"))?;
     let valid = if mcp {

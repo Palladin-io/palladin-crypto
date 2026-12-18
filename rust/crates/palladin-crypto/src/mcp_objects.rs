@@ -78,7 +78,7 @@ impl McpDocument {
 /// `serde_json` frees a partly built tree on an error and the earlier value of a repeated key
 /// without wiping them. This check refuses, before any value exists, every text it would refuse
 /// and every repeated key, so the parse that follows cannot fail or drop a secret.
-mod json_text {
+pub(crate) mod json_text {
     use std::collections::HashSet;
 
     use crate::CryptoError;
@@ -98,7 +98,7 @@ mod json_text {
         AfterValue,
     }
 
-    pub(super) fn check(bytes: &[u8]) -> Result<(), CryptoError> {
+    pub(crate) fn check(bytes: &[u8]) -> Result<(), CryptoError> {
         let invalid = CryptoError::InvalidEncoding;
         let text = std::str::from_utf8(bytes).map_err(|_| invalid)?;
         let bytes = text.as_bytes();

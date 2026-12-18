@@ -1410,8 +1410,13 @@ fn decrypt_submission_payload(
             )
             .map_err(|_| SubmissionError::PayloadAuthFailed)?,
     );
-    if plaintext.len() > submission.identity.entry_type.maximum_plaintext_bytes() {
+    let entry_type = submission.identity.entry_type;
+    if plaintext.len() > entry_type.maximum_plaintext_bytes() {
         return Err(SubmissionError::FieldTooLarge);
+    }
+    if entry_type == SubmissionEntryType::Mcp {
+        crate::mcp_objects::json_text::check(&plaintext)
+            .map_err(|_| SubmissionError::InvalidField)?;
     }
     serde_json::from_slice(&plaintext).map_err(|_| SubmissionError::InvalidField)
 }
