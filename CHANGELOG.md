@@ -28,10 +28,13 @@
     fits. `mcpApprovedToolsDigest` for the tool policy and `mcpToolChanged` for the next publication.
   - `sealMcpAccessPackage` (key-wrapper purpose 11, X-Wing and Ed25519 + ML-DSA-65 only). Every
     revision is sealed from the current Entry; no operation reads or signs the previous package.
-    The caller chooses the basis: a member's new decision, or the opened scope copy, whose other
-    recipient is `mcp-recipient-changed` and whose expiry is `mcp-grant-expired`.
-    In a state key rotation the basis is `rotatedScope` with the replaced MemberSecret, which the
-    sealed one must follow by exactly one rotation; the copy must belong to the replaced revision.
+    The caller chooses the basis. A member's new decision seals revision 1. Every later revision
+    takes the encrypted members' copy and the Vault key: the core opens the copy itself, refuses
+    another recipient (`mcp-recipient-changed`) or an expired copy (`mcp-grant-expired`), and
+    returns the copy for the new revision with the package (`{ package, memberScope }`). In a
+    state key rotation the basis is `rotatedScope` with the replaced MemberSecret, which the sealed
+    one must follow by exactly one rotation; the copy must belong to the replaced revision. No
+    operation takes a plaintext copy.
   - Server, issuer and resource addresses have one form: exactly `https://`, an authority without
     `@` or `%`, no backslash; the issuer's authority is ASCII. `auth.resource` must name the server
     (`mcpResourceMatches`), otherwise every reader refuses with `mcp-resource-mismatch`.

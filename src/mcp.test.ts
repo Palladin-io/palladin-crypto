@@ -351,32 +351,69 @@ describe('McpAccess package', () => {
   it.each(['oauth-all', 'header-selected'])('seals %s, its next revision and one after a key rotation', (name) => {
     const vector = packageVector(name)
     const input = sealInput(name)
-    const sealed = sealMcpAccessPackage({ ...input, packageRevision: '1' })
+    const { package: sealed, memberScope } = sealMcpAccessPackage({ ...input, packageRevision: '1' })
+    expect(memberScope).toBeNull()
     expect(openAsAgent(sealed, vector.expected)).toEqual(vector.payload)
 
-    const next = sealMcpAccessPackage({ ...input, packageRevision: '2', scope: { kind: 'readOnly' } })
+    const { copy, now } = fixture.reseals[0]
+    const basis = { kind: 'openedScope', copy: sealedCopy(copy as McpGrantScopeV1), vaultKey: copyKey(), vaultKeyVersion, now } as const
+    expect(() => sealMcpAccessPackage({ ...input, packageRevision: '2' })).toThrow(STAGE_ERRORS.context)
+    const next = sealMcpAccessPackage({ ...input, basis, packageRevision: '2', scope: { kind: 'readOnly' } }).package
     expect(next).toMatchObject({ packageRevision: '2', scopeKind: 'readOnly', grantId: sealed.grantId })
     expect(next.encodedPackageCiphertext).not.toBe(sealed.encodedPackageCiphertext)
     expect(openAsAgent(next, { ...vector.expected, packageRevision: '2' }).scope).toEqual({ kind: 'readOnly' })
     expect(() => openAsAgent(sealed, { ...vector.expected, packageRevision: '2' })).toThrow(STAGE_ERRORS.context)
 
-    const rotated = sealMcpAccessPackage({ ...input, ...signer('rotated'), packageRevision: '8' })
-    expect(rotated).toMatchObject({ packageRevision: '8', vaultSigningKeyVersion: 4 })
-    expect(openAsAgent(rotated, { ...vector.expected, packageRevision: '8', vaultSigningKey: 'rotated' }).server).toEqual(vector.payload.server)
+    const rotated = sealMcpAccessPackage({ ...input, ...signer('rotated'), basis, packageRevision: '2' }).package
+    expect(rotated).toMatchObject({ packageRevision: '2', vaultSigningKeyVersion: 4 })
+    expect(openAsAgent(rotated, { ...vector.expected, packageRevision: '2', vaultSigningKey: 'rotated' }).server).toEqual(vector.payload.server)
     for (const packageRevision of ['0', undefined]) expect(() => sealMcpAccessPackage({ ...input, packageRevision: packageRevision as never })).toThrow('packageRevision')
   })
 
-  it.each(fixture.reseals)('seals from a scope copy only for its recipient: $name', ({ copy, sealedTo, stateKeyVersion, now, code }) => {
+  const vaultKeyVersion = keys.vaultKeyVersion
+  const copyKey = () => importKey('vault-key', hex(keys.vaultKeyHex))
+  /** The members' copy at package revision 1, as a member writes it; the core computes the fingerprint. */
+  function sealedCopy(copy: McpGrantScopeV1 & { tools?: string[] }, publicKey = keys.agentEncryption.publicKey) {
+    const { kind, tools, recipient, expiresAt, stateKeyVersion } = copy
+    return sealMcpGrantScope(copyKey(), { ...entry, grantId: ids.grantId, packageRevision: '1', vaultKeyVersion }, {
+      scope: (tools ? { kind, tools } : { kind }) as McpScope, expiresAt, stateKeyVersion,
+      recipient: { agentId: recipient.agentId, agentAccessEpoch: recipient.agentAccessEpoch, agentKeyVersion: recipient.agentKeyVersion, keySuiteId: 'palladin-xwing-v1', publicKey },
+    })
+  }
+
+  // A copy without a recipient cannot be written, so the Rust tests cover it.
+  it.each(fixture.reseals.filter(({ code }) => code !== 'payload'))('seals from a scope copy only for its recipient: $name', ({ copy, sealedTo, stateKeyVersion, now, code }) => {
     const input = sealInput('oauth-all')
     const content = secrets.oauth.content as { stateKey: { version: number, value: string } }
     const encodedMemberSecret = encodeMemberSecret({ ...secrets.oauth, content: { ...content, stateKey: { ...content.stateKey, version: stateKeyVersion } } } as MemberSecretV1)
     const seal = () => sealMcpAccessPackage({
       ...input, encodedMemberSecret, packageRevision: '2', agentId: sealedTo.agentId, agentAccessEpoch: sealedTo.agentAccessEpoch,
       recipientAgentKey: { keySuiteId: 'palladin-xwing-v1', keyVersion: sealedTo.keyVersion, publicKey: fromBase64Url(sealedTo.publicKey, 1216) },
-      basis: { kind: 'openedScope', copy: copy as McpGrantScopeV1, now },
+      basis: { kind: 'openedScope', copy: sealedCopy(copy as McpGrantScopeV1), vaultKey: copyKey(), vaultKeyVersion, now },
     })
-    if (code === null) expect(seal().packageRevision).toBe('2')
-    else expect(seal).toThrow(code === 'context' ? STAGE_ERRORS.context : code === 'payload' ? STAGE_ERRORS.payload : code)
+    if (code !== null) {
+      expect(seal).toThrow(code === 'context' ? STAGE_ERRORS.context : code)
+      return
+    }
+    const { package: sealed, memberScope } = seal()
+    expect(sealed.packageRevision).toBe('2')
+    const opened = openMcpGrantScope(copyKey(), { ...entry, grantId: ids.grantId, packageRevision: '2', vaultKeyVersion, stateKeyVersion }, memberScope!)
+    expect(opened).toMatchObject({ kind: 'all', recipient: copy.recipient, expiresAt: copy.expiresAt, stateKeyVersion })
+  })
+
+  it('refuses every copy a client could bring', () => {
+    const { copy, now } = fixture.reseals[0]
+    const input = { ...sealInput('oauth-all'), packageRevision: '2' }
+    const envelope = sealedCopy(copy as McpGrantScopeV1)
+    const reseal = (from: McpObjectEnvelope, version = vaultKeyVersion) => () => sealMcpAccessPackage({ ...input, basis: { kind: 'openedScope', copy: from, vaultKey: copyKey(), vaultKeyVersion: version, now } })
+    expect(reseal(envelope)().memberScope).not.toBeNull()
+    const payload = fromBase64Url(envelope.encodedSuitePayload)
+    payload[payload.length - 1] ^= 1
+    expect(reseal({ ...envelope, encodedSuitePayload: toBase64Url(payload) })).toThrow(STAGE_ERRORS.decrypt)
+    expect(reseal(envelope, vaultKeyVersion + 1)).toThrow(STAGE_ERRORS.context)
+    const another = fixture.reseals.find(({ name }) => name === 'another-agent')!
+    const fresh = sealedCopy({ ...(copy as McpGrantScopeV1), recipient: { ...(copy as McpGrantScopeV1).recipient, agentId: another.sealedTo.agentId } })
+    expect(reseal(fresh)).toThrow('mcp-recipient-changed')
   })
 
   it('reseals in a state key rotation only from the copy of the replaced revision', () => {
@@ -386,11 +423,12 @@ describe('McpAccess package', () => {
     const next = encodeMemberSecret({ ...secrets.oauth, content: { ...content, stateKey: { version: 2, value: key(3) }, policyKey: { value: key(4) } } } as MemberSecretV1)
     const { copy, now } = fixture.reseals[0]
     const input = { ...sealInput('oauth-all'), encodedMemberSecret: next, packageRevision: '2' }
-    const rotation = { kind: 'rotatedScope', copy: copy as McpGrantScopeV1, previous, now } as const
-    expect(sealMcpAccessPackage({ ...input, basis: rotation }).packageRevision).toBe('2')
+    const envelope = sealedCopy(copy as McpGrantScopeV1)
+    const rotation = { kind: 'rotatedScope', copy: envelope, vaultKey: copyKey(), vaultKeyVersion, previous, now } as const
+    expect(sealMcpAccessPackage({ ...input, basis: rotation }).package.packageRevision).toBe('2')
     expect(() => sealMcpAccessPackage({ ...input, basis: { ...rotation, previous: next } })).toThrow('mcp-keys-changed')
     expect(() => sealMcpAccessPackage({ ...input, basis: { ...rotation, previous: undefined as never } })).toThrow('Invalid MCP input previousMemberSecret')
-    expect(() => sealMcpAccessPackage({ ...input, basis: { kind: 'openedScope', copy: copy as McpGrantScopeV1, now } })).toThrow(STAGE_ERRORS.context)
+    expect(() => sealMcpAccessPackage({ ...input, basis: { kind: 'openedScope', copy: envelope, vaultKey: copyKey(), vaultKeyVersion, now } })).toThrow(STAGE_ERRORS.context)
   })
 
   it('needs a choice of the basis', () => {

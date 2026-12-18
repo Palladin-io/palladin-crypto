@@ -187,21 +187,40 @@ bool mcpScopeIncludes({
   access: access,
 );
 
-/// Seals an McpAccess package at `packageRevision`: 1 for a new grant, the current one + 1 after
-/// that. The previous package is never read.
+/// A member's new decision: `{ package, memberScope: null }`; the member seals the copy with
+/// `mcp_seal_object` of `mcpGrantScope`.
 String mcpSealAccessPackage({
   required String inputJson,
   required List<int> memberSecret,
   Uint8List? keyMemberSecret,
   required List<int> recipientPublicKey,
   required SecretKeyHandle vaultSigningPrivateKey,
-  Uint8List? previousMemberSecret,
 }) => RustLib.instance.api.crateApiMcpMcpSealAccessPackage(
   inputJson: inputJson,
   memberSecret: memberSecret,
   keyMemberSecret: keyMemberSecret,
   recipientPublicKey: recipientPublicKey,
   vaultSigningPrivateKey: vaultSigningPrivateKey,
+);
+
+/// A later seal from the encrypted members' copy, which the core opens with `vault_key`:
+/// `{ package, memberScope }` with the copy for the new revision. `previous_member_secret` is
+/// required exactly for `rotatedScope`.
+String mcpResealAccessPackage({
+  required String inputJson,
+  required List<int> memberSecret,
+  Uint8List? keyMemberSecret,
+  required List<int> recipientPublicKey,
+  required SecretKeyHandle vaultSigningPrivateKey,
+  required SecretKeyHandle vaultKey,
+  Uint8List? previousMemberSecret,
+}) => RustLib.instance.api.crateApiMcpMcpResealAccessPackage(
+  inputJson: inputJson,
+  memberSecret: memberSecret,
+  keyMemberSecret: keyMemberSecret,
+  recipientPublicKey: recipientPublicKey,
+  vaultSigningPrivateKey: vaultSigningPrivateKey,
+  vaultKey: vaultKey,
   previousMemberSecret: previousMemberSecret,
 );
 

@@ -984,9 +984,11 @@ mod producer {
     use palladin_crypto::RecipientPublicKey;
     use palladin_crypto::mcp_access_producer::{
         McpAccessGrant, McpAccessVectorRandomness, McpKeyEntry, SealBasis, SealMcpAccessInput,
-        VaultSigner, seal_package, seal_package_with_randomness,
+        SealedCopy, VaultSigner, reseal_package, seal_package, seal_package_with_randomness,
     };
-    use palladin_crypto::mcp_objects::seal_object_with_nonce;
+    use palladin_crypto::mcp_objects::{
+        GrantScopeRecipient, McpObjectContext, seal_grant_scope, seal_object_with_nonce,
+    };
     use zeroize::Zeroizing;
 
     use super::*;
@@ -1126,7 +1128,29 @@ mod producer {
         let opened = mcp_access::open(&first, &keys, &context).unwrap();
         assert_eq!(opened.payload(), &vector["payload"]);
 
-        let next = seal(2);
+        let reseal = items(&fixture, "/reseals")
+            .iter()
+            .find(|case| case["name"] == "same-recipient")
+            .unwrap();
+        let envelope = sealed_copy(&fixture, &reseal["copy"]).unwrap();
+        let vault_key = vault_key(&fixture);
+        let copy = SealedCopy {
+            envelope: &envelope,
+            vault_key: &vault_key,
+            vault_key_version: VAULT_KEY_VERSION,
+        };
+        let input = SealMcpAccessInput {
+            basis: SealBasis::OpenedScope {
+                copy,
+                now: reseal["now"].as_str().unwrap(),
+            },
+            ..inputs.seal(&vector["scope"])
+        };
+        let (next, _) = reseal_package(&input, &inputs.signer(), 2).unwrap();
+        assert_eq!(
+            seal_package(&inputs.seal(&vector["scope"]), &inputs.signer(), 2).unwrap_err(),
+            CryptoError::InvalidDescriptor
+        );
         context.package_revision = 2;
         assert!(mcp_access::open(&next, &keys, &context).is_ok());
         assert_eq!(
@@ -1235,13 +1259,48 @@ mod producer {
             mcp_access::open(&forged, &keys, &context).unwrap_err(),
             CryptoError::AuthenticationFailed
         );
-        let sealed = seal_package(&rotated.seal(scope), &rotated.signer(), 7).unwrap();
-        context.package_revision = 7;
+        let reseal = items(&fixture, "/reseals")
+            .iter()
+            .find(|case| case["name"] == "same-recipient")
+            .unwrap();
+        let envelope = sealed_copy(&fixture, &reseal["copy"]).unwrap();
+        let vault_key = vault_key(&fixture);
+        let input = SealMcpAccessInput {
+            basis: SealBasis::OpenedScope {
+                copy: SealedCopy {
+                    envelope: &envelope,
+                    vault_key: &vault_key,
+                    vault_key_version: VAULT_KEY_VERSION,
+                },
+                now: reseal["now"].as_str().unwrap(),
+            },
+            ..rotated.seal(scope)
+        };
+        let (sealed, _) = reseal_package(&input, &rotated.signer(), 2).unwrap();
+        context.package_revision = 2;
         let opened = mcp_access::open(&sealed, &keys, &context).unwrap();
         assert_eq!(opened.payload()["server"]["host"], "mcp.example.com");
     }
 
-    /// A seal after the member's decision takes the recipient and the expiry from the opened copy.
+    const VAULT_KEY_VERSION: u32 = 3;
+
+    /// The members' copy at package revision 1, sealed as the vectors write it.
+    fn sealed_copy(fixture: &Value, copy: &Value) -> Option<McpObjectEnvelope> {
+        let context = McpObjectContext::grant_scope(
+            entry_scope(&fixture["ids"]),
+            id(&fixture["ids"]["grantId"]),
+            1,
+            VAULT_KEY_VERSION,
+        );
+        seal_object_with_nonce(&vault_key(fixture), &context, copy.clone(), &[7; 24]).ok()
+    }
+
+    fn vault_key(fixture: &Value) -> Vec<u8> {
+        bytes(&fixture["keys"]["vaultKeyHex"])
+    }
+
+    /// A seal after the member's decision takes the recipient and the expiry from the copy, which
+    /// the core opens itself; a copy no member wrote never gets that far.
     #[test]
     fn a_seal_from_a_scope_copy_keeps_its_recipient() {
         let fixture = fixture();
@@ -1249,7 +1308,13 @@ mod producer {
             .iter()
             .find(|vector| vector["name"] == "oauth-all")
             .unwrap();
+        let vault_key = vault_key(&fixture);
         for case in items(&fixture, "/reseals") {
+            let name = case["name"].as_str().unwrap();
+            let Some(envelope) = sealed_copy(&fixture, &case["copy"]) else {
+                assert_eq!(case["code"], "payload", "{name}");
+                continue;
+            };
             let mut inputs = Inputs::new(&fixture, vector);
             let to = &case["sealedTo"];
             inputs.grant.agent_id = id(&to["agentId"]);
@@ -1263,17 +1328,44 @@ mod producer {
             let mut secret = fixture["entry"]["memberSecrets"]["oauth"].clone();
             secret["content"]["stateKey"]["version"] = case["stateKeyVersion"].clone();
             inputs.member_secret = vault_plaintext::encode_member_secret(&secret).unwrap();
+            let copy = SealedCopy {
+                envelope: &envelope,
+                vault_key: &vault_key,
+                vault_key_version: VAULT_KEY_VERSION,
+            };
             let input = SealMcpAccessInput {
                 basis: SealBasis::OpenedScope {
-                    copy: &case["copy"],
+                    copy,
                     now: case["now"].as_str().unwrap(),
                 },
                 ..inputs.seal(&vector["scope"])
             };
-            let result = seal_package(&input, &inputs.signer(), 2);
-            let name = case["name"].as_str().unwrap();
+            let result = reseal_package(&input, &inputs.signer(), 2);
             match case["code"].as_str() {
-                None => assert!(result.is_ok(), "{name}: {result:?}"),
+                None => {
+                    let (_, member_scope) = result.unwrap();
+                    // The new copy names the same recipient and expiry at the next revision.
+                    let context = McpObjectContext::grant_scope(
+                        entry_scope(&fixture["ids"]),
+                        id(&fixture["ids"]["grantId"]),
+                        2,
+                        VAULT_KEY_VERSION,
+                    );
+                    let version = number(&case["stateKeyVersion"]);
+                    let opened =
+                        open_grant_scope(&vault_key, &context, &member_scope, version).unwrap();
+                    assert_eq!(
+                        opened.as_value()["recipient"],
+                        case["copy"]["recipient"],
+                        "{name}"
+                    );
+                    assert_eq!(
+                        opened.as_value()["expiresAt"],
+                        case["copy"]["expiresAt"],
+                        "{name}"
+                    );
+                    assert_eq!(opened.as_value()["kind"], vector["scope"]["kind"], "{name}");
+                }
                 Some(code) => {
                     let expected = match code {
                         "mcp-recipient-changed" => CryptoError::McpRecipientChanged,
@@ -1285,15 +1377,116 @@ mod producer {
                 }
             }
         }
+    }
+
+    /// A copy reaches the core encrypted, so a client can neither edit it nor bring one that no
+    /// member wrote for this grant, revision and Vault key.
+    #[test]
+    fn a_reseal_refuses_every_copy_a_client_could_bring() {
+        let fixture = fixture();
+        let vector = items(&fixture, "/packages/positive")
+            .iter()
+            .find(|vector| vector["name"] == "oauth-all")
+            .unwrap();
+        let vault_key = vault_key(&fixture);
+        let reseal = items(&fixture, "/reseals")
+            .iter()
+            .find(|case| case["name"] == "same-recipient")
+            .unwrap();
+        let now = reseal["now"].as_str().unwrap();
         let inputs = Inputs::new(&fixture, vector);
-        let missing = SealMcpAccessInput {
-            basis: SealBasis::OpenedScope {
-                copy: &Value::Null,
-                now: "2026-12-17T12:00:00Z",
-            },
-            ..inputs.seal(&vector["scope"])
+        let envelope = sealed_copy(&fixture, &reseal["copy"]).unwrap();
+        let attempt = |envelope: &McpObjectEnvelope, vault_key_version: u32, revision: u64| {
+            let copy = SealedCopy {
+                envelope,
+                vault_key: &vault_key,
+                vault_key_version,
+            };
+            let input = SealMcpAccessInput {
+                basis: SealBasis::OpenedScope { copy, now },
+                ..inputs.seal(&vector["scope"])
+            };
+            reseal_package(&input, &inputs.signer(), revision).map(drop)
         };
-        assert!(seal_package(&missing, &inputs.signer(), 2).is_err());
+        assert_eq!(attempt(&envelope, VAULT_KEY_VERSION, 2), Ok(()));
+        let mut edited = envelope.clone();
+        let mut payload = palladin_crypto::decode_base64url(&edited.encoded_suite_payload).unwrap();
+        *payload.last_mut().unwrap() ^= 1;
+        edited.encoded_suite_payload = palladin_crypto::encoding::to_base64_url(&payload);
+        assert_eq!(
+            attempt(&edited, VAULT_KEY_VERSION, 2),
+            Err(CryptoError::AuthenticationFailed)
+        );
+        assert_eq!(
+            attempt(&envelope, VAULT_KEY_VERSION + 1, 2),
+            Err(CryptoError::InvalidDescriptor)
+        );
+        assert_eq!(
+            attempt(&envelope, VAULT_KEY_VERSION, 3),
+            Err(CryptoError::InvalidDescriptor)
+        );
+        // A member may write a fresh copy for any Agent, but never one that moves this grant.
+        let other = inputs_other_agent(&fixture);
+        let context = McpObjectContext::grant_scope(
+            entry_scope(&fixture["ids"]),
+            id(&fixture["ids"]["grantId"]),
+            1,
+            VAULT_KEY_VERSION,
+        );
+        let recipient = GrantScopeRecipient {
+            agent_id: id(&fixture["ids"]["otherId"]),
+            agent_access_epoch: 2,
+            key_version: 2,
+            public_key: &other,
+        };
+        let fresh = seal_grant_scope(
+            &vault_key,
+            &context,
+            &json!({ "kind": "all" }),
+            &recipient,
+            None,
+            1,
+        )
+        .unwrap();
+        assert_eq!(
+            attempt(&fresh, VAULT_KEY_VERSION, 2),
+            Err(CryptoError::McpRecipientChanged)
+        );
+        // A new decision never takes a copy, and a copy basis never seals a first package.
+        assert!(
+            seal_package(
+                &SealMcpAccessInput {
+                    basis: SealBasis::OpenedScope {
+                        copy: SealedCopy {
+                            envelope: &envelope,
+                            vault_key: &vault_key,
+                            vault_key_version: VAULT_KEY_VERSION
+                        },
+                        now,
+                    },
+                    ..inputs.seal(&vector["scope"])
+                },
+                &inputs.signer(),
+                2
+            )
+            .is_err()
+        );
+        assert!(attempt(&envelope, VAULT_KEY_VERSION, 1).is_err());
+    }
+
+    fn inputs_other_agent(fixture: &Value) -> RecipientPublicKey {
+        let mut keys = Vec::new();
+        for case in items(fixture, "/reseals") {
+            if case["name"] == "another-key-of-the-same-version" {
+                keys.push(
+                    palladin_crypto::decode_base64url(
+                        case["sealedTo"]["publicKey"].as_str().unwrap(),
+                    )
+                    .unwrap(),
+                );
+            }
+        }
+        RecipientPublicKey::new("palladin-xwing-v1", keys.remove(0)).unwrap()
     }
 
     /// A state key rotation reseals every kept grant from its copy made under the replaced
@@ -1310,6 +1503,7 @@ mod producer {
             .iter()
             .find(|case| case["name"] == "same-recipient")
             .unwrap();
+        let vault_key = vault_key(&fixture);
         let secret = |version: u64, byte: u8| {
             let mut secret = fixture["entry"]["memberSecrets"]["oauth"].clone();
             secret["content"]["stateKey"] =
@@ -1321,7 +1515,7 @@ mod producer {
             let mut copy = reseal["copy"].clone();
             copy["stateKeyVersion"] = json!(version);
             change(&mut copy);
-            copy
+            sealed_copy(&fixture, &copy).unwrap()
         };
         let same = |_: &mut Value| {};
         let now = reseal["now"].as_str().unwrap();
@@ -1332,7 +1526,7 @@ mod producer {
             &'static str,
             Zeroizing<Vec<u8>>,
             Zeroizing<Vec<u8>>,
-            Value,
+            McpObjectEnvelope,
             Result<(), CryptoError>,
         );
         let cases: [Case; 9] = [
@@ -1400,14 +1594,19 @@ mod producer {
                 Err(CryptoError::InvalidDescriptor),
             ),
         ];
-        for (index, (name, previous, next, copy, expected)) in cases.into_iter().enumerate() {
+        for (index, (name, previous, next, envelope, expected)) in cases.into_iter().enumerate() {
             let mut inputs = Inputs::new(&fixture, vector);
             inputs.member_secret = next;
+            let copy = SealedCopy {
+                envelope: &envelope,
+                vault_key: &vault_key,
+                vault_key_version: VAULT_KEY_VERSION,
+            };
             let basis = if index == 8 {
-                SealBasis::OpenedScope { copy: &copy, now }
+                SealBasis::OpenedScope { copy, now }
             } else {
                 SealBasis::RotatedScope {
-                    copy: &copy,
+                    copy,
                     previous: &previous,
                     now,
                 }
@@ -1416,7 +1615,7 @@ mod producer {
                 basis,
                 ..inputs.seal(&vector["scope"])
             };
-            let result = seal_package(&input, &inputs.signer(), 2).map(drop);
+            let result = reseal_package(&input, &inputs.signer(), 2).map(drop);
             assert_eq!(result, expected, "{name}");
         }
     }

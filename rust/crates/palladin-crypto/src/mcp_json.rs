@@ -9,13 +9,14 @@ use crate::canonical_aad::JsError;
 use crate::key_handle::{KeyHandleError, KeyKind, SecretKey};
 use crate::mcp_access::revision;
 use crate::mcp_access_producer::{
-    McpAccessGrant, McpKeyEntry, SealBasis, SealMcpAccessInput, VaultSigner, seal_package,
+    McpAccessGrant, McpKeyEntry, SealBasis, SealMcpAccessInput, SealedCopy, VaultSigner,
+    reseal_package, seal_package,
 };
 use crate::mcp_objects::{
     self, ApprovedCatalog, ExpectedTokenState, GrantScopeRecipient, McpDocument, McpEntryScope,
-    McpObjectContext, McpReferences, McpToolAccess, decode_key, open_approved_catalog,
-    open_grant_scope, open_object, open_token_state, reduce_catalog, scope_includes,
-    seal_grant_scope, seal_object, tool_access,
+    McpObjectContext, McpObjectEnvelope, McpReferences, McpToolAccess, decode_key,
+    open_approved_catalog, open_grant_scope, open_object, open_token_state, reduce_catalog,
+    scope_includes, seal_grant_scope, seal_object, tool_access,
 };
 use crate::vault_plaintext::js::zeroize_json;
 use crate::vault_plaintext::schema::is_canonical_uuid;
@@ -323,18 +324,30 @@ pub fn access_of_tool(
         .map_err(core_error)
 }
 
-/// `{ kind: "newDecision" }` or `{ kind: "openedScope", copy, now }`; there is no default.
-/// `{ kind: "newDecision" }`, `{ kind: "openedScope", copy, now }` or `{ kind: "rotatedScope",
-/// copy, now }` with the previous MemberSecret as bytes; there is no default.
-fn seal_basis<'a>(value: &'a Value, previous: Option<&'a [u8]>) -> Result<SealBasis<'a>, JsError> {
+/// `{ kind: "newDecision" }`, or `{ kind: "openedScope" | "rotatedScope", copy, vaultKeyVersion,
+/// now }` where `copy` is the encrypted members' copy; the Vault key and, in a rotation, the
+/// previous MemberSecret cross as a handle and bytes. There is no default.
+fn seal_basis<'a>(
+    value: &'a Value,
+    envelope: Option<&'a McpObjectEnvelope>,
+    vault_key: Option<&'a [u8]>,
+    previous: Option<&'a [u8]>,
+) -> Result<SealBasis<'a>, JsError> {
+    let copy = || {
+        Ok::<_, JsError>(SealedCopy {
+            envelope: envelope.ok_or_else(|| input_error("copy"))?,
+            vault_key: vault_key.ok_or_else(|| input_error("vaultKey"))?,
+            vault_key_version: u32_field(value, "vaultKeyVersion")?,
+        })
+    };
     match (value["kind"].as_str(), previous) {
         (Some("newDecision"), None) => Ok(SealBasis::NewDecision),
         (Some("openedScope"), None) => Ok(SealBasis::OpenedScope {
-            copy: &value["copy"],
+            copy: copy()?,
             now: text_field(value, "now")?,
         }),
         (Some("rotatedScope"), Some(previous)) => Ok(SealBasis::RotatedScope {
-            copy: &value["copy"],
+            copy: copy()?,
             previous,
             now: text_field(value, "now")?,
         }),
@@ -369,9 +382,13 @@ pub struct PackageSecrets<'a> {
     pub vault_signing_key: &'a SecretKey,
     /// The MemberSecret a `rotatedScope` basis replaces; absent otherwise.
     pub previous_member_secret: Option<Zeroizing<Vec<u8>>>,
+    /// The Vault key that opens and seals the members' copy; needed except for a new decision.
+    pub vault_key: Option<&'a SecretKey>,
 }
 
-/// Seals a package at `input.packageRevision`.
+/// Seals a package at `input.packageRevision`: `{ package, memberScope }`, where `memberScope` is
+/// the copy for the new revision, or null for a new decision, whose copy the member seals with
+/// `seal` of `mcpGrantScope`.
 pub fn seal_access_package(input: &Value, secrets: PackageSecrets<'_>) -> Result<String, JsError> {
     let revision = u64_field(input, "packageRevision")?;
     let grant = McpAccessGrant {
@@ -399,6 +416,13 @@ pub fn seal_access_package(input: &Value, secrets: PackageSecrets<'_>) -> Result
         (None, None) => None,
         _ => return Err(input_error("keyEntry")),
     };
+    let copy = &input["basis"]["copy"];
+    let envelope: Option<McpObjectEnvelope> =
+        (!copy.is_null()).then(|| typed(copy, "copy")).transpose()?;
+    let vault_key = secrets
+        .vault_key
+        .map(|key| key.require(&[KeyKind::VaultKey]).map_err(handle_error))
+        .transpose()?;
     let seal_input = SealMcpAccessInput {
         grant: &grant,
         encoded_member_secret: secrets.member_secret,
@@ -406,12 +430,23 @@ pub fn seal_access_package(input: &Value, secrets: PackageSecrets<'_>) -> Result
         scope: &input["scope"],
         basis: seal_basis(
             &input["basis"],
+            envelope.as_ref(),
+            vault_key,
             secrets.previous_member_secret.as_deref().map(Vec::as_slice),
         )?,
     };
     let publication = typed(&input["vaultSigningPublication"], "vaultSigningPublication")?;
     let signer = signer(&publication, secrets.vault_signing_key)?;
-    to_json(&seal_package(&seal_input, &signer, revision).map_err(core_error)?)
+    let (package, member_scope) = if matches!(seal_input.basis, SealBasis::NewDecision) {
+        (seal_package(&seal_input, &signer, revision), None)
+    } else {
+        match reseal_package(&seal_input, &signer, revision) {
+            Ok((package, copy)) => (Ok(package), Some(copy)),
+            Err(error) => (Err(error), None),
+        }
+    };
+    let package = package.map_err(core_error)?;
+    to_json(&serde_json::json!({ "package": package, "memberScope": member_scope }))
 }
 
 fn signer<'a>(

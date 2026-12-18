@@ -480,49 +480,141 @@ void main() {
       recipientPublicKey: recipient,
       vaultSigningPrivateKey: signingKey(signer),
     );
+
+    /// The members' copy at package revision 1, sealed with the Vault key as a member writes it.
+    Map<String, dynamic> sealedCopy({
+      String? agentId,
+      int stateKeyVersion = 1,
+    }) {
+      final copy = vectors(fixture['reseals']).first['copy'];
+      final recipient = copy['recipient'] as Map<String, dynamic>;
+      return jsonDecode(
+        mcpSealObject(
+          kind: 'mcpGrantScope',
+          key: vaultKey,
+          contextJson: jsonEncode({
+            'organizationId': ids['organizationId'],
+            'vaultId': ids['vaultId'],
+            'entryId': ids['entryId'],
+            'grantId': ids['grantId'],
+            'packageRevision': '1',
+            'vaultKeyVersion': fixture['keys']['vaultKeyVersion'],
+          }),
+          documentJson: jsonEncode({
+            'scope': {'kind': copy['kind'], 'tools': copy['tools']},
+            'recipient': {
+              'agentId': agentId ?? recipient['agentId'],
+              'agentAccessEpoch': recipient['agentAccessEpoch'],
+              'agentKeyVersion': recipient['agentKeyVersion'],
+              'keySuiteId': 'palladin-xwing-v1',
+              'publicKey': agent['publicKey'],
+            },
+            'expiresAt': copy['expiresAt'],
+            'stateKeyVersion': stateKeyVersion,
+          }),
+        ),
+      );
+    }
+
+    Map<String, dynamic> basis(
+      String kind,
+      Map<String, dynamic> copy, {
+      int? vaultKeyVersion,
+    }) => {
+      'kind': kind,
+      'copy': copy,
+      'vaultKeyVersion': vaultKeyVersion ?? fixture['keys']['vaultKeyVersion'],
+      'now': '2026-12-17T12:00:00Z',
+    };
+
+    String reseal(
+      Map<String, dynamic> request, {
+      List<int>? member,
+      List<int>? previous,
+      String signer = 'current',
+    }) => mcpResealAccessPackage(
+      inputJson: jsonEncode(request),
+      memberSecret: member ?? memberSecret,
+      keyMemberSecret: keySecret,
+      recipientPublicKey: recipient,
+      vaultSigningPrivateKey: signingKey(signer),
+      vaultKey: vaultKey,
+      previousMemberSecret: previous == null
+          ? null
+          : Uint8List.fromList(previous),
+    );
+
+    test('reseals only from an encrypted copy for the same recipient', () {
+      final next = {...input, 'packageRevision': '2'};
+      final copy = sealedCopy();
+      final sealed = jsonDecode(
+        reseal({...next, 'basis': basis('openedScope', copy)}),
+      );
+      expect(sealed['package']['packageRevision'], '2');
+      expect(sealed['memberScope'], isNotNull);
+      final edited = {
+        ...copy,
+        'encodedSuitePayload':
+            '${(copy['encodedSuitePayload'] as String).substring(0, 40)}AAAA${(copy['encodedSuitePayload'] as String).substring(44)}',
+      };
+      expect(
+        () => reseal({...next, 'basis': basis('openedScope', edited)}),
+        throwsCrypto('cryptographic authentication failed'),
+      );
+      expect(
+        () => reseal({
+          ...next,
+          'basis': basis('openedScope', sealedCopy(agentId: ids['otherId'])),
+        }),
+        throwsCrypto('mcp-recipient-changed'),
+      );
+      expect(
+        () => reseal({
+          ...next,
+          'basis': basis('openedScope', sealedCopy(stateKeyVersion: 2)),
+        }),
+        throwsCrypto('cryptographic envelope descriptor is invalid'),
+      );
+      expect(
+        () => seal({...input, 'packageRevision': '2'}),
+        throwsCrypto('cryptographic envelope descriptor is invalid'),
+      );
+    });
+
     test('reseals in a state key rotation only from the replaced revision', () {
       String key(int byte) =>
           base64Url.encode(List.filled(32, byte)).replaceAll('=', '');
       final next = jsonDecode(jsonEncode(secrets['header']));
       next['content']['stateKey'] = {'version': 2, 'value': key(3)};
       next['content']['policyKey'] = {'value': key(4)};
-      final copy = vectors(fixture['reseals']).first['copy'];
-      String rotate(Map<String, dynamic> basis, List<int>? previous) =>
-          mcpSealAccessPackage(
-            inputJson: jsonEncode({
-              ...input,
-              'packageRevision': '2',
-              'basis': basis,
-            }),
-            memberSecret: utf8.encode(jsonEncode(next)),
-            keyMemberSecret: keySecret,
-            recipientPublicKey: recipient,
-            vaultSigningPrivateKey: signingKey('current'),
-            previousMemberSecret: previous == null
-                ? null
-                : Uint8List.fromList(previous),
-          );
-      final rotation = {
-        'kind': 'rotatedScope',
-        'copy': copy,
-        'now': '2026-12-17T12:00:00Z',
-      };
+      final member = utf8.encode(jsonEncode(next));
+      final request = {...input, 'packageRevision': '2'};
+      final rotation = basis('rotatedScope', sealedCopy());
       expect(
-        jsonDecode(rotate(rotation, memberSecret))['packageRevision'],
+        jsonDecode(
+          reseal(
+            {...request, 'basis': rotation},
+            member: member,
+            previous: memberSecret,
+          ),
+        )['package']['packageRevision'],
         '2',
       );
       expect(
-        () => rotate(rotation, null),
+        () => reseal({...request, 'basis': rotation}, member: member),
         throwsCrypto('Invalid MCP input previousMemberSecret'),
       );
       expect(
-        () => rotate({...rotation, 'kind': 'openedScope'}, null),
+        () => reseal({
+          ...request,
+          'basis': basis('openedScope', sealedCopy()),
+        }, member: member),
         throwsCrypto('cryptographic envelope descriptor is invalid'),
       );
     });
 
     test('seals a package, its next revision and one after a key rotation', () {
-      final sealed = jsonDecode(seal(input));
+      final sealed = jsonDecode(seal(input))['package'];
       final vector = vectors(
         fixture['packages']['positive'],
       ).firstWhere((vector) => vector['name'] == 'header-read-write');
@@ -534,22 +626,24 @@ void main() {
       expect(stable(sealed), stable(vector['package']));
 
       final next = jsonDecode(
-        seal({
+        reseal({
           ...input,
           'packageRevision': '2',
           'scope': {'kind': 'readOnly'},
+          'basis': basis('openedScope', sealedCopy()),
         }),
-      );
+      )['package'];
       expect(next['packageRevision'], '2');
       expect(next['scopeKind'], 'readOnly');
 
-      final rotated = {
-        ...input,
-        'packageRevision': '8',
-        'vaultSigningPublication': vaultSigning['rotated']['publication'],
-      };
-      final anew = jsonDecode(seal(rotated, signer: 'rotated'));
-      expect(anew['packageRevision'], '8');
+      final anew = jsonDecode(
+        reseal({
+          ...input,
+          'packageRevision': '2',
+          'vaultSigningPublication': vaultSigning['rotated']['publication'],
+          'basis': basis('openedScope', sealedCopy()),
+        }, signer: 'rotated'),
+      )['package'];
       expect(anew['vaultSigningKeyVersion'], 4);
     });
 

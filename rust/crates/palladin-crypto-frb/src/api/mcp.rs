@@ -195,8 +195,8 @@ pub fn mcp_scope_includes(scope_json: String, tool: String, access: String) -> C
     mcp_json::scope_covers(&json(&scope_json), &tool, &access).map_err(core_error)
 }
 
-/// Seals an McpAccess package at `packageRevision`: 1 for a new grant, the current one + 1 after
-/// that. The previous package is never read.
+/// A member's new decision: `{ package, memberScope: null }`; the member seals the copy with
+/// `mcp_seal_object` of `mcpGrantScope`.
 #[frb(sync)]
 pub fn mcp_seal_access_package(
     input_json: String,
@@ -204,6 +204,30 @@ pub fn mcp_seal_access_package(
     key_member_secret: Option<Vec<u8>>,
     recipient_public_key: Vec<u8>,
     vault_signing_private_key: &SecretKeyHandle,
+) -> CryptoResult<String> {
+    let member_secret = Zeroizing::new(member_secret);
+    let secrets = PackageSecrets {
+        member_secret: &member_secret,
+        key_member_secret: key_member_secret.map(Zeroizing::new),
+        recipient_public_key: &recipient_public_key,
+        vault_signing_key: vault_signing_private_key.key(),
+        previous_member_secret: None,
+        vault_key: None,
+    };
+    mcp_json::seal_access_package(&json(&input_json), secrets).map_err(core_error)
+}
+
+/// A later seal from the encrypted members' copy, which the core opens with `vault_key`:
+/// `{ package, memberScope }` with the copy for the new revision. `previous_member_secret` is
+/// required exactly for `rotatedScope`.
+#[frb(sync)]
+pub fn mcp_reseal_access_package(
+    input_json: String,
+    member_secret: Vec<u8>,
+    key_member_secret: Option<Vec<u8>>,
+    recipient_public_key: Vec<u8>,
+    vault_signing_private_key: &SecretKeyHandle,
+    vault_key: &SecretKeyHandle,
     previous_member_secret: Option<Vec<u8>>,
 ) -> CryptoResult<String> {
     let member_secret = Zeroizing::new(member_secret);
@@ -213,6 +237,7 @@ pub fn mcp_seal_access_package(
         recipient_public_key: &recipient_public_key,
         vault_signing_key: vault_signing_private_key.key(),
         previous_member_secret: previous_member_secret.map(Zeroizing::new),
+        vault_key: Some(vault_key.key()),
     };
     mcp_json::seal_access_package(&json(&input_json), secrets).map_err(core_error)
 }

@@ -15,7 +15,10 @@ use crate::mcp_access::{
     CONTAINER_SCHEMA, CONTRACT_VERSION, CiphertextContainer, MAX_CONTAINER_BYTES, McpAccessPackage,
     McpAccessScope, PACKAGE_SIGNATURE_DOMAIN, PAYLOAD_SCHEMA, dek_context, validate_payload,
 };
-use crate::mcp_objects::{McpDocument, McpEntryScope, canonical, seal_payload};
+use crate::mcp_objects::{
+    GrantScopeRecipient, McpDocument, McpEntryScope, McpObjectContext, McpObjectEnvelope,
+    canonical, open_grant_scope, seal_grant_scope, seal_payload,
+};
 use crate::vault_plaintext::{self, MemberSecret};
 use crate::{
     CryptoError, Fixed, SIGNATURE_SUITE_ED25519_MLDSA65_V1, SIGNATURE_SUITE_ED25519_V1,
@@ -54,20 +57,29 @@ pub struct SealMcpAccessInput<'a> {
 }
 
 /// Why a package is sealed. A grant has one recipient for its whole life, which only a member's
-/// decision sets; every later seal takes it from the opened scope copy.
+/// decision sets; every later seal takes it from the scope copy, which the core opens itself.
 #[derive(Clone, Copy)]
 pub enum SealBasis<'a> {
     /// A member creates the access: a new grant, an approved request or submission.
     NewDecision,
-    /// Any later seal. `copy` is the opened `McpGrantScope`, `now` the device clock as an instant.
-    OpenedScope { copy: &'a Value, now: &'a str },
+    /// Any later seal, from the members' copy at the current package revision.
+    OpenedScope { copy: SealedCopy<'a>, now: &'a str },
     /// A seal in a state key rotation. `previous` is the client's verified current MemberSecret,
     /// which the sealed one replaces by exactly one rotation; `copy` was made under it.
     RotatedScope {
-        copy: &'a Value,
+        copy: SealedCopy<'a>,
         previous: &'a [u8],
         now: &'a str,
     },
+}
+
+/// The encrypted members' copy at the current package revision, never a plaintext a client could
+/// edit or forge. `vault_key_version` comes from the member's own opened Vault key envelope.
+#[derive(Clone, Copy)]
+pub struct SealedCopy<'a> {
+    pub envelope: &'a McpObjectEnvelope,
+    pub vault_key: &'a [u8],
+    pub vault_key_version: u32,
 }
 
 /// The Vault signing key and its authoritative publication.
@@ -106,15 +118,62 @@ impl McpAccessVectorRandomness {
     }
 }
 
-/// Seals a package from the current Entry at `package_revision`: 1 for a new grant, the current
-/// one + 1 after that. The previous package is never read or signed again: a leaked Vault key
-/// could have produced it.
+/// Seals the package of a member's new decision at `package_revision` 1. Every later revision is
+/// sealed by [`reseal_package`]. The previous package is never read or signed again: a leaked
+/// Vault key could have produced it.
 pub fn seal_package(
     input: &SealMcpAccessInput<'_>,
     signer: &VaultSigner<'_>,
     package_revision: u64,
 ) -> Result<McpAccessPackage, CryptoError> {
+    // A new grant starts at 1; every later revision needs the copy that names its recipient.
+    if !matches!(input.basis, SealBasis::NewDecision) || package_revision != 1 {
+        return Err(CryptoError::InvalidDescriptor);
+    }
     seal_revision(input, signer, package_revision, Randomness::default())
+}
+
+/// Seals the next package from the members' copy at the current revision, and the copy for the
+/// new revision: same recipient and expiry, `input.scope`, the sealed MemberSecret's state key
+/// version and the same Vault key version.
+pub fn reseal_package(
+    input: &SealMcpAccessInput<'_>,
+    signer: &VaultSigner<'_>,
+    package_revision: u64,
+) -> Result<(McpAccessPackage, McpObjectEnvelope), CryptoError> {
+    let (SealBasis::OpenedScope { copy, .. } | SealBasis::RotatedScope { copy, .. }) = input.basis
+    else {
+        return Err(CryptoError::InvalidDescriptor);
+    };
+    let package = seal_revision(input, signer, package_revision, Randomness::default())?;
+    let opened = open_copy(input, copy, package_revision)?;
+    let grant = input.grant;
+    let recipient = GrantScopeRecipient {
+        agent_id: grant.agent_id,
+        agent_access_epoch: grant.agent_access_epoch,
+        key_version: grant.recipient_key_version,
+        public_key: &grant.recipient_public_key,
+    };
+    let next = member_secret(input.encoded_member_secret, "mcp")?;
+    let state_key_version = next.as_value()["content"]["stateKey"]["version"]
+        .as_u64()
+        .and_then(|version| u32::try_from(version).ok())
+        .ok_or(CryptoError::InvalidProfile)?;
+    let context = McpObjectContext::grant_scope(
+        grant.entry,
+        grant.grant_id,
+        package_revision,
+        copy.vault_key_version,
+    );
+    let member_scope = seal_grant_scope(
+        copy.vault_key,
+        &context,
+        input.scope,
+        &recipient,
+        opened.as_value()["expiresAt"].as_str(),
+        state_key_version,
+    )?;
+    Ok((package, member_scope))
 }
 
 #[cfg(feature = "test-vectors")]
@@ -152,24 +211,48 @@ fn rotated_from(previous: &[u8], next: &[u8]) -> Result<Value, CryptoError> {
     }
 }
 
-fn check_basis(input: &SealMcpAccessInput<'_>, content: &Value) -> Result<(), CryptoError> {
-    let (copy, now, version) = match input.basis {
-        SealBasis::NewDecision => return Ok(()),
-        SealBasis::OpenedScope { copy, now } => (copy, now, content["stateKey"]["version"].clone()),
-        SealBasis::RotatedScope {
-            copy,
-            previous,
-            now,
-        } => (
-            copy,
-            now,
-            rotated_from(previous, input.encoded_member_secret)?,
-        ),
+/// Opens the copy at the package revision before `package_revision`, under the state key version
+/// the basis expects: the sealed MemberSecret's, or in a rotation the replaced one's.
+fn open_copy(
+    input: &SealMcpAccessInput<'_>,
+    copy: SealedCopy<'_>,
+    package_revision: u64,
+) -> Result<McpDocument, CryptoError> {
+    let version = match input.basis {
+        SealBasis::NewDecision => return Err(CryptoError::InvalidDescriptor),
+        SealBasis::OpenedScope { .. } => member_secret(input.encoded_member_secret, "mcp")?
+            .as_value()["content"]["stateKey"]["version"]
+            .clone(),
+        SealBasis::RotatedScope { previous, .. } => {
+            rotated_from(previous, input.encoded_member_secret)?
+        }
     };
-    vault_plaintext::schema::mcp::grant_scope(copy).map_err(|_| CryptoError::InvalidProfile)?;
-    if copy["stateKeyVersion"] != version {
-        return Err(CryptoError::InvalidDescriptor);
-    }
+    let version = version
+        .as_u64()
+        .and_then(|version| u32::try_from(version).ok())
+        .ok_or(CryptoError::InvalidProfile)?;
+    let current = package_revision
+        .checked_sub(1)
+        .filter(|revision| *revision > 0)
+        .ok_or(CryptoError::InvalidDescriptor)?;
+    let context = McpObjectContext::grant_scope(
+        input.grant.entry,
+        input.grant.grant_id,
+        current,
+        copy.vault_key_version,
+    );
+    open_grant_scope(copy.vault_key, &context, copy.envelope, version)
+}
+
+fn check_basis(input: &SealMcpAccessInput<'_>, package_revision: u64) -> Result<(), CryptoError> {
+    let (copy, now) = match input.basis {
+        SealBasis::NewDecision => return Ok(()),
+        SealBasis::OpenedScope { copy, now } | SealBasis::RotatedScope { copy, now, .. } => {
+            (copy, now)
+        }
+    };
+    let opened = open_copy(input, copy, package_revision)?;
+    let copy = opened.as_value();
     let grant = input.grant;
     let fingerprint = grant
         .recipient_public_key
@@ -207,7 +290,7 @@ fn seal_revision(
     }
     let secret = member_secret(input.encoded_member_secret, "mcp")?;
     let content = &secret.as_value()["content"];
-    check_basis(input, content)?;
+    check_basis(input, package_revision)?;
     let mut scopes = vec![McpAccessScope {
         entry_id: grant.entry.entry_id.to_string(),
         entry_revision: grant.mcp_revision.to_string(),

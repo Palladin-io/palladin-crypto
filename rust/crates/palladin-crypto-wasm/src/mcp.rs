@@ -141,6 +141,7 @@ pub fn mcp_scope_includes(scope_json: &str, tool: &str, access: &str) -> Result<
     mcp_json::scope_covers(&json(scope_json), tool, access).map_err(core_error)
 }
 
+/// A member's new decision; no Vault key is needed.
 #[wasm_bindgen(js_name = mcpSealAccessPackage)]
 pub fn mcp_seal_access_package(
     input_json: &str,
@@ -148,6 +149,28 @@ pub fn mcp_seal_access_package(
     key_member_secret: Option<Vec<u8>>,
     recipient_public_key: &[u8],
     vault_signing_private_key: &SecretKeyHandle,
+) -> Result<String, JsError> {
+    let member_secret = Zeroizing::new(member_secret);
+    let secrets = PackageSecrets {
+        member_secret: &member_secret,
+        key_member_secret: key_member_secret.map(Zeroizing::new),
+        recipient_public_key,
+        vault_signing_key: vault_signing_private_key.key(),
+        previous_member_secret: None,
+        vault_key: None,
+    };
+    mcp_json::seal_access_package(&json(input_json), secrets).map_err(core_error)
+}
+
+/// A later seal from the encrypted members' copy, which the core opens with `vault_key`.
+#[wasm_bindgen(js_name = mcpResealAccessPackage)]
+pub fn mcp_reseal_access_package(
+    input_json: &str,
+    member_secret: Vec<u8>,
+    key_member_secret: Option<Vec<u8>>,
+    recipient_public_key: &[u8],
+    vault_signing_private_key: &SecretKeyHandle,
+    vault_key: &SecretKeyHandle,
     previous_member_secret: Option<Vec<u8>>,
 ) -> Result<String, JsError> {
     let member_secret = Zeroizing::new(member_secret);
@@ -157,6 +180,7 @@ pub fn mcp_seal_access_package(
         recipient_public_key,
         vault_signing_key: vault_signing_private_key.key(),
         previous_member_secret: previous_member_secret.map(Zeroizing::new),
+        vault_key: Some(vault_key.key()),
     };
     mcp_json::seal_access_package(&json(input_json), secrets).map_err(core_error)
 }
