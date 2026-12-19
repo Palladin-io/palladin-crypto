@@ -131,8 +131,20 @@ pub fn build_grant_envelope(
     if field_ids.is_empty() {
         return Err(error("Grant payload requires at least one approved field"));
     }
+    let passkey = secret.as_value()["entryType"] == "passkey";
+    if passkey != (version == 4) {
+        return Err(error(
+            "A passkey Grant uses GrantPayload v4, which carries nothing but a passkey",
+        ));
+    }
+    // A passkey is used, never read: the Agent may only sign through Inject.
+    if passkey
+        && (methods != 4 || defined(input.get("deliveryPolicy")).and_then(safe_integer) != Some(2))
+    {
+        return Err(range_error("A passkey Grant is inject-only"));
+    }
     let access = secret.as_value()["agentFieldAccess"].as_object();
-    for id in &field_ids {
+    for id in field_ids.iter().filter(|_| !passkey) {
         let mode = access
             .and_then(|access| access.get(id))
             .and_then(Value::as_str);
@@ -145,7 +157,9 @@ pub fn build_grant_envelope(
             )));
         }
     }
-    let payload = if version == 3 {
+    let payload = if passkey {
+        vault_plaintext::project_passkey_grant_payload(secret, &field_ids)
+    } else if version == 3 {
         vault_plaintext::project_grant_payload_v3(secret, &field_ids)
     } else if version == 2 {
         vault_plaintext::project_grant_payload_v2(secret, &field_ids)
@@ -153,10 +167,14 @@ pub fn build_grant_envelope(
         vault_plaintext::project_grant_payload(secret, &field_ids, now_ms)
     }
     .map_err(plaintext_error)?;
-    let payload_field_ids: Vec<Value> = payload.as_value()["fields"]
-        .as_array()
-        .map(|fields| fields.iter().map(|field| field["id"].clone()).collect())
-        .unwrap_or_default();
+    let payload_field_ids: Vec<Value> = if passkey {
+        field_ids.iter().map(|id| json!(id)).collect()
+    } else {
+        payload.as_value()["fields"]
+            .as_array()
+            .map(|fields| fields.iter().map(|field| field["id"].clone()).collect())
+            .unwrap_or_default()
+    };
     let suite = key_wrapper_api::sealing_suite_for_recipient_key(
         input.get("agentKeySuiteId").unwrap_or(&Value::Null),
     )
@@ -269,6 +287,144 @@ pub fn build_grant_envelope(
 mod tests {
     use super::*;
     use crate::key_wrapper::{EncryptionIdentity, WrapperSuite};
+
+    fn passkey_secret(rp_id_access: &str) -> MemberSecret {
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../../../../vectors/local/passkey-v1/vectors.json"
+        ))
+        .unwrap();
+        let mut secret = vectors["memberSecrets"][0]["memberSecret"].clone();
+        secret["agentFieldAccess"]["passkey.rpId"] = json!(rp_id_access);
+        vault_plaintext::checked_member_secret(&secret).unwrap()
+    }
+
+    fn passkey_input(identity: &EncryptionIdentity) -> Value {
+        json!({
+            "organizationId": "11111111-1111-4111-8111-111111111111", "vaultId": "22222222-2222-4222-8222-222222222222",
+            "entryId": "33333333-3333-4333-8333-333333333333", "grantId": "44444444-4444-4444-8444-444444444444",
+            "agentId": "55555555-5555-4555-8555-555555555555", "entryRevision": "9", "memberKeyGeneration": 2,
+            "agentPublicKey": crate::encoding::to_base64(identity.public_key()), "agentKeySuiteId": "palladin-xwing-v1",
+            "recipientKeyVersion": 3, "grantEnvelopeRevision": "4", "grantKeyVersion": 1,
+            "approvedFieldIds": vault_plaintext::PASSKEY_GRANT_FIELD_IDS, "approvedMethods": 4, "deliveryPolicy": 2,
+            "expiresAt": "2030-01-01T00:00:00Z"
+        })
+    }
+
+    fn passkey_context(requested_method: u16) -> crate::CredentialEnvelopeContext<'static> {
+        crate::CredentialEnvelopeContext {
+            organization_id: "11111111-1111-4111-8111-111111111111",
+            vault_id: "22222222-2222-4222-8222-222222222222",
+            grant_id: "44444444-4444-4444-8444-444444444444",
+            agent_id: "55555555-5555-4555-8555-555555555555",
+            entry_id: "33333333-3333-4333-8333-333333333333",
+            approved_methods: 4,
+            requested_vault_id: "22222222-2222-4222-8222-222222222222",
+            requested_entry_id: "33333333-3333-4333-8333-333333333333",
+            requested_method,
+        }
+    }
+
+    #[test]
+    fn a_passkey_grant_lets_the_agent_sign_only_for_its_rp_id_through_inject() {
+        let identity =
+            EncryptionIdentity::from_suite_private_key(WrapperSuite::XWingV1, vec![7; 32]).unwrap();
+        let envelope = build_grant_envelope(
+            &passkey_input(&identity),
+            &passkey_secret("discovery"),
+            4,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(
+            envelope["fieldIds"],
+            json!(vault_plaintext::PASSKEY_GRANT_FIELD_IDS)
+        );
+        let envelope: crate::EncryptedCredential = serde_json::from_value(envelope).unwrap();
+        let keys = crate::AgentEncryptionKeys::new(
+            EncryptionIdentity::from_suite_private_key(WrapperSuite::XWingV1, vec![7; 32]).unwrap(),
+            None,
+        )
+        .unwrap();
+        let now = time::OffsetDateTime::now_utc();
+        let decrypted =
+            crate::decrypt_passkey_credential_at(&envelope, &keys, &passkey_context(4), now)
+                .unwrap();
+        let passkey = decrypted.passkey();
+        assert_eq!(passkey.rp_id(), "login.example.com");
+        assert!(format!("{decrypted:?}").contains("REDACTED"));
+        let assertion = passkey
+            .sign_assertion("login.example.com", &[9; 32])
+            .unwrap();
+        assert_eq!(
+            assertion["userHandle"],
+            "exxxAIRfC0fMh-r_k1gNtXlt4iZ7aV3GpspFIKeaiR0"
+        );
+        assert!(assertion.get("privateKey").is_none());
+        assert_eq!(
+            passkey.sign_assertion("example.com", &[9; 32]).unwrap_err(),
+            crate::passkey::PasskeyError::RpIdMismatch
+        );
+        // Get is refused by the inject-only binding even if a caller asks for it.
+        assert!(
+            crate::decrypt_passkey_credential_at(&envelope, &keys, &passkey_context(1), now)
+                .is_err()
+        );
+        // The ordinary credential path never opens a passkey payload.
+        assert!(crate::decrypt_credential_at(&envelope, &keys, &passkey_context(4), now).is_err());
+        let mut narrowed = envelope;
+        narrowed.field_ids.retain(|id| id != "passkey.rpId");
+        assert!(
+            crate::decrypt_passkey_credential_at(&narrowed, &keys, &passkey_context(4), now)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_passkey_grant_is_inject_only_and_carries_exactly_the_signing_fields() {
+        let identity =
+            EncryptionIdentity::from_suite_private_key(WrapperSuite::XWingV1, vec![7; 32]).unwrap();
+        let input = passkey_input(&identity);
+        let secret = passkey_secret("discovery");
+        let refused = |input: &Value, secret: &MemberSecret, version: u8| {
+            build_grant_envelope(input, secret, version, 0.0).is_err()
+        };
+        assert!(refused(&input, &secret, 3));
+        for (field, value) in [
+            ("approvedMethods", json!(5)),
+            ("deliveryPolicy", json!(0)),
+            (
+                "approvedFieldIds",
+                json!(["passkey.credentialId", "passkey.privateKey"]),
+            ),
+            ("approvedFieldIds", json!(["passkey.rpName"])),
+        ] {
+            let mut wrong = input.clone();
+            wrong[field] = value;
+            assert!(refused(&wrong, &secret, 4), "{field}");
+        }
+        let mut private_key_never = passkey_secret("discovery").as_value().clone();
+        private_key_never["agentFieldAccess"]["passkey.privateKey"] = json!("never");
+        let private_key_never = vault_plaintext::checked_member_secret(&private_key_never).unwrap();
+        assert!(refused(&input, &private_key_never, 4));
+        assert!(vault_plaintext::list_grantable_field_ids(&private_key_never).is_empty());
+        assert_eq!(
+            vault_plaintext::list_grantable_field_ids(&passkey_secret("onGrantRuntime")),
+            vault_plaintext::PASSKEY_GRANT_FIELD_IDS.to_vec()
+        );
+        let key = vault_plaintext::checked_member_secret(&json!({
+            "schema": "palladin.member-secret.v1", "memberLabel": "Synthetic", "agentLabel": null,
+            "discoverable": false, "description": null, "icon": null, "color": null, "entryType": "key",
+            "agentFieldAccess": {
+                "memberLabel": "never", "agentLabel": "never", "description": "never", "icon": "never",
+                "color": "never", "entryType": "never", "key.value": "onGrantValue", "notes": "never"
+            },
+            "content": { "value": "synthetic-key", "notes": null, "customFields": [] }
+        }))
+        .unwrap();
+        let mut key_input = input.clone();
+        key_input["approvedFieldIds"] = json!(["key.value"]);
+        assert!(refused(&key_input, &key, 4));
+    }
 
     #[test]
     fn grant_envelope_opens_with_the_agent_key_and_binds_its_descriptor() {

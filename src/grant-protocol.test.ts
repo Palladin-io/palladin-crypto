@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fromBase64Url, toBase64 } from './encoding'
-import { buildCanonicalGrantEnvelope, buildCanonicalGrantEnvelopeV2, buildCanonicalGrantEnvelopeV3 } from './grant-protocol'
+import { buildCanonicalGrantEnvelope, buildCanonicalGrantEnvelopeV2, buildCanonicalGrantEnvelopeV3, buildCanonicalGrantEnvelopeV4 } from './grant-protocol'
+import { listGrantableFieldIds } from './current-vault-plaintext'
+import passkeyVectors from '../vectors/local/passkey-v1/vectors.json'
 import { encodeDeliveryBoundGrantAad } from './canonical-aad'
 import { wipe } from './sodium'
 import { toEnvelopeDescriptor } from './vault-envelope'
@@ -25,6 +27,39 @@ const secret: MemberSecretV1 = {
     notes: null, customFields: [],
   },
 }
+
+describe('passkey Grant (GrantPayload v4)', () => {
+  const passkey = passkeyVectors.memberSecrets[0]!.memberSecret as unknown as MemberSecretV1
+  const input = async () => {
+    const agent = await generateRecipientKeyPair()
+    return {
+      organizationId: '00112233-4455-6677-8899-aabbccddeeff', vaultId: '11112222-3333-4444-8555-666677778888',
+      entryId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', grantId: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff',
+      agentId: 'cccccccc-dddd-4eee-8fff-000000000000', entryRevision: '7', memberKeyGeneration: 3,
+      agentPublicKey: toBase64(agent.publicKey), agentKeySuiteId: agent.keySuiteId, recipientKeyVersion: 4,
+      grantEnvelopeRevision: '8', grantKeyVersion: 5, approvedFieldIds: listGrantableFieldIds(passkey),
+      approvedMethods: 4, deliveryPolicy: 2 as const, secret: passkey,
+    }
+  }
+
+  it('seals the signing fields for Inject only', async () => {
+    const envelope = await buildCanonicalGrantEnvelopeV4(await input())
+    expect(envelope.fieldIds).toEqual(['passkey.algorithm', 'passkey.credentialId', 'passkey.privateKey', 'passkey.rpId', 'passkey.userHandle'])
+    expect(envelope.descriptor.binding.approvedMethods).toBe(4)
+    expect(envelope.descriptor.binding.deliveryPolicy).toBe(2)
+    expect(JSON.stringify(envelope)).not.toContain(passkey.entryType === 'passkey' ? passkey.content.privateKey : '-')
+  })
+
+  it.each([
+    ['payload v3', async () => buildCanonicalGrantEnvelopeV3(await input())],
+    ['Get', async () => buildCanonicalGrantEnvelopeV4({ ...await input(), approvedMethods: 5 })],
+    ['a standard delivery policy', async () => buildCanonicalGrantEnvelopeV4({ ...await input(), deliveryPolicy: 0 })],
+    ['a partial field set', async () => buildCanonicalGrantEnvelopeV4({ ...await input(), approvedFieldIds: ['passkey.privateKey'] })],
+    ['another Entry type', async () => buildCanonicalGrantEnvelopeV4({ ...await input(), secret, approvedFieldIds: ['credential.password'] })],
+  ])('refuses %s', async (_name, build) => {
+    await expect(build()).rejects.toThrow()
+  })
+})
 
 describe('canonical Grant protocol', () => {
   it.each([1, 2, 3])('binds the selected fields and caller-provided revision/key version (payload v%i)', async (version) => {

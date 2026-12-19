@@ -21,6 +21,46 @@ void main() {
   String secretWith(Object? content) =>
       jsonEncode({...template, 'content': content});
 
+  test('seals an inject-only passkey Grant only as GrantPayload v4', () {
+    final agent = generateMemberKeyPair(suiteId: 'palladin-xwing-v1');
+    String build(int version, {int methods = 4}) => buildGrantEnvelope(
+      inputJson: jsonEncode({
+        'organizationId': '00112233-4455-6677-8899-aabbccddeeff',
+        'vaultId': '11112222-3333-4444-8555-666677778888',
+        'entryId': 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        'grantId': 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff',
+        'agentId': 'cccccccc-dddd-4eee-8fff-000000000000',
+        'entryRevision': '1',
+        'memberKeyGeneration': 1,
+        'agentPublicKey': base64Encode(agent.publicKey),
+        'agentKeySuiteId': 'palladin-xwing-v1',
+        'recipientKeyVersion': 1,
+        'grantEnvelopeRevision': '1',
+        'grantKeyVersion': 1,
+        'approvedFieldIds': [
+          'passkey.algorithm',
+          'passkey.credentialId',
+          'passkey.privateKey',
+          'passkey.rpId',
+          'passkey.userHandle',
+        ],
+        'approvedMethods': methods,
+        'deliveryPolicy': 2,
+      }),
+      secretJson: jsonEncode(template),
+      version: version,
+      nowMs: 0,
+    );
+    final envelope = jsonDecode(build(4)) as Map<String, dynamic>;
+    expect(envelope['fieldIds'], hasLength(5));
+    expect(
+      jsonEncode(envelope),
+      isNot(contains((template['content'] as Map)['privateKey'])),
+    );
+    expect(() => build(3), throwsA(isA<PalladinCryptoException>()));
+    expect(() => build(4, methods: 5), throwsA(isA<PalladinCryptoException>()));
+  });
+
   test('selects the algorithm', () {
     for (final vector in cases('algorithmSelection')) {
       int select() => passkeySelectAlgorithm(
@@ -133,7 +173,14 @@ void main() {
           );
       expect(jsonDecode(project('memberIndex')), vector['memberIndex']);
       expect(jsonDecode(project('agentDiscovery')), vector['agentDiscovery']);
-      expect(jsonDecode(project('grantableFieldIds')), isEmpty);
+      // Only the inject-only signing set of GrantPayload v4 can be offered.
+      expect(
+        (jsonDecode(project('grantableFieldIds')) as List).every(
+          (id) =>
+              (id as String).startsWith('passkey.') && id != 'passkey.username',
+        ),
+        isTrue,
+      );
       for (final kind in [
         'grantPayload',
         'grantPayloadV2',

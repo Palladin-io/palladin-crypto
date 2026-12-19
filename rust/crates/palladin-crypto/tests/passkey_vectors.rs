@@ -123,7 +123,12 @@ fn no_grant_script_or_share_carries_a_passkey() {
     let vectors = vectors();
     let imported = &vectors["memberSecrets"][2]["memberSecret"];
     let secret = plaintext::validated_member_secret(imported).unwrap();
-    assert!(plaintext::list_grantable_field_ids(&secret).is_empty());
+    // Only the v4 signing set is ever offered for a Grant, never a readable passkey field.
+    assert!(
+        plaintext::list_grantable_field_ids(&secret)
+            .iter()
+            .all(|id| plaintext::PASSKEY_GRANT_FIELD_IDS.contains(&id.as_str()))
+    );
     for (id, _) in imported["agentFieldAccess"].as_object().unwrap() {
         let ids = [id.clone()];
         assert!(

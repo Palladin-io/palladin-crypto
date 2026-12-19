@@ -549,6 +549,80 @@ pub fn project_grant_payload_v3(
     project_payload(secret, field_ids, false, PayloadVersion::V3)
 }
 
+/// Every Entry type this core reads and writes, in `EntryType` code order. An Agent runtime checks
+/// that it handles each of them.
+pub const ENTRY_TYPES: [&str; 6] = [
+    "key",
+    "credential",
+    "script",
+    "creditCard",
+    "passkey",
+    "mcp",
+];
+
+/// The only field set of a passkey Grant: what signing needs, nothing an Agent could read.
+pub const PASSKEY_GRANT_FIELD_IDS: [&str; 5] = [
+    "passkey.algorithm",
+    "passkey.credentialId",
+    "passkey.privateKey",
+    "passkey.rpId",
+    "passkey.userHandle",
+];
+pub const PASSKEY_GRANT_PAYLOAD_SCHEMA: &str = "palladin.grant-payload.v4";
+
+/// Whether the agent-access policy of a passkey lets the runtime use it: every signing field is
+/// runtime-only, and the rpId may also be the discovery field it is by default.
+#[must_use]
+pub fn passkey_grant_allowed(secret: &MemberSecret) -> bool {
+    entry_type(secret) == "passkey"
+        && PASSKEY_GRANT_FIELD_IDS.iter().all(|id| {
+            match access(secret).get(*id).and_then(Value::as_str) {
+                Some("onGrantRuntime") => true,
+                Some("discovery") => *id == "passkey.rpId",
+                _ => false,
+            }
+        })
+}
+
+/// GrantPayload v4: the signing material of one passkey for an inject-only Agent Grant. The
+/// Agent runtime signs with it in its own process; the key never reaches the model or the page.
+pub fn project_passkey_grant_payload(
+    secret: &MemberSecret,
+    field_ids: &[String],
+) -> Result<VaultJson, PlaintextError> {
+    if !passkey_grant_allowed(secret) {
+        return Err(PlaintextError::Rule(
+            "The passkey's agent-access policy does not allow runtime signing",
+        ));
+    }
+    if field_ids.len() != PASSKEY_GRANT_FIELD_IDS.len()
+        || field_ids
+            .iter()
+            .zip(PASSKEY_GRANT_FIELD_IDS)
+            .any(|(id, expected)| id != expected)
+    {
+        return Err(PlaintextError::Rule(
+            "A passkey Grant carries exactly the passkey signing fields",
+        ));
+    }
+    let content = &secret.as_value()["content"];
+    let mut passkey = Map::new();
+    for key in [
+        "credentialId",
+        "rpId",
+        "userHandle",
+        "algorithm",
+        "privateKey",
+    ] {
+        passkey.insert(key.into(), content[key].clone());
+    }
+    Ok(VaultJson(json!({
+        "schema": PASSKEY_GRANT_PAYLOAD_SCHEMA,
+        "entryType": "passkey",
+        "passkey": Value::Object(passkey),
+    })))
+}
+
 /// Exact Script refs may project discovery fields, only as runtime values (TOTP as a derived
 /// code), per the script-execution v1 contract.
 pub fn project_script_reference_payload(
@@ -732,6 +806,13 @@ pub fn grant_payload_policy_field_id(entry_type: &str, payload_field_id: &str) -
 #[must_use]
 pub fn list_grantable_field_ids(secret: &MemberSecret) -> Vec<String> {
     let entry_type = entry_type(secret);
+    if entry_type == "passkey" {
+        return if passkey_grant_allowed(secret) {
+            PASSKEY_GRANT_FIELD_IDS.map(str::to_owned).to_vec()
+        } else {
+            Vec::new()
+        };
+    }
     let mut ids: Vec<String> = access(secret)
         .iter()
         .filter(|(id, mode)| {

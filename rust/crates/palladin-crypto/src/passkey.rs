@@ -226,10 +226,23 @@ fn sign_with(
     if secret["entryType"] != "passkey" {
         return Err(PasskeyError::NotAPasskey);
     }
+    sign_content(
+        &secret["content"],
+        expected_rp_id,
+        client_data_hash,
+        randomness,
+    )
+}
+
+fn sign_content(
+    content: &Value,
+    expected_rp_id: &str,
+    client_data_hash: &[u8],
+    randomness: Option<crate::Fixed<'_, 32>>,
+) -> Result<Value, PasskeyError> {
     if client_data_hash.len() != CLIENT_DATA_HASH_BYTES {
         return Err(PasskeyError::InvalidClientDataHash);
     }
-    let content = &secret["content"];
     if content["rpId"] != expected_rp_id {
         return Err(PasskeyError::RpIdMismatch);
     }
@@ -245,6 +258,72 @@ fn sign_with(
         "signature": to_base64_url(&signature),
         "userHandle": content["userHandle"],
     }))
+}
+
+/// The passkey an Agent runtime received through a Grant. It signs assertions and never exposes
+/// its private key; the rpId it signs for comes from the authenticated Grant, not from the page.
+pub struct AgentPasskey(Value);
+
+impl AgentPasskey {
+    /// `content` is authenticated passkey content (Grant payload or MemberSecret) with at least
+    /// `credentialId`, `rpId`, `userHandle`, `algorithm` and `privateKey`.
+    pub(crate) fn from_authenticated_content(content: &Value) -> Result<Self, PasskeyError> {
+        let passkey = Self(json!({
+            "credentialId": content["credentialId"],
+            "rpId": content["rpId"],
+            "userHandle": content["userHandle"],
+            "algorithm": content["algorithm"],
+            "privateKey": content["privateKey"],
+        }));
+        let valid_id = passkey.0["credentialId"]
+            .as_str()
+            .and_then(|id| from_base64_url(id, Some(1023)).ok())
+            .is_some_and(|bytes| bytes.len() >= 16);
+        let valid_handle = match &passkey.0["userHandle"] {
+            Value::Null => true,
+            Value::String(handle) => {
+                from_base64_url(handle, Some(64)).is_ok_and(|bytes| !bytes.is_empty())
+            }
+            _ => false,
+        };
+        if !valid_id
+            || !valid_handle
+            || !passkey.0["rpId"].as_str().is_some_and(is_rp_id)
+            || !has_valid_private_key(&passkey.0)
+        {
+            return Err(PasskeyError::InvalidInput);
+        }
+        Ok(passkey)
+    }
+
+    /// The rpId bound to this passkey by the Grant.
+    #[must_use]
+    pub fn rp_id(&self) -> &str {
+        self.0["rpId"].as_str().unwrap_or_default()
+    }
+
+    /// Signs one assertion like [`sign_assertion`]. `expected_rp_id` is the rpId the runtime
+    /// authorized for the browser-reported origin; another passkey's site fails with
+    /// `rp-id-mismatch`.
+    pub fn sign_assertion(
+        &self,
+        expected_rp_id: &str,
+        client_data_hash: &[u8],
+    ) -> Result<Value, PasskeyError> {
+        sign_content(&self.0, expected_rp_id, client_data_hash, None)
+    }
+}
+
+impl Drop for AgentPasskey {
+    fn drop(&mut self) {
+        zeroize_json(&mut self.0);
+    }
+}
+
+impl std::fmt::Debug for AgentPasskey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("AgentPasskey([REDACTED])")
+    }
 }
 
 /// Checks a PKCS#8 key from an import and returns its COSE algorithm and the canonical PKCS#8

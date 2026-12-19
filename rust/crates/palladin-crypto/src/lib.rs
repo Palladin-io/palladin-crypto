@@ -68,13 +68,14 @@ mod xwing;
 
 pub use envelope::{
     AgentVaultKeyWrapper, AgentVaultKeyWrapperDescriptor, AgentWrappedVaultKey,
-    CredentialEnvelopeContext, DecryptedCredential, EncryptedCredential,
+    CredentialEnvelopeContext, DecryptedCredential, DecryptedPasskey, EncryptedCredential,
     FullCredentialEnvelopeContext, FullScriptMemberSecretContext, GrantEnvelopeBinding,
     GrantEnvelopeDescriptor, GrantEnvelopeScope, MemberSecretBinding, MemberSecretDescriptor,
     MemberSecretEnvelope, VaultEntryKeyDescriptor, VaultEntryKeyEnvelope, VaultKeyBinding,
     WrappedGrantDek, WrappedGrantDekDescriptor, decrypt_credential, decrypt_credential_at,
-    decrypt_full_credential, decrypt_full_credential_at, decrypt_full_script_member_secret,
-    is_valid_grant_field_label, verify_agent_wrapped_vault_key_producer,
+    decrypt_full_credential, decrypt_full_credential_at, decrypt_full_passkey_credential_at,
+    decrypt_full_script_member_secret, decrypt_passkey_credential_at, is_valid_grant_field_label,
+    verify_agent_wrapped_vault_key_producer,
 };
 pub use grant::{
     DecryptedGrantPayload, ExpectedGrantContext, GrantEnvelopeV2, decrypt_grant_payload,
