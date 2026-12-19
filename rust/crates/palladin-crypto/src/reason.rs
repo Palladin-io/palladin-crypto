@@ -1,10 +1,13 @@
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use secrecy::{ExposeSecret, SecretBox};
 use serde::Serialize;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::mcp_objects::McpDocument;
+use crate::vault_plaintext::schema::mcp as schema;
 use crate::{
     AgentSigningIdentity, CryptoError, EnvelopeBinding, EnvelopeDescriptor, EnvelopePurpose,
     EnvelopeScope, PROTOCOL_VERSION, RecipientKeyKind, RecipientPublicKey, VAULT_XCHACHA_V1,
@@ -13,6 +16,8 @@ use crate::{
 
 const ENCRYPTED_REASON_CONTEXT: &str = "PLDNV2SIG:ENCRYPTED-REASON:";
 const MAXIMUM_REASON_PAYLOAD_BYTES: usize = 4_096;
+/// `GrantMethods.Call`, the only method of an MCP access request.
+pub(crate) const MCP_CALL_METHOD: u16 = 8;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,8 +121,40 @@ pub fn encrypt_reason(
     signer: &AgentSigningIdentity,
 ) -> Result<EncryptedReasonEnvelope, CryptoError> {
     let reason = reason.trim();
-    if reason.is_empty()
-        || context.request_revision == 0
+    if reason.is_empty() {
+        return Err(CryptoError::InvalidProfile);
+    }
+    let plaintext = Zeroizing::new(
+        serde_json::to_vec(&ReasonPlaintext { reason })
+            .map_err(|_| CryptoError::InvalidEncoding)?,
+    );
+    encrypt_reason_plaintext(&plaintext, context, signer)
+}
+
+/// The reason of an MCP access request with the tool scope the Agent asks for
+/// (`{ kind, tools? }`). A scope that does not fit the reason limit is `InvalidLength`.
+pub fn seal_mcp_access_reason(
+    reason: &str,
+    mcp_scope: &Value,
+    context: EncryptedReasonContext,
+    signer: &AgentSigningIdentity,
+) -> Result<EncryptedReasonEnvelope, CryptoError> {
+    if context.requested_methods != MCP_CALL_METHOD || signer.hybrid().is_none() {
+        return Err(CryptoError::InvalidProfile);
+    }
+    let document = McpDocument::new(
+        json!({ "reason": reason.trim(), "mcpScope": mcp_scope }),
+        schema::access_reason,
+    )?;
+    encrypt_reason_plaintext(&document.canonical_bytes()?, context, signer)
+}
+
+fn encrypt_reason_plaintext(
+    plaintext: &[u8],
+    context: EncryptedReasonContext,
+    signer: &AgentSigningIdentity,
+) -> Result<EncryptedReasonEnvelope, CryptoError> {
+    if context.request_revision == 0
         || context.reason_key_version == 0
         || context.agent_message_key_version == 0
         || context.member_key_generation == 0
@@ -179,15 +216,11 @@ pub fn encrypt_reason(
     let mut dek_bytes = Zeroizing::new([0_u8; 32]);
     getrandom::fill(dek_bytes.as_mut()).map_err(|_| CryptoError::RandomGenerationFailed)?;
     let dek = SecretBox::new(Box::new(*dek_bytes));
-    let plaintext = Zeroizing::new(
-        serde_json::to_vec(&ReasonPlaintext { reason })
-            .map_err(|_| CryptoError::InvalidEncoding)?,
-    );
     if plaintext.len().saturating_add(16) > MAXIMUM_REASON_PAYLOAD_BYTES {
         return Err(CryptoError::InvalidLength);
     }
     let payload_key = XChaChaVaultSuite::derive_key(dek.expose_secret(), &descriptor)?;
-    let payload = XChaChaVaultSuite::seal(&payload_key, &plaintext, &descriptor_bytes)?;
+    let payload = XChaChaVaultSuite::seal(&payload_key, plaintext, &descriptor_bytes)?;
     let wrapped = wrapper_context.seal(&dek, recipient)?;
     let signing_key = signer.structure_signing_key();
     let transcript = encrypted_reason_signature_transcript(

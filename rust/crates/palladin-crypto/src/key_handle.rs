@@ -26,13 +26,19 @@ pub enum KeyKind {
     ReasonKey,
     /// The organization approver message private key (opens submission DEKs).
     ApproverMessagePrivateKey,
+    /// Encrypts the token state of one MCP Entry.
+    McpStateKey,
+    /// Encrypts the tool catalog of one MCP Entry; every Agent with discovery holds it.
+    McpCatalogKey,
+    /// Encrypts the tool policy and member grant scopes of one MCP Entry.
+    McpPolicyKey,
 }
 
 impl KeyKind {
     /// The key roles a key-wrapper `purpose` (palladin-protocol registry) carries; a facade seals
     /// or opens a handle only when its kind is listed, so no wrapper relabels a key as another
     /// role (for example as the exportable Master Key). DEK purposes the core seals and opens
-    /// itself (grant, Script execution, submission) carry no handle kind.
+    /// itself (grant, Script execution, submission, MCP access) carry no handle kind.
     #[must_use]
     pub fn wrapped_by_purpose(purpose: Option<u64>) -> &'static [KeyKind] {
         match purpose {
@@ -58,6 +64,9 @@ impl KeyKind {
             Self::VaultAgentMessagePrivateKey => "vault-agent-message-private-key",
             Self::ReasonKey => "reason-key",
             Self::ApproverMessagePrivateKey => "approver-message-private-key",
+            Self::McpStateKey => "mcp-state-key",
+            Self::McpCatalogKey => "mcp-catalog-key",
+            Self::McpPolicyKey => "mcp-policy-key",
         }
     }
 
@@ -74,6 +83,9 @@ impl KeyKind {
             Self::VaultAgentMessagePrivateKey,
             Self::ReasonKey,
             Self::ApproverMessagePrivateKey,
+            Self::McpStateKey,
+            Self::McpCatalogKey,
+            Self::McpPolicyKey,
         ]
         .into_iter()
         .find(|kind| kind.name() == name)

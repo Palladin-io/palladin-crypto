@@ -8,6 +8,8 @@ use crate::js_value::defined;
 use super::js::{canonical, is_nfc, js_length, js_sort, js_trim, safe_integer};
 use super::{PlaintextError, sign_in};
 
+pub(crate) mod mcp;
+
 pub const AGENT_FIELD_ACCESS: [&str; 5] = [
     "never",
     "discovery",
@@ -15,8 +17,16 @@ pub const AGENT_FIELD_ACCESS: [&str; 5] = [
     "onGrantDerived",
     "onGrantRuntime",
 ];
-const ENTRY_TYPES: [&str; 5] = ["key", "credential", "script", "creditCard", "passkey"];
-/// A passkey is used by its holder, never read: no GrantPayload version carries one.
+const ENTRY_TYPES: [&str; 6] = [
+    "key",
+    "credential",
+    "script",
+    "creditCard",
+    "passkey",
+    "mcp",
+];
+/// A passkey is used by its holder, never read, and an MCP server is granted only by an McpAccess
+/// package: no GrantPayload version carries either.
 const GRANT_ENTRY_TYPES: [&str; 4] = ["key", "credential", "script", "creditCard"];
 /// What a read reports for an Entry type added after this core was released.
 pub const UNSUPPORTED_ENTRY_TYPE: &str = "unsupported";
@@ -511,6 +521,7 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
             custom_fields(&object["customFields"])
         }
         "passkey" => passkey_content(value),
+        "mcp" => mcp::content(value),
         _ => fail(),
     }
 }
@@ -647,6 +658,19 @@ fn builtin_fields(entry_type: &str) -> &'static [&'static str] {
             "script.refs",
             "notes",
         ],
+        "mcp" => &[
+            "memberLabel",
+            "agentLabel",
+            "description",
+            "icon",
+            "color",
+            "entryType",
+            "mcp.authKind",
+            "mcp.catalogKey",
+            "mcp.connection",
+            "mcp.host",
+            "notes",
+        ],
         "creditCard" => &[
             "memberLabel",
             "agentLabel",
@@ -698,6 +722,8 @@ fn allowed_builtin_access(entry_type: &str, field: &str) -> Option<&'static [&'s
         "credential.totp" => &["never", "onGrantDerived"],
         "script.source" | "script.refs" => &["never", "onGrantRuntime"],
         "script.interpreter" => &["never", "discovery", "onGrantRuntime"],
+        "mcp.authKind" | "mcp.catalogKey" | "mcp.host" => &["never", "discovery"],
+        "mcp.connection" => &["never", "onGrantRuntime"],
         "creditCard.cardholderName"
         | "creditCard.cardNumber"
         | "creditCard.expiryMonth"
@@ -811,6 +837,9 @@ fn assert_policy(secret: &Value) -> Checked {
             return Err(PlaintextError::UnsafeAccess(field.clone()));
         }
     }
+    if entry_type == "mcp" {
+        return mcp::field_access(secret);
+    }
     Ok(())
 }
 
@@ -889,6 +918,7 @@ fn member_index_shape(value: &mut Value) -> Checked {
     color(&object["color"])?;
     nullable(&object["username"], value_any)?;
     nullable(&object["urlDomain"], value_any)?;
+    mcp::member_index(object)?;
     let items = array(&object["customIndex"])?;
     ensure(items.len() <= 20)?;
     items.iter().try_for_each(|item| {
@@ -935,6 +965,7 @@ fn agent_discovery_shape(value: &mut Value) -> Checked {
         nfc_any(&field["id"])?;
         value_any(&field["value"])
     })?;
+    mcp::agent_discovery(object)?;
     match object
         .get_mut("execution")
         .filter(|value| defined(Some(&**value)).is_some())

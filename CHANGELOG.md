@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.21.0-rc.2
+## 0.23.0
 
 ### Added
 
@@ -14,6 +14,62 @@
   refused. Mobile needs no counterpart: it handles Entry plaintext as bytes through the Dart binding.
 - `@palladin/crypto-testing`: `sealEntryPlaintexts` also seals an AgentDiscovery plaintext when
   given `{ agentDiscovery, vaultDiscoveryKey }`.
+
+## 0.22.0
+
+### Added
+
+- **MCP server Entry** (palladin-protocol `contracts/mcp-access/v1`, `contracts/agent-submission/v3`).
+  - Entry type `mcp` in MemberSecret, MemberIndex and AgentDiscovery. No MCP field is grantable
+    through a GrantPayload; AgentDiscovery carries `mcp.authKind`, `mcp.catalogKey`,
+    `mcp.host` and an optional `description` (at most 2048 bytes), with no capability.
+  - Key kinds `mcp-state-key`, `mcp-catalog-key` and `mcp-policy-key`: `generateMcpKeys()` and
+    `mcpKeyHandles(content)`. The policy key seals the tool policy, which an Agent with only discovery
+    can neither read nor forge; it shares `stateKey.version`.
+  - `sealMcpTokenState`/`openMcpTokenState`, `…McpCatalog`, `…McpToolPolicy`, `…McpCatalogProposal`
+    and `…McpGrantScope` (envelope purposes 11-15). The members' scope copy is sealed with the Vault
+    key and names its recipient, expiry and state key version; the core computes the recipient's
+    fingerprint and refuses a copy of another state key version. The expected scope, revision and key version are
+    arguments; a token state of another issuer or another server origin (`mcpServerOrigin`) and a
+    catalog with a foreign `catalogRef` or `toolDigest` are refused. `openApprovedMcpCatalog` also
+    refuses a catalog that differs from what the member approved, even in a shortened text.
+  - `mcpToolRef`, `mcpToolDigest`, `mcpCatalogRef`, `mcpToolAccess` and `mcpScopeIncludes`, so every
+    client derives the same references and the same tool scope.
+  - `listMcpTools`: which tools of raw `tools/list` responses exist for members and Agents. A broken
+    entry is skipped and counted; a repeated name and an incomplete, contradictory or oversized
+    response refuse the list.
+  - `reduceMcpCatalog`: the one size reduction of every catalog, proposal and submission, with the
+    digest of every removed or shortened field in `reduced`; `mcp-catalog-too-large` when nothing
+    fits. `mcpApprovedToolsDigest` for the tool policy and `mcpToolChanged` for the next publication.
+  - `sealMcpAccessPackage` (key-wrapper purpose 11, X-Wing and Ed25519 + ML-DSA-65 only). Every
+    revision is sealed from the current Entry; no operation reads or signs the previous package.
+    The caller chooses the basis. A member's new decision seals revision 1. Every later revision
+    takes the encrypted members' copy and the Vault key: the core opens the copy itself, refuses
+    another recipient (`mcp-recipient-changed`) or an expired copy (`mcp-grant-expired`), and
+    returns the copy for the new revision with the package (`{ package, memberScope }`). In a
+    state key rotation the basis is `rotatedScope` with the replaced MemberSecret, which the sealed
+    one must follow by exactly one rotation; the copy must belong to the replaced revision. No
+    operation takes a plaintext copy, and `sealMcpGrantScope` writes only the copy of revision 1.
+    Only a member's decision names the tool scope: `newDecision` and `scopeChange` take `scope`,
+    while `openedScope` and `rotatedScope` keep the copy's scope and refuse one
+    (`Invalid MCP input scope`).
+  - Server, issuer and resource addresses have one form: exactly `https://`, an authority without
+    `@` or `%`, no backslash; the issuer's authority is ASCII. `auth.resource` must name the server
+    (`mcpResourceMatches`), otherwise every reader refuses with `mcp-resource-mismatch`.
+  - An MCP Entry is never shared: `palladin.entry-share.v1` carries none of its fields.
+  - `mcpCheckMemberSecretSuccessor(previous, next)`: a new revision of an MCP Entry keeps its three keys,
+    or one state key rotation to the next version renews the state and policy keys; otherwise
+    `mcp-keys-changed`. Clients call it before sealing every new revision.
+  - `openMcpAccessReason`: the reason and the requested tool scope of an MCP access request.
+  - `openSubmissionAsApprover` opens payload v3 for `entryType` 5.
+  - Dart: the same operations in `api/mcp.dart`, with JSON text and handles; `mcpOpenObjectAsync` (catalog and
+    proposal only) and `mcpOpenApprovedCatalogAsync` open a large catalog on a Rust worker thread, with the
+    key as a handle.
+  - Rust, for the Agent runtime: `mcp_access::open`, `mcp_objects`, `seal_mcp_access_reason` and
+    `mcp_tool_list`, `build_agent_submission_v3`; `CryptoError::VaultSigningKeyMigrationRequired` and
+    `CryptoError::McpCatalogTooLarge`.
+  - `@palladin/crypto-testing`: `openMcpAccessPackageAsAgent` and `sealMcpAccessReason`;
+    `package:palladin_crypto/test_vectors.dart`: `mcpSealAccessReason` and `mcpOpenAccessPackage`.
 
 ## 0.21.0-rc.1
 

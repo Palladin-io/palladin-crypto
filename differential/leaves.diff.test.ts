@@ -124,10 +124,13 @@ describe('X-Wing and single-use AEAD', () => {
   })
 })
 
+// Registered after the reference was frozen; palladin-protocol's JavaScript reference checks it instead.
+const PURPOSES_AFTER_FREEZE: readonly number[] = [11]
+
 const descriptorArbitrary = fc.record({
   protocolVersion: fc.oneof({ weight: 9, arbitrary: fc.constant(2) }, { weight: 1, arbitrary: fc.integer({ min: 0, max: 3 }) }),
   wrapperSuiteId: fc.constantFrom('palladin-xwing-v1', 'palladin-x25519-sealed-box-v1', 'palladin-other-v1'),
-  purpose: fc.oneof({ weight: 9, arbitrary: fc.integer({ min: 1, max: 10 }) }, { weight: 1, arbitrary: fc.integer({ min: -1, max: 12 }) }),
+  purpose: fc.oneof({ weight: 9, arbitrary: fc.integer({ min: 1, max: 10 }) }, { weight: 1, arbitrary: fc.integer({ min: -1, max: 12 }).filter((purpose) => !PURPOSES_AFTER_FREEZE.includes(purpose)) }),
   scope: fc.record({
     organizationId: uuid, vaultId: uuid, entryId: uuid, grantOrRequestId: uuid, agentId: uuid, memberId: uuid,
   }, { requiredKeys: [] }),
@@ -186,7 +189,7 @@ describe('key-wrapper v1', () => {
   it('sealKey output opens in the other implementation (randomized)', async () => {
     let crossed = 0
     for (const vector of vectors.positive) {
-      if (vector.descriptor.wrapperSuiteId !== 'palladin-xwing-v1') continue
+      if (vector.descriptor.wrapperSuiteId !== 'palladin-xwing-v1' || PURPOSES_AFTER_FREEZE.includes(vector.descriptor.purpose)) continue
       const recipient = recipientOf(vector.recipient)
       const key = hex(vector.wrappedKeyHex)!
       for (let round = 0; round < 10; round++) {
@@ -200,6 +203,7 @@ describe('key-wrapper v1', () => {
 
   it('every shared vector, positive, legacy and negative, has the same outcome', async () => {
     const all = [...vectors.positive, ...vectors.legacy, ...vectors.negative]
+      .filter(({ descriptor }) => !PURPOSES_AFTER_FREEZE.includes(descriptor.purpose))
     for (const vector of all) {
       const recipient = recipientOf(vector.recipient) as never
       const open = await outcomeAsync(() => legacy.openKey(vector.descriptor, vector.encodedSealedKeyPackage, recipient))

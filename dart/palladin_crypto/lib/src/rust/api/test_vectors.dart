@@ -494,6 +494,32 @@ String passkeySignForVectors({
   randomness: randomness,
 );
 
+/// `{ envelope, agentSigningKey }`: an MCP access request sealed to the Vault Agent message key by
+/// a fresh hybrid Agent key, for `mcpOpenAccessReason`.
+String mcpSealAccessReason({
+  required String reason,
+  required String scopeJson,
+  required String contextJson,
+  required List<int> vaultMessagePublicKey,
+}) => RustLib.instance.api.crateApiTestVectorsMcpSealAccessReason(
+  reason: reason,
+  scopeJson: scopeJson,
+  contextJson: contextJson,
+  vaultMessagePublicKey: vaultMessagePublicKey,
+);
+
+/// The payload of an McpAccess package as its Agent opens it, for tests of member clients; a
+/// member app never acts as an Agent. `agent_private_key` is the Agent's X-Wing seed.
+String mcpOpenAccessPackage({
+  required String packageJson,
+  required List<int> agentPrivateKey,
+  required String expectedJson,
+}) => RustLib.instance.api.crateApiTestVectorsMcpOpenAccessPackage(
+  packageJson: packageJson,
+  agentPrivateKey: agentPrivateKey,
+  expectedJson: expectedJson,
+);
+
 /// The submission signed again by the Agent key after a test edited its fields.
 String resignTestAgentSubmission({
   required String submissionJson,

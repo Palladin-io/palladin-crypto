@@ -9,6 +9,7 @@ import 'api/entry_share.dart';
 import 'api/error.dart';
 import 'api/handle.dart';
 import 'api/identity.dart';
+import 'api/mcp.dart';
 import 'api/passkey.dart';
 import 'api/plaintext.dart';
 import 'api/primitives.dart';
@@ -222,6 +223,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_i_32(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
   KeyPairBytes dco_decode_key_pair_bytes(dynamic raw);
@@ -479,6 +483,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
   KeyPairBytes sse_decode_key_pair_bytes(SseDeserializer deserializer);
@@ -780,6 +787,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
   void sse_encode_key_pair_bytes(KeyPairBytes self, SseSerializer serializer);

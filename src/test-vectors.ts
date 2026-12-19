@@ -17,6 +17,8 @@ import { AgentSubmissionCryptoError, type AgentSubmissionErrorCode } from './app
 import { decodeCreatedPasskey, decodePasskeyAssertion, passkeyError, type CreatedPasskey, type CreatePasskeyInput, type PasskeyAssertion } from './passkey'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { ExtensionConnectError, type ExtensionConnectErrorCode } from './extension-connect'
+import type { McpAccessPackageV1, McpEntryScope, McpKeyValues, McpScope } from './mcp'
+import type { EncryptedReasonContract } from './reason-protocol'
 
 // No import of the X-Wing suite modules: tests mock them and load this module from the mock.
 const keyWrapperError = (kind: string, detail: string): Error | undefined =>
@@ -137,6 +139,51 @@ export function openScriptExecutionPackageAsAgent(
     toCoreJson({ ...expected, ...(vaultSigningPublicKey instanceof Uint8Array ? { vaultSigningPublicKey: base64Url(vaultSigningPublicKey) } : {}) }),
   ))
   return decodeOpenedScriptPackage(output)
+}
+
+/** What the Agent knows about the access it asked for, outside the package. */
+export interface McpAccessExpectedContext {
+  organizationId: string
+  vaultId: string
+  mcpEntryId: string
+  grantId: string
+  agentId: string
+  agentAccessEpoch: number
+  mcpRevision: string
+  packageRevision: string
+  recipientAgentKeyVersion: number
+  vaultSigningPublication: SigningKeyPublication
+}
+
+export interface McpAccessPayloadV1 extends McpKeyValues {
+  schema: 'palladin.mcp-access-payload.v1'
+  binding: Record<string, unknown>
+  scope: McpScope
+  server: { url: string, host: string }
+  auth: Record<string, unknown>
+  extraHeaders: { name: string, value: string }[]
+  signInEntryId: string | null
+}
+
+/** An McpAccess package as the recipient Agent opens it. */
+export function openMcpAccessPackageAsAgent(
+  accessPackage: McpAccessPackageV1,
+  agentPrivateKey: Uint8Array,
+  expected: McpAccessExpectedContext,
+): McpAccessPayloadV1 {
+  return JSON.parse(call((vectors) => vectors.mcpOpenAccessPackage(toCoreJson(accessPackage), agentPrivateKey, toCoreJson(expected)))) as McpAccessPayloadV1
+}
+
+/** An MCP access reason from a fresh hybrid Agent key, sealed to the Vault Agent message key. */
+export function sealMcpAccessReason(
+  reason: string,
+  scope: McpScope,
+  context: McpEntryScope & { grantId: string, agentId: string, memberKeyGeneration: number, agentMessageKeyVersion: number },
+  vaultMessagePublicKey: Uint8Array,
+): { envelope: EncryptedReasonContract, agentSigningKey: SigningKeyPublication } {
+  return JSON.parse(call((vectors) => vectors.mcpSealAccessReason(reason, toCoreJson(scope), toCoreJson(context), vaultMessagePublicKey))) as {
+    envelope: EncryptedReasonContract, agentSigningKey: SigningKeyPublication
+  }
 }
 
 /** The bindings the agent expects for one delivery-bound GRANULAR Grant envelope. */
@@ -281,7 +328,7 @@ export interface BuildAgentSubmissionInput {
   agentId: string
   /** Transport values: 1 new, 2 update. */
   submissionKind: number
-  /** Transport values: 0 Key, 1 Credential. */
+  /** Transport values: 0 Key, 1 Credential, 5 MCP server (payload v3). */
   entryType: number
   target: Record<string, unknown>
   /** The organization's approver manifest whose message key receives the DEK. */

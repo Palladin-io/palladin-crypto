@@ -132,12 +132,14 @@ fn validate(payload: &Value, identity: &SubmissionIdentity) -> Result<(), Submis
             &["username", "password", "url", "notes", "customFields"]
         }
         SubmissionEntryType::Key => &["value", "url", "notes", "customFields"],
+        SubmissionEntryType::Mcp => return Err(SubmissionError::UnsupportedEntryType),
     };
     check_fields(content, &[], fields)?;
     if identity.kind() == SubmissionKind::New {
         let required: &[&str] = match identity.entry_type {
             SubmissionEntryType::Credential => &["username", "password"],
             SubmissionEntryType::Key => &["value"],
+            SubmissionEntryType::Mcp => return Err(SubmissionError::UnsupportedEntryType),
         };
         for key in required {
             payload_string(
@@ -283,23 +285,7 @@ pub fn build_agent_submission_v2(
     if plaintext.len() > PAYLOAD_PLAINTEXT_MAX_BYTES {
         return Err(SubmissionError::InvalidInput);
     }
-    let mut dek = Zeroizing::new([0_u8; 32]);
-    let mut nonce = [0_u8; NONCE_BYTES];
-    getrandom::fill(dek.as_mut()).map_err(|_| SubmissionError::RandomGenerationFailed)?;
-    getrandom::fill(&mut nonce).map_err(|_| SubmissionError::RandomGenerationFailed)?;
-    let dek = SecretBox::new(Box::new(*dek));
-    let encoded_payload = encrypt_payload(&context.identity, &dek, &nonce, plaintext.as_slice())?;
-    seal_revision(
-        context.identity.clone(),
-        encoded_payload,
-        &dek,
-        1,
-        context.agent_access_epoch,
-        context.agent_key_version,
-        context.agent_encryption_key,
-        context.agent_signing,
-        context.approver,
-    )
+    seal_first_revision(context, &plaintext)
 }
 
 pub fn open_agent_submission_v2(
