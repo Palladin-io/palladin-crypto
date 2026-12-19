@@ -26,7 +26,7 @@ describe('public Protocol 2 API', () => {
     for (const name of ['openQrSignInMaterialHandle', 'openVaultProjectionHandle', 'openMemberVaultKeyHandle',
       'openVaultDerivedKey', 'openVaultSigningKey', 'sealVaultDerivedKey', 'openEntryKey', 'sealEntryKey',
       'generateAgentMessageKeyPair', 'generateVaultSigningKey', 'parseScriptReferencePayload', 'openAccountPrivateKeyHandle',
-      'resealCurrentCanonicalEntry', 'openHistoricalMemberSecret']) {
+      'resealCurrentCanonicalEntry', 'openHistoricalMemberSecret', 'resealUnsupportedEntryForRotation']) {
       expect(publicApi).toHaveProperty(name)
     }
     for (const name of ['sealGeneratorHistory', 'openGeneratorHistory', 'generateAccountKeyPairHandle']) {
