@@ -12,7 +12,7 @@ export interface EntryShareField {
 export interface EntryShareSnapshot {
   schema: 'palladin.entry-share.v1'
   title: string
-  entryType: 'key' | 'credential' | 'script' | 'creditCard'
+  entryType: 'key' | 'credential' | 'script' | 'creditCard' | 'passkey'
   fields: EntryShareField[]
 }
 

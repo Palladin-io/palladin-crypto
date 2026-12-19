@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.26.0
+
+### Added
+
+- `palladin.entry-share.v1` carries a whole passkey (`entryType: "passkey"`, `docs/passkeys.md`):
+  `entryShareFields` and `createEntryShareSnapshot` share every passkey field, and a snapshot
+  without the credential ID, rpId, account, algorithm (`-7` or `-49`) or private key is refused.
+  Releases before this one refuse such a snapshot. MCP servers stay unshareable.
+- `passkeyFromEntryShare(snapshot)`: the passkey content of a received share for the recipient's own
+  copy. Dart has no counterpart yet (mobile sharing, CVT-862).
+
 ## 0.25.0
 
 ### Added

@@ -37,9 +37,19 @@ MemberIndex carries the account in `username` and the rpId in `urlDomain`. Agent
 only `inject` and may show `passkey.rpId` and `passkey.username`.
 
 A passkey is used, never read: `onGrantValue` is refused for every field, and GrantPayload v1-v3,
-Script references, the ordinary FULL-grant credential delivery and `palladin.entry-share.v1`
-refuse the type. `passkey.fido2Extensions` is `never`, and its access entry exists exactly when the
-field does.
+Script references and the ordinary FULL-grant credential delivery refuse the type.
+`passkey.fido2Extensions` is `never`, and its access entry exists exactly when the field does.
+
+## Sharing
+
+A member shares a passkey whole through `palladin.entry-share.v1` (`entryType: "passkey"`): the
+recipient gets a copy of the same key, which revoking the link does not take back. The snapshot
+carries `passkey.credentialId`, `passkey.rpId`, `passkey.username`, `passkey.algorithm` (`"-7"` or
+`"-49"`) and `passkey.privateKey` (concealed), all required, and `passkey.rpName`,
+`passkey.userHandle`, `passkey.userDisplayName`, `passkey.createdAt` and `passkey.fido2Extensions`
+(canonical JSON object) when the passkey has them, plus description, notes and custom fields as for
+other types. `passkeyFromEntryShare` returns the passkey content for the recipient's own copy;
+encoding that MemberSecret checks the key.
 
 ## Agent signing
 

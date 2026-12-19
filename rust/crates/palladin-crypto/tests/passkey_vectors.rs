@@ -119,7 +119,7 @@ fn invalid_member_secrets_are_refused_without_their_values() {
 }
 
 #[test]
-fn no_grant_script_or_share_carries_a_passkey() {
+fn no_grant_or_script_carries_a_passkey_and_a_share_carries_it_whole() {
     let vectors = vectors();
     let imported = &vectors["memberSecrets"][2]["memberSecret"];
     let secret = plaintext::validated_member_secret(imported).unwrap();
@@ -170,8 +170,10 @@ fn no_grant_script_or_share_carries_a_passkey() {
             }
         }
     }
+    // The share carries the whole passkey; the custom TOTP field without a value stays out.
     let shared = entry_share::share_fields(imported);
-    assert_eq!(shared, json!({ "fields": [], "unsupported": [] }));
+    assert_eq!(shared["fields"].as_array().map(Vec::len), Some(9));
+    assert_eq!(shared["unsupported"].as_array().map(Vec::len), Some(1));
     assert!(entry_share::create_snapshot(imported).is_err());
     assert!(
         entry_share::snapshot_json(&json!({

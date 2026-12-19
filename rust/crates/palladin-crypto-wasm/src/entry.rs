@@ -1252,6 +1252,13 @@ pub fn entry_share_fields(secret_json: &str) -> String {
     entry_share::share_fields(&json(secret_json)).to_string()
 }
 
+#[wasm_bindgen(js_name = passkeyFromEntryShare)]
+pub fn passkey_from_entry_share(snapshot_json: &str) -> Result<String, JsError> {
+    entry_share::passkey_from_share(&json(snapshot_json))
+        .map(|value| value.to_string())
+        .map_err(core_error)
+}
+
 #[wasm_bindgen(js_name = createEntryShareSnapshot)]
 pub fn create_entry_share_snapshot(secret_json: &str) -> Result<String, JsError> {
     entry_share::create_snapshot(&json(secret_json))
