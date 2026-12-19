@@ -6,12 +6,13 @@ use chacha20poly1305::{
 use ed25519_dalek::{Signer, SigningKey};
 use palladin_crypto::{
     AgentEncryptionKeys, AgentEntrySubmission, AgentSigningAuthority, AgentSigningIdentity,
-    Ed25519Identity, EncryptionIdentity, EnvelopeScope, OrganizationApproverManifest,
-    PinnedApproverTrust, RecipientKeyKind, RecipientPublicKey, SubmissionAuthority,
-    SubmissionBuildContext, SubmissionContent, SubmissionEntryType, SubmissionError,
-    SubmissionIdentity, SubmissionRecipient, SubmissionTarget, WrapperContext, WrapperPurpose,
-    X25519Identity, build_agent_submission, compute_key_fingerprint, open_agent_submission,
-    open_sealed_box, rewrap_agent_submission, verify_approver_manifest_chain, verify_rewrap,
+    Ed25519Identity, EncryptionIdentity, EnvelopeScope, HybridSigningIdentity,
+    OrganizationApproverManifest, PinnedApproverTrust, RecipientKeyKind, RecipientPublicKey,
+    SubmissionAuthority, SubmissionBuildContext, SubmissionContent, SubmissionEntryType,
+    SubmissionError, SubmissionIdentity, SubmissionRecipient, SubmissionTarget, WrapperContext,
+    WrapperPurpose, WrapperSuite, X25519Identity, build_agent_submission,
+    build_agent_submission_v3, compute_key_fingerprint, open_agent_submission, open_sealed_box,
+    rewrap_agent_submission, verify_approver_manifest_chain, verify_rewrap,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
@@ -1889,5 +1890,110 @@ fn successor_approver_manifest_publishes_its_message_key_suite() {
         )),
         "invalid-field",
         "an X-Wing key length under the legacy suite",
+    );
+}
+
+#[test]
+fn an_mcp_proposal_builds_for_the_approver_only_with_a_hybrid_agent_key() {
+    let v3: Value = serde_json::from_slice(include_bytes!(
+        "../../../../vectors/protocol/agent-submission/v3/fixture.json"
+    ))
+    .unwrap();
+    let vector = &v3["positive"][1];
+    let content = vector["payload"]["content"].clone();
+    let fixture = fixture();
+    let approver_key = [11_u8; 32];
+    let approver =
+        EncryptionIdentity::from_suite_private_key(WrapperSuite::XWingV1, approver_key.to_vec())
+            .unwrap();
+    let pin = PinnedApproverTrust {
+        message_public_key: approver.recipient_public_key(),
+        ..verify_chain(
+            &fixture,
+            &fixture["approverManifests"].as_array().unwrap()[..1],
+        )
+        .unwrap()
+    };
+    let agent = EncryptionIdentity::generate().unwrap();
+    let ed25519 = || Ed25519Identity::from_seed(vec![3; 32]).unwrap();
+    let hybrid = HybridSigningIdentity::generate().unwrap();
+    let publication = hybrid.publication();
+    let signing = AgentSigningIdentity::new(ed25519(), Some(hybrid));
+    let frozen = AgentSigningIdentity::new(ed25519(), None);
+    let identity = SubmissionIdentity {
+        organization_id: organization(&fixture),
+        submission_id: Uuid::from_u128(0x1111_2222_4333_8444_9555_6666_7777_8888),
+        agent_id: uuid(&fixture["context"]["agentId"]),
+        entry_type: SubmissionEntryType::Mcp,
+        target: SubmissionTarget::New {
+            suggested_vault_id: None,
+        },
+    };
+    let build = |identity: &SubmissionIdentity, signing: &AgentSigningIdentity, content: Value| {
+        build_agent_submission_v3(
+            &SubmissionBuildContext {
+                identity: identity.clone(),
+                agent_access_epoch: 4,
+                agent_key_version: 3,
+                agent_encryption_key: &agent.recipient_public_key(),
+                agent_signing: signing,
+                approver: &pin,
+            },
+            "Synthetic server",
+            None,
+            content,
+        )
+    };
+    let built = build(&identity, &signing, content.clone()).expect("build");
+    let opened = palladin_crypto::approver_submission::open_submission_as_approver(
+        &built.to_value(),
+        &json!({
+            "organizationId": identity.organization_id.to_string(),
+            "submissionId": identity.submission_id.to_string(),
+            "agentId": identity.agent_id.to_string(),
+            "agentSigningKey": publication,
+        }),
+        &palladin_crypto::approver_submission::ApproverKeys {
+            key_version: &json!(pin.key_version),
+            message_public_key: approver.public_key(),
+            message_private_key: &approver_key,
+            message_key_fingerprint: &json!(b64(&pin.message_key_fingerprint())),
+            message_key_suite_id: Some("palladin-xwing-v1"),
+        },
+    )
+    .expect("open");
+    assert_eq!(opened["content"], content);
+
+    assert_eq!(
+        build(&identity, &frozen, content.clone()).err(),
+        Some(SubmissionError::KeyMigrationPending)
+    );
+    let mut invalid = content.clone();
+    invalid.as_object_mut().unwrap().remove("apiKey");
+    assert_eq!(
+        build(&identity, &signing, invalid).err(),
+        Some(SubmissionError::InvalidField)
+    );
+    let mut oversized = content.clone();
+    let tools = (0..70).map(|index| {
+        json!({
+            "name": format!("t{index}"), "title": null, "description": "", "inputSchema": null,
+            "outputSchema": null, "annotations": { "note": "x".repeat(4000) },
+        })
+    });
+    let listed = json!({ "tools": tools.collect::<Value>(), "skippedToolCount": 0 });
+    oversized["catalog"]["tools"] =
+        palladin_crypto::mcp_objects::reduce_catalog(&listed, 1_000_000).unwrap();
+    assert_eq!(
+        build(&identity, &signing, oversized).err(),
+        Some(SubmissionError::FieldTooLarge)
+    );
+    let key = SubmissionIdentity {
+        entry_type: SubmissionEntryType::Key,
+        ..identity
+    };
+    assert_eq!(
+        build(&key, &signing, content).err(),
+        Some(SubmissionError::UnsupportedEntryType)
     );
 }

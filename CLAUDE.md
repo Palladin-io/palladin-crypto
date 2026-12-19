@@ -112,6 +112,7 @@ src/
   no Dart crypto implementations. Deterministic seals (`package:palladin_crypto/test_vectors.dart`)
   exist only in that host test build; app builds never enable `test-vectors`.
 - `npm run test:differential` - the removal gate.
+  `mcp-access.diff.test.ts` compares the MCP rules with the vendored palladin-protocol reference on generated inputs.
 - Public npm releases come from signed GitHub release tags through npm trusted
   publishing with provenance. The browser extension consumes the reviewed
   registry release; remaining consumer cutovers are still coordinated. Consumers

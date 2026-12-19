@@ -141,9 +141,11 @@ impl WrapperSuite {
     }
 
     const fn allows_purpose(self, purpose: WrapperPurpose) -> bool {
-        // The read-only suite keeps purposes 1..=9; only the active suite wraps hybrid roots.
-        !matches!(purpose, WrapperPurpose::ApproverHybridSigningSeedRoot)
-            || matches!(self, Self::XWingV1)
+        // The read-only suite keeps purposes 1..=9; later purposes exist only in the active suite.
+        !matches!(
+            purpose,
+            WrapperPurpose::ApproverHybridSigningSeedRoot | WrapperPurpose::McpAccessDek
+        ) || matches!(self, Self::XWingV1)
     }
 
     /// Suite fingerprint of an authenticated recipient public key.
@@ -182,6 +184,7 @@ pub enum WrapperPurpose {
     ApproverMessagePrivateKey = 8,
     ApproverSigningPrivateKey = 9,
     ApproverHybridSigningSeedRoot = 10,
+    McpAccessDek = 11,
 }
 
 impl WrapperPurpose {
@@ -197,6 +200,7 @@ impl WrapperPurpose {
             8 => Self::ApproverMessagePrivateKey,
             9 => Self::ApproverSigningPrivateKey,
             10 => Self::ApproverHybridSigningSeedRoot,
+            11 => Self::McpAccessDek,
             _ => return Err(WrapperError::UnsupportedPurpose),
         })
     }
@@ -239,7 +243,7 @@ impl WrapperPurpose {
                 member_key_generation: Forbidden,
                 parent_descriptor_hash: Forbidden,
             },
-            Self::ScriptExecutionDek => PurposeRule {
+            Self::ScriptExecutionDek | Self::McpAccessDek => PurposeRule {
                 scope: ENTRY_AGENT,
                 recipient_key_kinds: &[AgentEncryption],
                 member_key_generation: Forbidden,
@@ -1130,7 +1134,7 @@ mod tests {
             );
             checked += 1;
         }
-        assert_eq!(checked, 11);
+        assert_eq!(checked, 12);
     }
 
     #[cfg(feature = "test-vectors")]

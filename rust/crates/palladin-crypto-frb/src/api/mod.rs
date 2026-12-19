@@ -4,6 +4,7 @@ pub mod entry_share;
 pub mod error;
 pub mod handle;
 pub mod identity;
+pub mod mcp;
 pub mod passkey;
 pub mod plaintext;
 pub mod primitives;

@@ -37,6 +37,8 @@ link key.
 - **Grants, reasons, approver submissions and Script execution packages.**
 - **Passkeys** — `createPasskey`, `signPasskeyAssertion` and key import for the `passkey` Entry
   type (ML-DSA-65 and ES256). Origin checks are the caller's duty: [docs/passkeys.md](docs/passkeys.md).
+- **MCP server Entries.** Encrypted token state, tool catalog and tool policy, keyed tool
+  references, and the Vault-signed McpAccess package (mcp-access v1).
 - **Account recovery challenge** — `openAccountRecoveryChallenge` (v1) and
   `openAccountRecoveryChallengeV2` (X-Wing) return the `recoveryProof` secret.
 - **TOTP and generators** — RFC 6238 (`generateTotp`, `parseOtpauthUri`), `generatePassword`,

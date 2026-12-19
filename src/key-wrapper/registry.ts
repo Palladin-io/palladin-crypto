@@ -20,7 +20,7 @@ export function isKeyWrapperSuiteId(value: unknown): value is KeyWrapperSuiteId 
 export type KeyWrapperSuiteStatus = 'active' | 'read-only' | 'retired'
 
 const LEGACY_PURPOSES = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const
-const XWING_PURPOSES = [...LEGACY_PURPOSES, 10] as const
+const XWING_PURPOSES = [...LEGACY_PURPOSES, 10, 11] as const
 
 export const KEY_WRAPPER_SUITES: Readonly<Record<KeyWrapperSuiteId, {
   readonly status: KeyWrapperSuiteStatus
@@ -77,6 +77,7 @@ export const KEY_WRAPPER_PURPOSE = {
   approverMessagePrivateKey: 8,
   approverSigningPrivateKey: 9,
   approverHybridSigningSeedRoot: 10,
+  mcpAccessDek: 11,
 } as const
 
 export type KeyWrapperPurpose = (typeof KEY_WRAPPER_PURPOSE)[keyof typeof KEY_WRAPPER_PURPOSE]
@@ -103,6 +104,7 @@ export const PURPOSE_RULES: Readonly<Record<KeyWrapperPurpose, PurposeRule>> = O
   8: { scopeBitmap: 33, recipientKeyKinds: [memberEncryption], memberKeyGeneration: 'forbidden', parentDescriptorHash: 'forbidden' },
   9: { scopeBitmap: 33, recipientKeyKinds: [memberEncryption], memberKeyGeneration: 'forbidden', parentDescriptorHash: 'forbidden' },
   10: { scopeBitmap: 33, recipientKeyKinds: [memberEncryption], memberKeyGeneration: 'forbidden', parentDescriptorHash: 'forbidden' },
+  11: { scopeBitmap: 31, recipientKeyKinds: [agentEncryption], memberKeyGeneration: 'forbidden', parentDescriptorHash: 'required' },
 })
 
 export const KEY_WRAPPER_ERROR_CODES = [

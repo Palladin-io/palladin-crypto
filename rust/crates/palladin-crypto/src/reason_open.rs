@@ -9,10 +9,13 @@ use crate::canonical_aad::{self, JsError};
 use crate::encoding::{from_base64, from_base64_url, to_base64_url};
 use crate::js_value::{defined, strict_equal};
 use crate::key_wrapper_api::{self, RecipientPublication};
+use crate::mcp_objects::McpDocument;
+use crate::reason::MCP_CALL_METHOD;
 use crate::signature_suite_api;
 use crate::vault_entry::{
     assert_envelope_scope, derive_vault_subkey, descriptor_model, open_vault_envelope,
 };
+use crate::vault_plaintext::schema::mcp as schema;
 
 const MAX_ENCODED_SUITE_PAYLOAD_BYTES: usize = 1024 * 1024;
 const MAX_SEALED_KEY_PACKAGE_BYTES: usize = 1168;
@@ -217,6 +220,61 @@ pub fn open(
     agent_signing: &Value,
     expected: &Value,
 ) -> Result<Zeroizing<String>, JsError> {
+    let plaintext = open_plaintext(envelope, private_keys, vault_key, agent_signing, expected)?;
+    let decoded: Value = std::str::from_utf8(&plaintext)
+        .ok()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .ok_or_else(invalid_plaintext)?;
+    let reason = decoded
+        .as_object()
+        .filter(|object| object.len() == 1)
+        .and_then(|object| object.get("reason"))
+        .and_then(Value::as_str)
+        .filter(|reason| !reason.is_empty() && reason.encode_utf16().count() <= 4096)
+        .ok_or_else(invalid_plaintext)?;
+    Ok(Zeroizing::new(reason.to_owned()))
+}
+
+/// The `{ reason, mcpScope }` of an MCP access request, with the checks of [`open`]. The
+/// request must ask for exactly the `Call` method, in the Agent's hybrid signature format.
+pub fn open_mcp_access(
+    envelope: &Value,
+    private_keys: &[Value],
+    vault_key: &[u8],
+    agent_signing: &Value,
+    expected: &Value,
+) -> Result<McpDocument, JsError> {
+    if envelope.pointer("/descriptor/binding/requestedMethods") != Some(&json!(MCP_CALL_METHOD))
+        || defined(envelope.get("signatureSuiteId")).is_none_or(Value::is_null)
+    {
+        return Err(error("Encrypted reason is not an MCP access request"));
+    }
+    let plaintext = open_plaintext(envelope, private_keys, vault_key, agent_signing, expected)?;
+    parse_mcp_access(&plaintext)
+}
+
+/// What a writer can seal, so the reader enforces the same limit: 4096 bytes with the AEAD tag.
+/// An ordinary reason keeps its own released limit.
+const MAX_MCP_ACCESS_PLAINTEXT_BYTES: usize = 4080;
+
+fn parse_mcp_access(plaintext: &[u8]) -> Result<McpDocument, JsError> {
+    if plaintext.len() > MAX_MCP_ACCESS_PLAINTEXT_BYTES {
+        return Err(invalid_plaintext());
+    }
+    McpDocument::parse(plaintext, schema::access_reason).map_err(|_| invalid_plaintext())
+}
+
+fn invalid_plaintext() -> JsError {
+    error("Encrypted reason plaintext contract is invalid")
+}
+
+fn open_plaintext(
+    envelope: &Value,
+    private_keys: &[Value],
+    vault_key: &[u8],
+    agent_signing: &Value,
+    expected: &Value,
+) -> Result<Zeroizing<Vec<u8>>, JsError> {
     let descriptor = envelope.get("descriptor").unwrap_or(&Value::Null);
     let expect = |field: &str| {
         expected
@@ -398,22 +456,10 @@ pub fn open(
     }
     let payload_key = derive_vault_subkey(reason_dek.as_slice(), &payload_context)?;
     let plaintext = open_vault_envelope(envelope, payload_key.as_slice(), Some(&extension))?;
-    let invalid = || error("Encrypted reason plaintext contract is invalid");
     if plaintext.is_empty() || plaintext.len() > 4096 {
-        return Err(invalid());
+        return Err(invalid_plaintext());
     }
-    let decoded: Value = std::str::from_utf8(&plaintext)
-        .ok()
-        .and_then(|text| serde_json::from_str(text).ok())
-        .ok_or_else(invalid)?;
-    let reason = decoded
-        .as_object()
-        .filter(|object| object.len() == 1)
-        .and_then(|object| object.get("reason"))
-        .and_then(Value::as_str)
-        .filter(|reason| !reason.is_empty() && reason.encode_utf16().count() <= 4096)
-        .ok_or_else(invalid)?;
-    Ok(Zeroizing::new(reason.to_owned()))
+    Ok(plaintext)
 }
 
 fn strip_undefined(value: &mut Value) {
@@ -425,6 +471,17 @@ fn strip_undefined(value: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_mcp_access_reason_is_read_up_to_the_limit_of_its_writer() {
+        let document = |bytes: usize| {
+            let text =
+                |reason: &str| format!(r#"{{"mcpScope":{{"kind":"all"}},"reason":"{reason}"}}"#);
+            text(&"x".repeat(bytes - text("").len()))
+        };
+        assert!(parse_mcp_access(document(4080).as_bytes()).is_ok());
+        assert!(parse_mcp_access(document(4081).as_bytes()).is_err());
+    }
 
     #[test]
     fn hybrid_transcript_carries_the_signing_key_before_the_descriptor() {

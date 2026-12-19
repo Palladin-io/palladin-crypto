@@ -1,0 +1,227 @@
+{
+  "contract": "palladin-mcp-access",
+  "contractVersion": 1,
+  "status": "active",
+  "protocolVersion": 2,
+  "canonicalJson": "RFC8785",
+  "summary": "The MCP server Entry: encrypted token state, tool catalog, tool policy, catalog proposal and member grant scope, and the Vault-signed McpAccess package that gives one Agent one MCP server.",
+  "enums": {
+    "EntryType": { "id": 5, "name": "mcp", "reserved": [{ "id": 4, "name": "passkey" }] },
+    "GrantMethods": { "id": 8, "name": "call" },
+    "AgentSubmissionEntryType": { "id": 5, "name": "mcp" },
+    "unknownValues": "reject"
+  },
+  "suites": {
+    "envelopes": "palladin-vault-xchacha-v1",
+    "packageDekWrapper": "palladin-xwing-v1",
+    "packageSignature": "palladin-ed25519-mldsa65-v1",
+    "agentSignature": "palladin-ed25519-mldsa65-v1",
+    "rejected": {
+      "palladin-x25519-sealed-box-v1": "never wraps an MCP package DEK; an Agent with an X25519 key receives key-migration-pending",
+      "palladin-ed25519-v1": "never signs an MCP package; a Vault with an Ed25519 signing key receives vault-signing-key-migration-required"
+    }
+  },
+  "keys": {
+    "McpStateKey": { "bytes": 32, "handleKind": "mcp-state-key", "version": "u32 from 1, rotated when a grant ends", "holders": ["vault members", "FULL", "McpAccess"] },
+    "McpCatalogKey": { "bytes": 32, "handleKind": "mcp-catalog-key", "version": "constant 1", "holders": ["vault members", "FULL", "McpAccess", "every Agent with discovery of the Vault"] },
+    "McpPolicyKey": { "bytes": 32, "handleKind": "mcp-policy-key", "version": "stateKey.version; always rotated together with McpStateKey", "holders": ["vault members", "FULL", "McpAccess"], "neverIn": ["AgentDiscovery", "Agent submission"], "protects": "the tool policy only" },
+    "VaultKey": { "use": "purpose 15, the members' copy of a grant scope; an Agent with McpAccess has no Vault key and cannot forge it", "version": "the Vault key version of the member's own opened Vault key envelope" },
+    "generation": "three independent random values, by the member client that creates, imports or approves the Entry; independent of VK, VDK and EntryDEK"
+  },
+  "envelopePurposes": [
+    { "id": 11, "name": "mcpTokenState", "key": "McpStateKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "stateRevision", "keyVersion": "stateKey.version of the opened MemberSecret or package", "plaintextBytes": 65536, "schema": "palladin.mcp-token-state.v1" },
+    { "id": 12, "name": "mcpCatalog", "key": "McpCatalogKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "catalogRevision", "keyVersion": 1, "plaintextBytes": 1000000, "schema": "palladin.mcp-catalog.v1" },
+    { "id": 13, "name": "mcpToolPolicy", "key": "McpPolicyKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "policyRevision", "keyVersion": "stateKey.version of the opened MemberSecret or package", "plaintextBytes": 262144, "schema": "palladin.mcp-tool-policy.v1" },
+    { "id": 14, "name": "mcpCatalogProposal", "key": "McpCatalogKey", "scope": ["organization", "vault", "entry"], "resourceRevision": "baseCatalogRevision + 1", "keyVersion": 1, "plaintextBytes": 1000000, "schema": "palladin.mcp-catalog.v1" },
+    { "id": 15, "name": "mcpGrantScope", "key": "VaultKey", "scope": ["organization", "vault", "entry", "grantOrRequest"], "resourceRevision": "packageRevision", "keyVersion": "the Vault key version of the member's own opened Vault key envelope, never this envelope or the response next to it", "plaintextBytes": 262144, "schema": "palladin.mcp-grant-scope.v1" }
+  ],
+  "envelopeEncoding": {
+    "normative": "this section and the encodings in fixture.json; the older PLDNV2AD and PLDNV2HK encodings of contracts/vault-v2 do not apply to these envelopes",
+    "integers": "unsigned, big-endian, of the stated size",
+    "aad": [
+      { "field": "magic", "bytes": "8", "value": "ASCII PLDNENV2" },
+      { "field": "protocolVersion", "bytes": "2", "value": "u16, 2" },
+      { "field": "cryptoSuiteId", "bytes": "2 + n", "value": "u16 length n, then n ASCII bytes" },
+      { "field": "purpose", "bytes": "2", "value": "u16, the purpose id" },
+      { "field": "scopeBitmap", "bytes": "2", "value": "u16, the sum of the bits of the scope members the purpose has" },
+      { "field": "scope", "bytes": "16 each", "value": "the UUID of every scope member whose bit is set, in ascending bit order, as 16 bytes in RFC 9562 network order" },
+      { "field": "resourceRevision", "bytes": "8", "value": "u64" },
+      { "field": "keyVersion", "bytes": "4", "value": "u32" },
+      { "field": "memberKeyGeneration", "bytes": "1 or 5", "value": "0x00 when absent, else 0x01 and a u32; absent for purposes 11 to 15" },
+      { "field": "binding", "bytes": "0 for purposes 11 to 15", "value": "nothing is written for an empty binding" }
+    ],
+    "kdfInfo": "the same bytes with two differences: the magic is ASCII PLDNKDF2, and resourceRevision and binding are left out",
+    "scopeBits": [
+      { "bit": 1, "name": "organization" }, { "bit": 2, "name": "vault" }, { "bit": 4, "name": "entry" },
+      { "bit": 8, "name": "grantOrRequest" }, { "bit": 16, "name": "agent" }, { "bit": 32, "name": "member" }
+    ],
+    "absentValues": "a scope member the purpose does not have has no bit and no bytes; there is no placeholder",
+    "keyDerivation": "payloadKey = HKDF-SHA256(ikm = the 32-byte key of the purpose, salt = empty, info = kdfInfo, L = 32)",
+    "encryption": "XChaCha20-Poly1305 with payloadKey, a random 24-byte nonce and aad",
+    "payload": "encodedSuitePayload = base64url(nonce[24] || ciphertext || tag[16])",
+    "httpDescriptor": "{ protocolVersion, cryptoSuiteId, purpose, scope, resourceRevision, keyVersion, binding: {} }; the purpose is its name and resourceRevision a decimal string"
+  },
+  "expectedValueSources": {
+    "organizationId, vaultId, entryId": "caller token or profile, and the request route",
+    "stateRevision": "the field next to the envelope, which keeps the last written revision after resetConnection deletes the state; a writer seals the next one, or 1 when it is null; a reader rejects a revision lower than one it has seen in this session",
+    "catalogRevision, policyRevision, baseCatalogRevision": "the field next to the envelope",
+    "stateKeyVersion, also for the policy and inside the grant scope": "stateKey.version of the opened MemberSecret or package, never the envelope; a grant scope copy with any other stateKeyVersion is refused",
+    "keyVersion of the grant scope": "the Vault key version of the member's own opened Vault key envelope",
+    "grantId": "the grant row",
+    "packageRevision": "the grant row; for an Agent the field next to the package in the access response, and the runtime rejects a revision lower than one it has accepted",
+    "approvedCatalog": "with autoApproveToolChanges false the recomputed catalogRef and approvedToolsDigest must equal the values in the opened policy; both are expected inputs of a separate opening operation, which fails when one is missing"
+  },
+  "domains": {
+    "packageAad": "PLDNMCPAAD1",
+    "packageSignature": "PLDNV2SIG:MCP-ACCESS-PACKAGE:",
+    "referenceKey": "PLDNMCPREF1",
+    "toolRef": "PLDNMCPTOOL1",
+    "toolDigest": "PLDNMCPDEF1",
+    "definitionField": "PLDNMCPFLD1",
+    "definition": "PLDNMCPDFN1",
+    "approvedTools": "PLDNMCPAPR1",
+    "catalogRef": "PLDNMCPCAT1"
+  },
+  "references": {
+    "refKey": "HKDF-SHA256(ikm = McpCatalogKey, salt = empty, info = PLDNMCPREF1 || organizationId[16] || vaultId[16] || entryId[16], L = 32)",
+    "toolRef": "base64url(HMAC-SHA256(refKey, PLDNMCPTOOL1 || utf8(name))[0..16])",
+    "toolDigest": "base64url(HMAC-SHA256(refKey, PLDNMCPDEF1 || definitionDigest[32]))",
+    "fieldDigest": "SHA-256(PLDNMCPFLD1 || u8(i) || RFC8785(value)); i = 1 name, 2 title, 3 description, 4 inputSchema, 5 outputSchema, 6 annotations",
+    "definitionDigest": "SHA-256(PLDNMCPDFN1 || fieldDigest(1) || ... || fieldDigest(6)); never stored",
+    "approvedToolsDigest": "base64url(SHA-256(PLDNMCPAPR1 || RFC8785(catalog tools without change)))",
+    "catalogRef": "base64url(HMAC-SHA256(refKey, PLDNMCPCAT1 || RFC8785([{name,toolDigest}...])))",
+    "absentDefinitionMembers": "null; an absent or null description is the empty string, because the catalog stores description as a string",
+    "unknownDefinitionMembers": "ignored by the listing, which selects the six members",
+    "digestInput": "always the full definition received from the MCP server, before any size reduction",
+    "numbers": "the IEEE 754 value, as JSON.parse in ECMAScript reads it"
+  },
+  "plaintext": {
+    "rules": "RFC 8785, closed objects, lowercase UUIDs, u64 as decimal strings, unpadded base64url with one encoding per value; secret values byte for byte without normalization",
+    "reader": "every decrypted plaintext of purposes 11 to 15, of a package and of a submission v3 is read in one way: valid UTF-8 without a byte order mark, no unpaired surrogate in a value or a key, and exactly the RFC 8785 bytes of its value, so a repeated key, a space, another number form or a number outside IEEE 754 is refused",
+    "values": {
+      "uuid": "RFC 9562 text in lowercase; the version digit is 1 to 8 and the variant digit 8, 9, a or b",
+      "revision": "every revision is a u64 from 1 to 18446744073709551615 as a decimal string without a leading zero",
+      "version": "every version and epoch is a JSON integer from 1 to 4294967295",
+      "count": "skippedToolCount is a JSON integer from 0 to 4294967295",
+      "nonEmpty": "every text member this contract names has at least one character, except notes, auth.prefix, an extraHeaders value and the title and description of a tool",
+      "headerValue": "extraHeaders value, auth.prefix, the API key and accessToken: no control character except the tab U+0009, so U+0000 to U+0008, U+000A to U+001F and U+007F to U+009F are refused. Other characters are allowed, also outside ASCII",
+      "scopeToken": "RFC 6749: one or more of U+0021, U+0023 to U+005B and U+005D to U+007E"
+    },
+    "documentDepth": 127,
+    "instants": "RFC 3339 in UTC in one form, YYYY-MM-DDTHH:MM:SS[.f]Z: an existing calendar day, hours 00 to 23, minutes and seconds 00 to 59, f with 1 to 6 digits and no trailing zero. 24:00:00 and a leap second (60) are refused",
+    "structuralText": "the members of textUtf16Units, URLs, hosts, scopes and the discovery description are in NFC; every text of an MCP server is kept as sent",
+    "textUtf16Units": { "accountLabel": 256, "tokenEndpointAuthMethod": 64, "protocolVersion": 64 },
+    "memberSecretContent": {
+      "schema": "palladin.member-secret.v1",
+      "entryType": "mcp",
+      "requiredFields": ["server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId", "notes", "customFields"],
+      "server": { "requiredFields": ["url", "host"], "urlUtf8Bytes": 2048, "hostBytes": 253, "urlRefusedCodePoints": ["0000-0020", "0023", "005C", "007F-00A0", "1680", "2000-200A", "2028", "2029", "202F", "205F", "3000", "FEFF"], "url": "absolute https in NFC, without userinfo, fragment or any code point of urlRefusedCodePoints. It is exactly https:// in any letter case, then the authority up to the first / or ? or the end; the authority is not empty and contains neither @ nor %. @ and % elsewhere are allowed", "host": "the ASCII host the URL standard (WHATWG) gives for url, at most hostBytes. The host passes the UTS 46 processing of that standard, with CheckBidi and CheckJoiners, so an xn-- label that does not decode is refused. Not an IP literal, localhost, .local or .internal. The stored host equals it exactly" },
+      "auth": {
+        "oauth": { "requiredFields": ["kind", "issuer", "resource", "scopes", "preRegisteredClient", "subject", "accountLabel"], "issuer": "the rules of server.url; its authority is plain ASCII, so an international name is in its xn-- form", "resource": "the rules of server.url; it must match the server, see resource", "scopes": "values.scopeToken, strictly ascending; may be an empty array", "preRegisteredClient": "null or { clientId, clientSecret, tokenEndpointAuthMethod }" },
+        "header": { "requiredFields": ["kind", "headerName", "prefix", "keyEntryId"], "keyEntryId": "a key Entry of the same Vault" }
+      },
+      "extraHeaders": { "members": "{ name, value }, in any order", "maximum": 16, "name": "RFC 9110 token, unique without regard to case", "forbiddenNames": ["Host", "Accept", "Cookie", "Connection", "Transfer-Encoding", "Origin"], "forbiddenPrefixes": ["Content-", "Mcp-"], "forbiddenWithOauth": ["Authorization"], "forbiddenWithHeaderAuth": "auth.headerName", "alsoForAuthHeaderName": "the same forbidden names and prefixes; Authorization is allowed", "comparison": "ASCII case-insensitive" },
+      "stateKey": ["version", "value"],
+      "catalogKey": ["value"],
+      "policyKey": ["value"],
+      "notes": "null or a text, which may be empty",
+      "agentFieldAccess": { "mcp.host": ["never", "discovery"], "mcp.authKind": ["never", "discovery"], "mcp.catalogKey": ["never", "discovery"], "mcp.connection": ["never", "onGrantRuntime"], "notes": ["never"], "description": ["never", "discovery"], "custom fields": ["never"], "rule": "the three discovery fields follow discoverable; no MCP field is grantable through GrantPayload" }
+    },
+    "resource": {
+      "documents": "MemberSecret content, submission content and McpAccess package payload with auth.kind oauth, when sealing and when opening",
+      "rule": "U is server.url with a lower-case scheme and its authority without :port replaced by server.host; the port stays as written. R is auth.resource with scheme and host in ASCII lower case. A path of exactly / without a query counts as empty in both. Accepted only when R equals U or R equals the server origin, compared as text, with no other normalization",
+      "failure": "mcp-resource-mismatch"
+    },
+    "memberIndex": { "entryType": "mcp", "urlDomain": "server.host", "username": null },
+    "agentDiscovery": { "entryType": "mcp", "capabilities": [], "fields": ["mcp.authKind", "mcp.catalogKey", "mcp.host"], "optionalFields": { "description": "present exactly when its access is discovery and it is not empty" }, "descriptionUtf8Bytes": 2048, "host": "under the rules of memberSecretContent.server.host", "order": "strictly ascending by id" },
+    "tokenState": { "schema": "palladin.mcp-token-state.v1", "requiredFields": ["schema", "issuer", "serverOrigin", "clientId", "clientSecret", "accessToken", "accessTokenExpiresAt", "refreshToken", "refreshTokenExpiresAt", "obtainedAt", "scopes", "subject"], "issuer": "must equal MemberSecret.auth.issuer; issuer and resource follow the rules of server.url", "serverOrigin": "the origin of the server.url used at sign-in: https://host[:port], lowercase ASCII host, no default port, no trailing slash. It must equal the origin of server.url in the opened package, MemberSecret or submission before any use; both are expected inputs of the opening" },
+    "listing": {
+      "input": "the raw JSON texts of the JSON-RPC responses to tools/list, one per page, never parsed values",
+      "output": "{ tools, skippedToolCount }; tools in the order of the server, each with exactly the six definition members",
+      "users": "the runtime, every member client and every producer of a catalog; nobody filters or measures tools on their own",
+      "responseBytes": 8388608,
+      "maximumResponses": 100,
+      "toolBytes": 262144,
+      "sizes": "UTF-8 bytes; responseBytes is the sum of all responses and is checked before any parsing; toolBytes is the sum of the raw values of the six members of one entry, checked before they are parsed",
+      "listErrors": ["no response", "a response without exactly one result.tools array", "an error member other than null, also next to a result", "a resultType other than complete", "a nextCursor other than null in the last response, or one that is not a string in an earlier response", "a repeated result, error, tools, resultType or nextCursor key", "one readable name in two entries, checked before anything is skipped and also for names outside namePattern; every name key of an entry counts"],
+      "ignored": "members of an entry other than the six",
+      "skipped": ["an entry that is not an object", "a repeated definition member, or a repeated key inside one", "a name outside namePattern", "members over toolBytes", "a title or description that is neither a string nor null", "a schema or annotations that are neither an object nor null", "a member that cannot be read: more than readableDepth levels, an unpaired surrogate or a number outside IEEE 754", "annotations over annotationsBytes in RFC 8785 or over maximumDepth"],
+      "readableDepth": 124,
+      "tooLarge": "over responseBytes or maximumResponses, or more than maximumTools after skipping, is mcp-catalog-too-large; a client that stops paging at a limit reports the same and never passes on a part of the list",
+      "skippedToolCount": "u32, shown to the member; in neither catalogRef nor approvedToolsDigest"
+    },
+    "catalog": {
+      "schema": "palladin.mcp-catalog.v1",
+      "requiredFields": ["schema", "catalogRef", "protocolVersion", "tools", "skippedToolCount", "removedTools"],
+      "toolFields": ["name", "title", "description", "inputSchema", "outputSchema", "annotations", "toolDigest", "reduced", "change"],
+      "order": "strictly ascending UTF-8 bytes of name",
+      "change": "null, or { kind, at }: kind is added or changed, at is an instant",
+      "removedTools": "[{ name, at }] in any order; name follows namePattern, at is an instant",
+      "maximumTools": 1000,
+      "maximumRemovedTools": 500,
+      "namePattern": "^[A-Za-z0-9_.-]{1,128}$",
+      "titleUtf8Bytes": 256,
+      "descriptionUtf8Bytes": 8192,
+      "annotationsBytes": 4096,
+      "maximumDepth": 64,
+      "depth": "nested objects and arrays; the schema itself is level 1. It also applies to annotations",
+      "reduced": {
+        "allowedFields": ["title", "description", "inputSchema", "outputSchema"],
+        "value": "null, or a non-empty object with the base64url fieldDigest of the full value of exactly the removed or shortened fields",
+        "nullDigest": "a listed digest must not be the fieldDigest of null for that field",
+        "storedValue": "a reduced schema is null; a reduced text ends with U+2026"
+      },
+      "digestCheck": "a writer and a reader recompute every toolDigest, from the value of a full field and from the listed digest of a reduced one",
+      "unverifiedText": "shortened text has no proof of its own; approvedToolsDigest protects it in approval mode and toolChanged detects it on the next publication. A client shows it as shortened and unverified",
+      "toolChanged": "the definition digest differs, or a reduced text is not exactly what the reduction makes from the current full text at one of its limits: 256 for the title; 8192, 512 or 128 for the description",
+      "reduction": {
+        "input": "the result of the listing and maxBytes, the limit for the RFC 8785 bytes of the returned tools array; a producer of purpose 12 or 14 also subtracts 128 bytes per tool",
+        "output": "{ name, title, description, inputSchema, outputSchema, annotations, reduced }, ascending by name",
+        "always": "titles over 256 bytes and descriptions over 8192 bytes are shortened; a schema over maximumDepth is dropped",
+        "steps": ["drop every outputSchema", "drop every inputSchema", "shorten descriptions to 512 bytes", "shorten descriptions to 128 bytes"],
+        "stepRule": "each step applies to every tool; stop after the first step that fits",
+        "shortenedText": "the longest prefix of whole Unicode scalar values that fits together with a final U+2026",
+        "failure": "mcp-catalog-too-large; a runtime then offers no tool of the server, also in automatic mode"
+      }
+    },
+    "toolPolicy": { "schema": "palladin.mcp-tool-policy.v1", "requiredFields": ["schema", "autoApproveToolChanges", "agentsCanReconnect", "approvedCatalogRef", "approvedToolsDigest", "classifications"], "approvedCatalogRef, approvedToolsDigest": "both required when autoApproveToolChanges is false, both null otherwise", "classifications": "[{ tool, access }], strictly ascending UTF-8 bytes of tool; tool follows catalog.namePattern", "access": ["read", "write", "destructive"] },
+    "grantScope": {
+      "schema": "palladin.mcp-grant-scope.v1", "requiredFields": ["schema", "kind", "recipient", "expiresAt", "stateKeyVersion"], "kind": ["all", "readOnly", "readWrite", "selected"], "maximumTools": 1000, "tools": "1 to maximumTools, strictly ascending UTF-8 bytes, present only for selected",
+      "recipient": { "fields": ["agentId", "agentAccessEpoch", "agentKeyVersion", "agentKeyFingerprint"], "meaning": "the Agent and the key the member granted: agentId, agentAccessEpoch, recipientAgentKeyVersion and recipientAgentKeyFingerprint of the package. The fingerprint is the key-wrapper fingerprint of key kind 1; the producer computes it from the public key it seals to and never takes it from its caller" },
+      "expiresAt": "always present: an instant, or null when the access does not expire",
+      "stateKeyVersion": "the stateKey.version of the MemberSecret the copy was made with",
+      "packageScope": "the scope inside a package and an access reason is { kind, tools } without these fields",
+      "reseal": "a package is sealed either for a new decision of a member or from an opened copy, never without that choice. From a copy, the producer refuses another agentId, agentAccessEpoch, key version or computed fingerprint (mcp-recipient-changed) and a copy whose expiresAt is not after the current time of the device (mcp-grant-expired); nothing is sealed then"
+    },
+    "accessReason": {
+      "requiredFields": ["reason", "mcpScope"],
+      "reason": "non-empty; a writer removes leading and trailing whitespace, a reader does not check it",
+      "reasonUtf16Units": 4096,
+      "mcpScope": "{ kind, tools } under the rules of grantScope, without schema",
+      "plaintextBytes": 4080,
+      "plaintextBytesBoundTo": "writer and reader",
+      "requestedMethods": 8,
+      "envelope": "the encryptedReason envelope of agent-structure-signatures/v1: purpose 9 with a random 32-byte reason key in place of a Vault key, scope organization, vault, entry, grantOrRequest and agent, memberKeyGeneration present. Its binding bytes are u16 length and ASCII of wrapperSuiteId, u32 recipientKeyVersion, recipientKeyFingerprint[32], u16 requestedMethods. The rest of envelopeEncoding applies",
+      "plainReasonReaders": "a reader of an ordinary reason refuses this plaintext, and a reader of this one refuses other requestedMethods"
+    }
+  },
+  "package": {
+    "maximumCiphertextContainerBytes": 1048576,
+    "transportFields": ["contractVersion", "organizationId", "vaultId", "mcpEntryId", "grantId", "agentId", "agentAccessEpoch", "mcpRevision", "packageRevision", "scopeKind", "scopes", "recipientAgentKeyVersion", "recipientAgentKeyFingerprint", "wrapperSuiteId", "encodedPackageCiphertext", "vaultSigningKeyVersion", "vaultSigningKeyFingerprint", "signatureSuiteId", "producerSignature"],
+    "scopes": { "fields": ["entryId", "entryRevision", "isMcp"], "count": "1 or 2, strictly ascending by the lowercase entryId text, exactly one isMcp; the other is keyEntryId" },
+    "transportAad": "RFC8785(transportFields without encodedPackageCiphertext, vaultSigningKeyVersion, vaultSigningKeyFingerprint, signatureSuiteId, producerSignature)",
+    "dek": { "bytes": 32, "perPackageRevision": true, "wrapperPurpose": 11, "resourceRevision": "packageRevision", "wrappedKeyVersion": 1, "recipientKeyKind": 1, "scope": "organization, vault, entry = mcpEntryId, grantOrRequest = grantId and agent", "memberKeyGeneration": "absent", "parentDescriptorHash": "SHA-256(PLDNMCPAAD1 || transportAad)", "context": "encoded as in contracts/key-wrapper/v1" },
+    "payloadEncryption": "XChaCha20-Poly1305 with the package DEK itself, without key derivation, a random 24-byte nonce and the UTF-8 bytes of transportAad; encodedSuitePayload = base64url(nonce[24] || ciphertext || tag[16])",
+    "containerEncoding": "encodedPackageCiphertext = base64url(RFC8785(container)); its decoded size is checked against maximumCiphertextContainerBytes before it is parsed",
+    "container": { "schema": "palladin.mcp-access-ciphertext.v1", "requiredFields": ["schema", "contractVersion", "packageRevision", "encodedSealedPackageDek", "encodedSuitePayload"] },
+    "payload": { "schema": "palladin.mcp-access-payload.v1", "requiredFields": ["schema", "binding", "scope", "server", "auth", "extraHeaders", "stateKey", "catalogKey", "policyKey", "signInEntryId"], "bindingFields": ["organizationId", "vaultId", "mcpEntryId", "mcpRevision", "grantId", "agentId", "agentAccessEpoch", "packageRevision", "scopes"], "headerAuth": "adds secret, the key.value of the revision named in scopes", "mutableGrantLifecycleInsideCiphertext": "forbidden" },
+    "signature": { "signedBytes": "PLDNV2SIG:MCP-ACCESS-PACKAGE: || u16be(2) || RFC8785(package without producerSignature)", "key": "pinned Vault signing key publication, key kind 3; signature and fingerprint as in contracts/signature-suite/v1" },
+    "verificationOrder": ["shape", "signature", "fields equal the request context", "package DEK", "payload", "binding and scopeKind equal the transport"],
+    "nextRevision": "every package is sealed from the current MemberSecret, Key and member grant scope with a new DEK: the first at packageRevision 1, each next one at the current packageRevision + 1, also after a signing key rotation. The previous package is never read and never signed again"
+  },
+  "classification": {
+    "order": ["member classification", "readOnlyHint true is read", "destructiveHint true is destructive", "destructiveHint false is write", "readOnlyHint false is destructive", "otherwise unknown"],
+    "invalidInput": "annotations that do not parse or are not an object, and a member classification other than read, write or destructive, are errors and not unknown",
+    "scopes": { "all": ["read", "write", "destructive", "unknown"], "readOnly": ["read"], "readWrite": ["read", "write", "unknown"], "selected": "exact case-sensitive names" }
+  }
+}

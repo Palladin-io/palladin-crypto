@@ -398,8 +398,9 @@ pub fn share_fields(source: &Value) -> Value {
     };
     let content = &source["content"];
     match source["entryType"].as_str() {
-        // palladin.entry-share.v1 has no passkey; part of one is not shareable either.
-        Some("passkey") => return json!({ "fields": [], "unsupported": [] }),
+        // palladin.entry-share.v1 has neither a passkey nor an MCP server, and no part of one is
+        // shareable: an MCP server's OAuth session belongs to one account.
+        Some("passkey" | "mcp") => return json!({ "fields": [], "unsupported": [] }),
         Some("credential") => {
             add("credential.username", &content["username"], "text", "");
             add("credential.password", &content["password"], "concealed", "");

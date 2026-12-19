@@ -34,10 +34,12 @@ package's own core and never mix with `@palladin/crypto` handles:
 |--------|---------|
 | `generateAgentKeyPair(keySuiteId?)` | A fresh agent encryption key pair |
 | `openScriptExecutionPackageAsAgent(package, agent, expected)` | A Script execution package as the recipient agent opens it |
+| `openMcpAccessPackageAsAgent(package, agentPrivateKey, expected)` | An McpAccess package as the recipient agent opens it |
+| `sealMcpAccessReason(reason, scope, context, vaultMessagePublicKey)` | An MCP access request from a fresh Agent signing key, for `openMcpAccessReason` |
 | `openGrantEnvelopeAsAgent(envelope, agent, expected)` | The GrantPayload bytes of a delivery-bound Grant envelope |
 | `openAgentDiscoveryAsAgent(envelope, { wrappedVdk, agent, expected })` | An Entry's AgentDiscovery: the Vault Discovery key wrapped to the agent (key-wrapper purpose 2, recipient kind 1) is unwrapped against `expected`, or the key bytes are given directly |
 | `sealEntryPlaintexts(coordinates, { memberIndex, memberSecret }, vaultKey)` | Entry envelopes of any plaintext, e.g. an Entry of a future type |
-| `buildAgentSubmission(input)` | An entry submission to the approvers of a manifest, from fresh Agent keys; the content is sealed without the contract rules |
+| `buildAgentSubmission(input)` | An entry submission to the approvers of a manifest, from fresh Agent keys; the content is sealed without the contract rules; `entryType` 5 uses payload v3 |
 | `resignAgentSubmission(submission, agentSigningSecret)` | The submission signed again after a test changed its fields |
 
 The module embeds its own core and initializes it on first use; it does not need `init()`.

@@ -11,7 +11,9 @@ use crate::canonical_aad::JsError;
 use crate::encoding::to_base64_url;
 use crate::key_handle::{KeyKind, SecretKey};
 use crate::key_wrapper_api::{self, KeyWrapperCode, RecipientPublication};
+use crate::submission::payload_shape_v3;
 use crate::vault_object;
+use crate::vault_plaintext::js::zeroize_json;
 
 const CONTRACT_VERSION: f64 = 1.0;
 const PROTOCOL_VERSION: f64 = 2.0;
@@ -43,6 +45,7 @@ const APPROVER_SIGNING_KEY_KIND: u64 = 7;
 const AEAD_NONCE_BYTES: usize = 24;
 const AEAD_TAG_BYTES: usize = 16;
 const PAYLOAD_PLAINTEXT_BYTES: usize = 32_768;
+const MCP_PAYLOAD_PLAINTEXT_BYTES: usize = 262_144;
 const TRANSPORT_FIELDS: [&str; 20] = [
     "schema",
     "contractVersion",
@@ -234,6 +237,7 @@ fn entry_type_name(entry_type: Option<f64>) -> Option<&'static str> {
     match entry_type {
         Some(0.0) => Some("key"),
         Some(1.0) => Some("credential"),
+        Some(5.0) => Some("mcp"),
         _ => None,
     }
 }
@@ -333,8 +337,11 @@ pub fn assert_submission_transport_shape(submission: &Value) -> Result<(), JsErr
     let Some(kind) = kind.filter(|kind| text(target.get("kind")) == Some(*kind)) else {
         return Err(fail("invalid-target"));
     };
-    if entry_type_name(non_negative_integer(object.get("entryType"))).is_none() {
-        return Err(fail("unsupported-entry-type"));
+    match entry_type_name(non_negative_integer(object.get("entryType"))) {
+        Some("mcp") if !hybrid => return Err(fail("unsupported-entry-type")),
+        Some("mcp") if kind != "new" => return Err(fail("invalid-target")),
+        Some(_) => {}
+        None => return Err(fail("unsupported-entry-type")),
     }
     let (required, optional): (&[&str], &[&str]) = if kind == "new" {
         (&["kind"], &["suggestedVaultId"])
@@ -633,7 +640,13 @@ fn decrypt_payload(submission: &Value, dek: &[u8]) -> Result<Value, JsError> {
         "payload-auth-failed",
         None,
     )?;
-    if sealed.len() > AEAD_NONCE_BYTES + AEAD_TAG_BYTES + PAYLOAD_PLAINTEXT_BYTES {
+    let mcp = entry_type_name(number(submission.get("entryType"))) == Some("mcp");
+    let maximum = if mcp {
+        MCP_PAYLOAD_PLAINTEXT_BYTES
+    } else {
+        PAYLOAD_PLAINTEXT_BYTES
+    };
+    if sealed.len() > AEAD_NONCE_BYTES + AEAD_TAG_BYTES + maximum {
         return Err(fail("field-too-large"));
     }
     let identity = submission_identity(submission);
@@ -648,19 +661,35 @@ fn decrypt_payload(submission: &Value, dek: &[u8]) -> Result<Value, JsError> {
         )
         .map_err(|_| fail("payload-auth-failed"))?,
     );
-    let payload: Value = serde_json::from_slice(&plaintext).map_err(|_| fail("invalid-field"))?;
-    assert_payload_shape(&payload)?;
+    if mcp {
+        crate::mcp_objects::json_text::check(&plaintext).map_err(|_| fail("invalid-field"))?;
+    }
+    let mut payload: Value =
+        serde_json::from_slice(&plaintext).map_err(|_| fail("invalid-field"))?;
+    let valid = if mcp {
+        assert_payload_v3(&payload, &plaintext)
+    } else {
+        assert_payload_shape(&payload)
+    };
+    valid
+        .and_then(|()| assert_payload_identity(&payload, &identity))
+        .inspect_err(|_| zeroize_json(&mut payload))?;
+    Ok(payload)
+}
+
+fn assert_payload_identity(payload: &Value, identity: &Value) -> Result<(), JsError> {
     let same = match (
         vault_object::canonical_json(&payload["identity"]),
-        vault_object::canonical_json(&identity),
+        vault_object::canonical_json(identity),
     ) {
         (Ok(left), Ok(right)) => left == right,
         _ => false,
     };
-    if !same {
-        return Err(fail("identity-mismatch"));
+    if same {
+        Ok(())
+    } else {
+        Err(fail("identity-mismatch"))
     }
-    Ok(payload)
 }
 
 fn payload_text(value: &Value, maximum: usize, allow_empty: bool) -> bool {
@@ -698,6 +727,17 @@ fn content_limit(field: &str) -> usize {
     }
 }
 
+fn assert_payload_v3(payload: &Value, plaintext: &[u8]) -> Result<(), JsError> {
+    payload_shape_v3(payload).map_err(|code| fail(code.code()))?;
+    let canonical = crate::mcp_objects::canonical(payload).map_err(|_| fail("invalid-field"))?;
+    if canonical.as_slice() == plaintext {
+        Ok(())
+    } else {
+        Err(fail("invalid-field"))
+    }
+}
+
+/// Payload v1 and v2, which exist only for Key and Credential.
 fn assert_payload_shape(payload: &Value) -> Result<(), JsError> {
     let object = object(payload)?;
     if text(object.get("schema")) == Some(PAYLOAD_SCHEMA_V2) {
@@ -732,7 +772,7 @@ fn assert_payload_shape(payload: &Value) -> Result<(), JsError> {
         assert_payload_string(label, 256)?;
     }
     let entry_type = entry_type_name(number(identity.get("entryType")));
-    let (Some(kind), Some(entry_type)) = (kind, entry_type) else {
+    let (Some(kind), Some(entry_type @ ("key" | "credential"))) = (kind, entry_type) else {
         return Err(fail("unsupported-entry-type"));
     };
     let (required, optional): (&[&str], &[&str]) = match (kind, entry_type) {

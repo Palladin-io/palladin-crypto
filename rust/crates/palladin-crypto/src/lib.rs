@@ -25,6 +25,11 @@ pub mod key_handle;
 mod key_wrapper;
 pub mod key_wrapper_api;
 mod manifest;
+pub mod mcp_access;
+pub mod mcp_access_producer;
+pub mod mcp_json;
+pub mod mcp_objects;
+pub mod mcp_tool_list;
 pub mod member_search_index;
 mod pairing;
 pub mod passkey;
@@ -103,7 +108,7 @@ pub use pairing::{
 pub use reason::{
     EncryptedReasonBinding, EncryptedReasonContext, EncryptedReasonDescriptor,
     EncryptedReasonEnvelope, EncryptedReasonScope, ReasonWrapperDescriptor, WrappedReasonDek,
-    encrypt_reason, encrypted_reason_signature_transcript,
+    encrypt_reason, encrypted_reason_signature_transcript, seal_mcp_access_reason,
 };
 pub use runtime_totp::validate_runtime_totp_source;
 pub use script_execution::{
@@ -126,8 +131,9 @@ pub use submission::{
     SubmissionContentV2, SubmissionCustomFieldV2, SubmissionEntryType, SubmissionError,
     SubmissionIdentity, SubmissionKind, SubmissionRecipient, SubmissionTarget,
     approver_reintroduction_candidate, build_agent_submission, build_agent_submission_v2,
-    open_agent_submission, open_agent_submission_v2, reintroduce_approver_manifest,
-    rewrap_agent_submission, verify_approver_manifest_chain, verify_rewrap,
+    build_agent_submission_v3, open_agent_submission, open_agent_submission_v2,
+    reintroduce_approver_manifest, rewrap_agent_submission, verify_approver_manifest_chain,
+    verify_rewrap,
 };
 pub use suite::{
     CryptoSuiteRegistry, EncodedSuitePayload, EnvelopeBinding, EnvelopeDescriptor, EnvelopePurpose,
@@ -191,6 +197,25 @@ pub enum CryptoError {
     /// key before anything is sealed to it.
     #[error("key-migration-pending")]
     KeyMigrationPending,
+    /// The MCP catalog does not fit even after every reduction step.
+    #[error("mcp-catalog-too-large")]
+    McpCatalogTooLarge,
+    /// The OAuth `resource` of an MCP server names another service.
+    #[error("mcp-resource-mismatch")]
+    McpResourceMismatch,
+    /// An opened scope copy names another Agent or key than the package would be sealed to.
+    #[error("mcp-recipient-changed")]
+    McpRecipientChanged,
+    /// An opened scope copy has expired; nothing is sealed from it.
+    #[error("mcp-grant-expired")]
+    McpGrantExpired,
+    /// A new revision of an MCP Entry changes its keys other than by one state key rotation.
+    #[error("mcp-keys-changed")]
+    McpKeysChanged,
+    /// The Vault still signs with a frozen Ed25519 key; a Member client must migrate it before
+    /// it can sign a format that has no Ed25519 form.
+    #[error("vault-signing-key-migration-required")]
+    VaultSigningKeyMigrationRequired,
 }
 
 /// Strict Ed25519 verification shared by every protocol: canonical encodings, no small-order
@@ -335,6 +360,16 @@ impl<const N: usize> Fixed<'_, N> {
 #[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
 #[cfg_attr(feature = "test-vectors", doc = "```no_run")]
 #[doc = "let _ = palladin_crypto::vault_v2_protocol::encrypt_vault_envelope_with_nonce;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::mcp_objects::seal_object_with_nonce;"]
+#[doc = "```"]
+///
+#[cfg_attr(not(feature = "test-vectors"), doc = "```compile_fail")]
+#[cfg_attr(feature = "test-vectors", doc = "```no_run")]
+#[doc = "let _ = palladin_crypto::mcp_access_producer::seal_package_with_randomness;"]
 #[doc = "```"]
 #[doc(hidden)]
 pub mod test_vectors_gate {}
