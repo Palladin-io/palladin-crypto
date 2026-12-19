@@ -1,6 +1,6 @@
 name: palladin_crypto
 description: Palladin's zero-knowledge client crypto core (Rust) for Flutter, via flutter_rust_bridge.
-version: 0.21.0-rc.1
+version: 0.22.0-rc.1
 repository: https://github.com/Palladin-io/palladin-crypto
 publish_to: none
 
