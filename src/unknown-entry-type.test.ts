@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import fixture from '../vectors/local/unknown-entry-type-v1/vectors.json'
 import * as plaintext from './current-vault-plaintext'
-import { openCurrentMemberSecret, openMemberIndex, resealUnsupportedEntryForDeletion, resealUnsupportedEntryForRotation } from './entry-protocol'
+import mcpFixture from '../vectors/protocol/mcp-access/v1/fixture.json'
+import { openCurrentMemberSecret, openMemberIndex, resealCurrentCanonicalEntry, resealUnsupportedEntryForDeletion, resealUnsupportedEntryForRotation, sealCurrentCanonicalEntry } from './entry-protocol'
+import { openEntryKey } from './vault-keys'
 import { randomBytes } from './sodium'
 import { sealEntryPlaintexts } from './test-vectors'
 import { importKey, openVaultEnvelope, sealVaultEnvelope } from './testing/legacy/bytes'
@@ -160,5 +162,23 @@ describe('an Entry of an unknown type in a Vault-key rotation', () => {
     await expect(reseal(target, envelopes, { ...handles, current: other.handles.current })).rejects.toThrow()
     await expect(reseal(target, envelopes, { ...handles, current: { ...handles.current, vaultDiscoveryKey: other.handles.current.vaultDiscoveryKey } })).rejects.toThrow()
     await expect(reseal(target, envelopes, { ...handles, target: { ...handles.target, vaultKey: handles.current.vaultDiscoveryKey } })).rejects.toThrow()
+  })
+  it('treats an MCP server Entry as a known type: the unread reseal refuses it, the canonical reseal keeps its keys and fields', async () => {
+    const mcp = mcpFixture.entry.memberSecrets.oauth as unknown as plaintext.MemberSecretV1
+    const refused = await vault(plaintext.projectMemberIndex(mcp) as unknown as Record<string, unknown>)
+    await expect(resealUnsupportedEntryForRotation(target, refused.envelopes, refused.handles)).rejects.toThrow('unsupported type')
+
+    const { handles } = await vault()
+    const sealed = await sealCurrentCanonicalEntry(current, mcp, handles.current.vaultKey, handles.current.vaultDiscoveryKey, 2)
+    const expected = { ...scope, revision: '7' }
+    const secret = await openCurrentMemberSecret(sealed.entryKey, sealed.memberSecret, handles.current.vaultKey, expected)
+    const dek = openEntryKey(sealed.entryKey, handles.current.vaultKey, scope)
+    const rotated = await resealCurrentCanonicalEntry({ ...target, memberIndexRevision: '7' }, secret, dek,
+      handles.target.vaultKey, handles.target.vaultDiscoveryKey, 2)
+    dek.free()
+    await expect(openCurrentMemberSecret(rotated.entryKey, rotated.memberSecret, handles.target.vaultKey, expected)).resolves.toEqual(secret)
+    expect(secret.content).toEqual(mcp.content)
+    await expect(openMemberIndex(rotated.entryKey, rotated.memberIndex, handles.target.vaultKey, expected)).resolves.toMatchObject({ entryType: 'mcp' })
+    expect(rotated.agentDiscovery?.descriptor).toMatchObject({ keyVersion: 2, memberKeyGeneration: 3 })
   })
 })
