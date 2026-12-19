@@ -43,8 +43,9 @@ field does.
 
 ## Agent signing
 
-An Agent may sign in with a passkey but never read it. Its Grant is inject-only: approved methods
-exactly Inject (4) and delivery policy `injectOnly` (2).
+An Agent may sign in with a passkey but never read it. Its delivery policy is `injectOnly` (2) and
+only Inject (4) reaches the key. A GRANULAR passkey Grant approves exactly Inject; a FULL Grant may
+approve other methods for the Vault's other Entries, but the passkey still opens only for Inject.
 
 - **GRANULAR:** the approver seals GrantPayload v4 (`buildCanonicalGrantEnvelopeV4`, or version 4
   in the Dart binding): `{"schema":"palladin.grant-payload.v4","entryType":"passkey","passkey":

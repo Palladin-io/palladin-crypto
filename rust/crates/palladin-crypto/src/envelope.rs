@@ -1063,6 +1063,7 @@ pub fn decrypt_passkey_credential_at(
     }
     let (plaintext, descriptor) = open_grant_payload_at(envelope, keys, outer, now)?;
     let EnvelopeBinding::Grant {
+        approved_methods: 4,
         delivery_policy: 2,
         expires_at,
         ..
