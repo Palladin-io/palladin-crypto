@@ -6,6 +6,11 @@ import { keyWrapperError } from './key-wrapper/registry'
 import type { EnvelopeDescriptorContract } from './vault-envelope'
 import type { KeyWrapperDescriptor } from './key-wrapper/key-wrapper'
 
+/** GrantMethods bits (palladin-protocol `contracts/grant-methods/v1`). */
+export const GRANT_METHODS = { get: 1, exec: 2, inject: 4, call: 8, hermes: 16, playwright: 32 } as const
+/** Every bit a granular Grant may approve; Call is only for FULL and McpAccess Grants. */
+export const GRANT_CREDENTIAL_DELIVERY_METHODS = 0x37
+
 export const GRANT_DELIVERY_POLICY = { standard: 0, execOnly: 1, injectOnly: 2 } as const
 export type GrantDeliveryPolicy = (typeof GRANT_DELIVERY_POLICY)[keyof typeof GRANT_DELIVERY_POLICY]
 export const GRANT_DELIVERY_POLICY_NAME = {
@@ -94,7 +99,15 @@ export function buildCanonicalGrantEnvelopeV4(input: BuildGrantEnvelopeInput) {
   return buildGrantEnvelope(input, 4)
 }
 
-async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2 | 3 | 4) {
+/**
+ * GrantPayload v5: v3 that may approve Hermes and Playwright, or a passkey as in v4. Requires a
+ * v5-capable Agent runtime. Hermes and Playwright need a key or credential with a URL.
+ */
+export function buildCanonicalGrantEnvelopeV5(input: BuildGrantEnvelopeInput) {
+  return buildGrantEnvelope(input, 5)
+}
+
+async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2 | 3 | 4 | 5) {
   const { secret, ...fields } = input
   // `Date.parse` semantics stay in TypeScript; the core receives the resulting instant.
   // An unparsable expiry is reported by the core at the contract's position in the checks.

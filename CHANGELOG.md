@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.25.0
+
+### Added
+
+- **Hermes and Playwright delivery channels** (palladin-protocol `contracts/grant-methods/v1`,
+  `contracts/grant-payload/v5`): GrantMethods `hermes` = 16 and `playwright` = 32 next to
+  `get` = 1, `exec` = 2, `inject` = 4 and `call` = 8. Rust: `palladin_crypto::grant_methods`
+  (`GET`, `EXEC`, `INJECT`, `CALL`, `HERMES`, `PLAYWRIGHT`, `CREDENTIAL_DELIVERY_MASK` = `0x37`,
+  `FULL_GRANT_MASK` = `0x3F`, `is_credential_delivery`, `is_origin_bound`). TypeScript:
+  `GRANT_METHODS` and `GRANT_CREDENTIAL_DELIVERY_METHODS`.
+- GrantPayload v5: `buildCanonicalGrantEnvelopeV5`, `projectCanonicalGrantPayloadV5`
+  (`projectGrantPayloadV5`), `encodeGrantPayloadV5`, `parseGrantPayloadV5`, the type
+  `GrantPayloadV5` and the plaintext kind `grantPayloadV5`; Rust
+  `vault_plaintext::{project,encode,parse}_grant_payload_v5`; Dart passes version `5` to
+  `buildGrantEnvelope`. v5 is the v3 plaintext under the schema `palladin.grant-payload.v5`, and a
+  passkey keeps the v4 shape under that schema, so v5 serves every Entry type. Only v5 may approve
+  Hermes or Playwright, and only for a key or credential with a URL. The payload may carry notes,
+  as for Inject. `decrypt_passkey_credential_at` opens a v4 or v5 passkey Grant.
+
+### Changed
+
+- A credential delivery requests exactly one of Get, Exec, Inject, Hermes or Playwright. Hermes
+  and Playwright follow the Inject rules: only key and credential Entries, a non-empty URL is
+  required, and an `injectOnly` or `execOnly` Entry still delivers only Inject or Exec.
+- Notes allow only Get: an Inject, Hermes or Playwright delivery never contains them, also from a
+  FULL Grant or a v1 to v3 payload.
+- A granular Grant approves only bits within `0x37`; Call fails closed. A v1 to v4 payload whose
+  Grant approves Hermes or Playwright fails closed.
+- `decrypt_passkey_credential_at` requires exactly the five signing keys in the passkey object (it
+  counted them before). `buildGrantEnvelope` refuses a version other than 1 to 5.
+- Protocol vectors from palladin-protocol `1f9ed0d`: `grant-payload/v4` is now the released passkey
+  payload, `grant-payload/v5` the channels and the passkey.
+
+### Fixed
+
+- A FULL Grant that also approves Call (for example `9` or `15`) no longer refuses its Get, Exec
+  and Inject deliveries.
+
 ## 0.24.0
 
 ### Added

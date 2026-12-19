@@ -1,5 +1,5 @@
 repository=https://github.com/Palladin-io/palladin-protocol
 branch=main
-commit=6386c6bfb25e49a6e4cd36d1613e3851b80c9de7
+commit=1f9ed0d9eb6b4871cdc57b4a00a835efe8e6b70f
 path=contracts
 rule=copied byte for byte; refresh only by re-copying from a pinned protocol commit and regenerating SHA256SUMS

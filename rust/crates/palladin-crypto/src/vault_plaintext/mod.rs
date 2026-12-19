@@ -58,6 +58,8 @@ pub enum PlaintextError {
     InvalidGrantPayloadV2,
     #[error("Invalid GrantPayload v3")]
     InvalidGrantPayloadV3,
+    #[error("Invalid GrantPayload v5")]
+    InvalidGrantPayloadV5,
     #[error("Text contains an unpaired UTF-16 surrogate")]
     UnpairedSurrogate,
 }
@@ -270,31 +272,87 @@ pub fn encode_grant_payload_v2(value: &Value) -> Result<Zeroizing<Vec<u8>>, Plai
 
 /// GrantPayload v3 must arrive in canonical form; any deviation is the same opaque error.
 pub fn parse_grant_payload_v3(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
+    parse_labelled_grant_payload(bytes, LabelledSchema::V3)
+}
+
+pub fn encode_grant_payload_v3(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    encode_labelled_grant_payload(value, LabelledSchema::V3)
+}
+
+/// GrantPayload v5 must arrive in canonical form; any deviation is the same opaque error.
+pub fn parse_grant_payload_v5(bytes: &[u8]) -> Result<VaultJson, PlaintextError> {
+    parse_labelled_grant_payload(bytes, LabelledSchema::V5)
+}
+
+pub fn encode_grant_payload_v5(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+    encode_labelled_grant_payload(value, LabelledSchema::V5)
+}
+
+/// v5 has the v3 plaintext and registers the Hermes and Playwright methods; it also carries a
+/// passkey in the v4 shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LabelledSchema {
+    V3,
+    V5,
+}
+
+impl LabelledSchema {
+    const fn schema(self) -> &'static str {
+        match self {
+            Self::V3 => "palladin.grant-payload.v3",
+            Self::V5 => GRANT_PAYLOAD_V5_SCHEMA,
+        }
+    }
+
+    const fn error(self) -> PlaintextError {
+        match self {
+            Self::V3 => PlaintextError::InvalidGrantPayloadV3,
+            Self::V5 => PlaintextError::InvalidGrantPayloadV5,
+        }
+    }
+}
+
+fn parse_labelled_grant_payload(
+    bytes: &[u8],
+    version: LabelledSchema,
+) -> Result<VaultJson, PlaintextError> {
     let result = (|| {
         let mut value = Sensitive(parse_json(bytes)?);
         let canonical_text = Zeroizing::new(canonical(&value.0)?);
         if canonical_text.as_bytes() != bytes {
-            return Err(PlaintextError::InvalidGrantPayloadV3);
+            return Err(version.error());
         }
-        validate_grant_payload_v3(&mut value.0)?;
+        validate_labelled_grant_payload(&mut value.0, version)?;
         Ok(VaultJson(value.take()))
     })();
-    result.map_err(|_| PlaintextError::InvalidGrantPayloadV3)
+    result.map_err(|_| version.error())
 }
 
-pub fn encode_grant_payload_v3(value: &Value) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
+fn encode_labelled_grant_payload(
+    value: &Value,
+    version: LabelledSchema,
+) -> Result<Zeroizing<Vec<u8>>, PlaintextError> {
     let mut value = Sensitive(value.clone());
-    validate_grant_payload_v3(&mut value.0)?;
+    validate_labelled_grant_payload(&mut value.0, version)?;
     canonical(&value.0).map(|text| Zeroizing::new(text.into_bytes()))
 }
 
 /// v2 plus the Member's label on every granted custom field and on no other field. A label only
 /// selects among granted fields; it is never an identifier or an authorization.
-fn validate_grant_payload_v3(value: &mut Value) -> Result<(), PlaintextError> {
-    const SCHEMA: &str = "palladin.grant-payload.v3";
-    validate_grant_payload_shape(value, SCHEMA)
-        .map_err(|_| PlaintextError::InvalidGrantPayloadV3)?;
-    validate_grant_payload_v2_fields(value).map_err(|_| PlaintextError::InvalidGrantPayloadV3)?;
+fn validate_labelled_grant_payload(
+    value: &mut Value,
+    version: LabelledSchema,
+) -> Result<(), PlaintextError> {
+    let schema = version.schema();
+    if version == LabelledSchema::V5 && value.get("entryType") == Some(&json!("passkey")) {
+        return if is_passkey_grant_payload(value, schema) {
+            Ok(())
+        } else {
+            Err(version.error())
+        };
+    }
+    validate_grant_payload_shape(value, schema).map_err(|_| version.error())?;
+    validate_grant_payload_v2_fields(value).map_err(|_| version.error())?;
     let fields = value["fields"]
         .as_array()
         .map(Vec::as_slice)
@@ -302,18 +360,14 @@ fn validate_grant_payload_v3(value: &mut Value) -> Result<(), PlaintextError> {
     for field in fields {
         let label = match field.get("label") {
             None => None,
-            Some(label) => Some(
-                label
-                    .as_str()
-                    .ok_or(PlaintextError::InvalidGrantPayloadV3)?,
-            ),
+            Some(label) => Some(label.as_str().ok_or(version.error())?),
         };
         if !crate::envelope::is_valid_grant_field_label(
-            SCHEMA,
+            schema,
             field["id"].as_str().unwrap_or_default(),
             label,
         ) {
-            return Err(PlaintextError::InvalidGrantPayloadV3);
+            return Err(version.error());
         }
     }
     Ok(())
@@ -521,6 +575,7 @@ enum PayloadVersion {
     V1 { now_ms: f64 },
     V2,
     V3,
+    V5,
 }
 
 /// GrantPayload v1 with each TOTP field projected to its code at `now_ms`.
@@ -590,6 +645,14 @@ pub fn project_passkey_grant_payload(
     secret: &MemberSecret,
     field_ids: &[String],
 ) -> Result<VaultJson, PlaintextError> {
+    passkey_grant_payload(secret, field_ids, PASSKEY_GRANT_PAYLOAD_SCHEMA)
+}
+
+fn passkey_grant_payload(
+    secret: &MemberSecret,
+    field_ids: &[String],
+    schema: &str,
+) -> Result<VaultJson, PlaintextError> {
     if !passkey_grant_allowed(secret) {
         return Err(PlaintextError::Rule(
             "The passkey's agent-access policy does not allow runtime signing",
@@ -607,21 +670,56 @@ pub fn project_passkey_grant_payload(
     }
     let content = &secret.as_value()["content"];
     let mut passkey = Map::new();
-    for key in [
-        "credentialId",
-        "rpId",
-        "userHandle",
-        "algorithm",
-        "privateKey",
-    ] {
+    for key in PASSKEY_PAYLOAD_KEYS {
         passkey.insert(key.into(), content[key].clone());
     }
     Ok(VaultJson(json!({
-        "schema": PASSKEY_GRANT_PAYLOAD_SCHEMA,
+        "schema": schema,
         "entryType": "passkey",
         "passkey": Value::Object(passkey),
     })))
 }
+
+const PASSKEY_PAYLOAD_KEYS: [&str; 5] = [
+    "credentialId",
+    "rpId",
+    "userHandle",
+    "algorithm",
+    "privateKey",
+];
+
+/// A passkey GrantPayload under `schema`: exactly the root keys and the five signing keys, with
+/// signing material the runtime accepts.
+pub(crate) fn is_passkey_grant_payload(value: &Value, schema: &str) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    let passkey = object.get("passkey").and_then(Value::as_object);
+    object.len() == 3
+        && object.get("schema").and_then(Value::as_str) == Some(schema)
+        && object.get("entryType").and_then(Value::as_str) == Some("passkey")
+        && passkey.is_some_and(|passkey| {
+            passkey.len() == PASSKEY_PAYLOAD_KEYS.len()
+                && PASSKEY_PAYLOAD_KEYS
+                    .iter()
+                    .all(|key| passkey.contains_key(*key))
+        })
+        && crate::passkey::AgentPasskey::from_authenticated_content(&object["passkey"]).is_ok()
+}
+
+/// Opt-in v5 producer: the v3 plaintext under the schema that registers Hermes and Playwright, or
+/// a passkey in the v4 shape; requires a v5-capable Agent runtime.
+pub fn project_grant_payload_v5(
+    secret: &MemberSecret,
+    field_ids: &[String],
+) -> Result<VaultJson, PlaintextError> {
+    if entry_type(secret) == "passkey" {
+        return passkey_grant_payload(secret, field_ids, GRANT_PAYLOAD_V5_SCHEMA);
+    }
+    project_payload(secret, field_ids, false, PayloadVersion::V5)
+}
+
+pub const GRANT_PAYLOAD_V5_SCHEMA: &str = "palladin.grant-payload.v5";
 
 /// Exact Script refs may project discovery fields, only as runtime values (TOTP as a derived
 /// code), per the script-execution v1 contract.
@@ -704,7 +802,9 @@ fn project_payload(
         };
         let projected = if kind == "totp" && !value.is_null() {
             match version {
-                PayloadVersion::V2 | PayloadVersion::V3 => runtime_totp_source(value)?,
+                PayloadVersion::V2 | PayloadVersion::V3 | PayloadVersion::V5 => {
+                    runtime_totp_source(value)?
+                }
                 PayloadVersion::V1 { now_ms } => derived_totp(value, now_ms)?,
             }
         } else {
@@ -713,7 +813,7 @@ fn project_payload(
         if let Value::Array(items) = &mut fields.0 {
             let mut item =
                 json!({ "id": payload_id, "kind": kind, "mode": mode, "value": projected });
-            if let (PayloadVersion::V3, Some(field), Value::Object(object)) =
+            if let (PayloadVersion::V3 | PayloadVersion::V5, Some(field), Value::Object(object)) =
                 (version, custom, &mut item)
             {
                 object.insert("label".into(), field["label"].clone());
@@ -732,13 +832,15 @@ fn project_payload(
     let schema = match version {
         PayloadVersion::V2 => "palladin.grant-payload.v2",
         PayloadVersion::V3 => "palladin.grant-payload.v3",
+        PayloadVersion::V5 => GRANT_PAYLOAD_V5_SCHEMA,
         PayloadVersion::V1 { .. } => "palladin.grant-payload.v1",
     };
     let mut payload =
         Sensitive(json!({ "schema": schema, "entryType": entry_type, "fields": fields.take() }));
     match version {
         PayloadVersion::V2 => validate_grant_payload_v2(&mut payload.0)?,
-        PayloadVersion::V3 => validate_grant_payload_v3(&mut payload.0)?,
+        PayloadVersion::V3 => validate_labelled_grant_payload(&mut payload.0, LabelledSchema::V3)?,
+        PayloadVersion::V5 => validate_labelled_grant_payload(&mut payload.0, LabelledSchema::V5)?,
         PayloadVersion::V1 { .. } if allow_discovery_runtime => {
             validate_script_reference_payload(&payload.0)?;
         }
@@ -1215,6 +1317,28 @@ mod tests {
     }
 
     #[test]
+    fn grant_payload_v5_vectors_round_trip_and_keep_their_schema_apart_from_v3() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../../vectors/protocol/grant-payload/v5/vectors.json"
+        ))
+        .unwrap();
+        for vector in fixture["vectors"].as_array().unwrap() {
+            let canonical_text = vector["plaintextCanonical"].as_str().unwrap();
+            let parsed = parse_grant_payload_v5(canonical_text.as_bytes()).unwrap();
+            assert_eq!(parsed.as_value(), &vector["plaintext"], "{}", vector["id"]);
+            assert_eq!(
+                &*encode_grant_payload_v5(&vector["plaintext"]).unwrap(),
+                canonical_text.as_bytes()
+            );
+            assert!(parse_grant_payload_v3(canonical_text.as_bytes()).is_err());
+            let mut as_v3 = vector["plaintext"].clone();
+            as_v3["schema"] = json!("palladin.grant-payload.v3");
+            assert!(encode_grant_payload_v5(&as_v3).is_err());
+            assert!(encode_grant_payload_v3(&as_v3).is_ok());
+        }
+    }
+
+    #[test]
     fn grant_payload_v3_labels_exactly_the_granted_custom_fields() {
         let secret = checked_member_secret(&json!({
             "schema": "palladin.member-secret.v1", "memberLabel": "Synthetic", "agentLabel": null,
@@ -1240,6 +1364,11 @@ mod tests {
         assert!(fields[1].get("label").is_none());
         let bytes = payload.to_canonical_bytes().unwrap();
         assert_eq!(parse_grant_payload_v3(&bytes).unwrap(), payload);
+        let payload = project_grant_payload_v5(&secret, &ids).unwrap();
+        assert_eq!(payload.as_value()["schema"], "palladin.grant-payload.v5");
+        assert_eq!(payload.as_value()["fields"][0]["label"], "auth_token");
+        let bytes = payload.to_canonical_bytes().unwrap();
+        assert_eq!(parse_grant_payload_v5(&bytes).unwrap(), payload);
     }
 
     #[test]

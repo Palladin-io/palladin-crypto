@@ -1,0 +1,502 @@
+{
+  "contract": "palladin.grant-payload.v4",
+  "vectors": [
+    {
+      "id": "passkey-es256",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "approvedFieldIds": [
+        "passkey.algorithm",
+        "passkey.credentialId",
+        "passkey.privateKey",
+        "passkey.rpId",
+        "passkey.userHandle"
+      ],
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      },
+      "plaintextCanonical": "{\"entryType\":\"passkey\",\"passkey\":{\"algorithm\":-7,\"credentialId\":\"Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM\",\"privateKey\":\"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU\",\"rpId\":\"login.example.test\",\"userHandle\":\"o5KiMyhUh7TBJRBTMGD0RA\"},\"schema\":\"palladin.grant-payload.v4\"}",
+      "plaintextHex": "7b22656e74727954797065223a22706173736b6579222c22706173736b6579223a7b22616c676f726974686d223a2d372c2263726564656e7469616c4964223a225136737370627835344c5263684a52624564564c345673553145394f435f725566434a426851466664424d222c22707269766174654b6579223a224d494748416745414d424d4742797147534d34394167454743437147534d3439417745484247307761774942415151676479674558644e71377435346459555a7a696e6677756a644a6b695861346868526d6f55537948626371326852414e434141544d653768717075796f767741577a4141714b584b5a504e704e53717766746445666f314a496b71794e6b524e5839745f7a4a35434956324e637543626e413162782d4564564158384377434c43336f6b427a774755222c2272704964223a226c6f67696e2e6578616d706c652e74657374222c227573657248616e646c65223a226f354b694d796855683754424a5242544d4744305241227d2c22736368656d61223a2270616c6c6164696e2e6772616e742d7061796c6f61642e7634227d",
+      "plaintextSha256": "cd1e1243ee0074f37ad0713a58be989c073598bfed9944018830c5de52eeb526"
+    },
+    {
+      "id": "passkey-ml-dsa-65",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "approvedFieldIds": [
+        "passkey.algorithm",
+        "passkey.credentialId",
+        "passkey.privateKey",
+        "passkey.rpId",
+        "passkey.userHandle"
+      ],
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "4t_jbcVSdAGQEjLXj4XDxw",
+          "rpId": "example.test",
+          "userHandle": "4QenhGDdvob-TDsXtcxL4Fxf09aANjYXaNnYHkI55T8",
+          "algorithm": -49,
+          "privateKey": "MDQCAQAwCwYJYIZIAWUDBAMSBCKAINW2UEWkZXPOSiSmTC-JpZ_fI5XcNGMB0hcFJ1Y8Ct6F"
+        }
+      },
+      "plaintextCanonical": "{\"entryType\":\"passkey\",\"passkey\":{\"algorithm\":-49,\"credentialId\":\"4t_jbcVSdAGQEjLXj4XDxw\",\"privateKey\":\"MDQCAQAwCwYJYIZIAWUDBAMSBCKAINW2UEWkZXPOSiSmTC-JpZ_fI5XcNGMB0hcFJ1Y8Ct6F\",\"rpId\":\"example.test\",\"userHandle\":\"4QenhGDdvob-TDsXtcxL4Fxf09aANjYXaNnYHkI55T8\"},\"schema\":\"palladin.grant-payload.v4\"}",
+      "plaintextHex": "7b22656e74727954797065223a22706173736b6579222c22706173736b6579223a7b22616c676f726974686d223a2d34392c2263726564656e7469616c4964223a2234745f6a6263565364414751456a4c586a3458447877222c22707269766174654b6579223a224d445143415141774377594a59495a494157554442414d5342434b41494e57325545576b5a58504f5369536d54432d4a705a5f66493558634e474d42306863464a31593843743646222c2272704964223a226578616d706c652e74657374222c227573657248616e646c65223a223451656e68474464766f622d544473587463784c34467866303961414e6a5958614e6e59486b4935355438227d2c22736368656d61223a2270616c6c6164696e2e6772616e742d7061796c6f61642e7634227d",
+      "plaintextSha256": "842c4a4a2735f2c9924eda3ee231e89a9a37f4782e0dc75d21e41ee9c8b227d1"
+    },
+    {
+      "id": "passkey-imported-without-user-handle",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "approvedFieldIds": [
+        "passkey.algorithm",
+        "passkey.credentialId",
+        "passkey.privateKey",
+        "passkey.rpId",
+        "passkey.userHandle"
+      ],
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "localhost",
+          "userHandle": null,
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      },
+      "plaintextCanonical": "{\"entryType\":\"passkey\",\"passkey\":{\"algorithm\":-7,\"credentialId\":\"Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM\",\"privateKey\":\"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU\",\"rpId\":\"localhost\",\"userHandle\":null},\"schema\":\"palladin.grant-payload.v4\"}",
+      "plaintextHex": "7b22656e74727954797065223a22706173736b6579222c22706173736b6579223a7b22616c676f726974686d223a2d372c2263726564656e7469616c4964223a225136737370627835344c5263684a52624564564c345673553145394f435f725566434a426851466664424d222c22707269766174654b6579223a224d494748416745414d424d4742797147534d34394167454743437147534d3439417745484247307761774942415151676479674558644e71377435346459555a7a696e6677756a644a6b695861346868526d6f55537948626371326852414e434141544d653768717075796f767741577a4141714b584b5a504e704e53717766746445666f314a496b71794e6b524e5839745f7a4a35434956324e637543626e413162782d4564564158384377434c43336f6b427a774755222c2272704964223a226c6f63616c686f7374222c227573657248616e646c65223a6e756c6c7d2c22736368656d61223a2270616c6c6164696e2e6772616e742d7061796c6f61642e7634227d",
+      "plaintextSha256": "a5d2fedbed4c16792f787ab9e91f3548df1370a9102e83cdcace67679a077d15"
+    }
+  ],
+  "invalidPayloads": [
+    {
+      "id": "passkey-get",
+      "approvedMethods": 1,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-get-inject",
+      "approvedMethods": 5,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-hermes",
+      "approvedMethods": 16,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-playwright",
+      "approvedMethods": 32,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-without-inject-only-policy",
+      "approvedMethods": 4,
+      "deliveryPolicy": 0,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-exec-only-policy",
+      "approvedMethods": 4,
+      "deliveryPolicy": 1,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-extra-key",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU",
+          "username": "synthetic-user"
+        }
+      }
+    },
+    {
+      "id": "passkey-without-user-handle-key",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-with-fields",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        },
+        "fields": []
+      }
+    },
+    {
+      "id": "passkey-object-under-credential",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "credential",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-v3-schema",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v3",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-algorithm-mismatch",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -49,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-ml-dsa-key-as-es256",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "4t_jbcVSdAGQEjLXj4XDxw",
+          "rpId": "example.test",
+          "userHandle": "4QenhGDdvob-TDsXtcxL4Fxf09aANjYXaNnYHkI55T8",
+          "algorithm": -7,
+          "privateKey": "MDQCAQAwCwYJYIZIAWUDBAMSBCKAINW2UEWkZXPOSiSmTC-JpZ_fI5XcNGMB0hcFJ1Y8Ct6F"
+        }
+      }
+    },
+    {
+      "id": "passkey-unsupported-algorithm",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -257,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-short-credential-id",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "NnwWz-GvsG-H79mbnxeN",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-padded-credential-id",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM=",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-empty-user-handle",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-long-user-handle",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "AeMELzfPyM0u6H2meWpBnwJEXY-bzKEwZhgujo6cydQU1-NDjOMTYLm6ipRtJUReIE6H9E_eD4rqV0gVnkwjf40",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-rp-id-with-scheme",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "https://example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-rp-id-upper-case",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "Example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-rp-id-ip-address",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "192.0.2.1",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-rp-id-trailing-dot",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "example.test.",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU"
+        }
+      }
+    },
+    {
+      "id": "passkey-truncated-private-key",
+      "approvedMethods": 4,
+      "deliveryPolicy": 2,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "passkey",
+        "passkey": {
+          "credentialId": "Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM",
+          "rpId": "login.example.test",
+          "userHandle": "o5KiMyhUh7TBJRBTMGD0RA",
+          "algorithm": -7,
+          "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC"
+        }
+      }
+    },
+    {
+      "id": "fields-payload-under-v4",
+      "approvedMethods": 4,
+      "deliveryPolicy": 0,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "credential",
+        "fields": [
+          {
+            "id": "credential.url",
+            "kind": "url",
+            "mode": "value",
+            "value": "https://example.test/login"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fields-payload-hermes-under-v4",
+      "approvedMethods": 16,
+      "deliveryPolicy": 0,
+      "plaintext": {
+        "schema": "palladin.grant-payload.v4",
+        "entryType": "credential",
+        "fields": [
+          {
+            "id": "credential.url",
+            "kind": "url",
+            "mode": "value",
+            "value": "https://example.test/login"
+          }
+        ]
+      }
+    }
+  ],
+  "nonCanonicalPlaintexts": [
+    {
+      "id": "reordered-root-keys",
+      "plaintext": "{\"schema\":\"palladin.grant-payload.v4\",\"entryType\":\"passkey\",\"passkey\":{\"algorithm\":-7,\"credentialId\":\"Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM\",\"privateKey\":\"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU\",\"rpId\":\"login.example.test\",\"userHandle\":\"o5KiMyhUh7TBJRBTMGD0RA\"}}"
+    },
+    {
+      "id": "whitespace",
+      "plaintext": "{\"entryType\": \"passkey\",\"passkey\":{\"algorithm\":-7,\"credentialId\":\"Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM\",\"privateKey\":\"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU\",\"rpId\":\"login.example.test\",\"userHandle\":\"o5KiMyhUh7TBJRBTMGD0RA\"},\"schema\":\"palladin.grant-payload.v4\"}"
+    },
+    {
+      "id": "duplicate-key",
+      "plaintext": "{\"entryType\":\"passkey\",\"entryType\":\"passkey\",\"passkey\":{\"algorithm\":-7,\"credentialId\":\"Q6sspbx54LRchJRbEdVL4VsU1E9OC_rUfCJBhQFfdBM\",\"privateKey\":\"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgdygEXdNq7t54dYUZzinfwujdJkiXa4hhRmoUSyHbcq2hRANCAATMe7hqpuyovwAWzAAqKXKZPNpNSqwftdEfo1JIkqyNkRNX9t_zJ5CIV2NcuCbnA1bx-EdVAX8CwCLC3okBzwGU\",\"rpId\":\"login.example.test\",\"userHandle\":\"o5KiMyhUh7TBJRBTMGD0RA\"},\"schema\":\"palladin.grant-payload.v4\"}"
+    }
+  ]
+}

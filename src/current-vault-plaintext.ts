@@ -23,7 +23,8 @@ export const AGENT_FIELD_ACCESS = [
 export type AgentFieldAccess = (typeof AGENT_FIELD_ACCESS)[number]
 export type VaultEntryTypeName = 'key' | 'credential' | 'script' | 'creditCard' | 'passkey' | 'mcp'
 /**
- * A passkey is used, never read: no GrantPayload version or Entry share carries one. An MCP server
+ * A passkey is used, never read: only GrantPayload v4 and v5 carry its signing material for an
+ * Inject-only Grant, and no Entry share carries it. An MCP server
  * is granted only by an McpAccess package.
  */
 export type GrantEntryTypeName = Exclude<VaultEntryTypeName, 'passkey' | 'mcp'>
@@ -198,6 +199,18 @@ export interface GrantPayloadV3 {
   fields: (GrantFieldV1 & { label?: string })[]
 }
 
+/**
+ * The v3 plaintext under the schema that registers the Hermes and Playwright methods, or the
+ * signing material of one passkey in the GrantPayload v4 shape (Inject only).
+ */
+export type GrantPayloadV5 =
+  | (Omit<GrantPayloadV3, 'schema'> & { schema: 'palladin.grant-payload.v5' })
+  | {
+    schema: 'palladin.grant-payload.v5'
+    entryType: 'passkey'
+    passkey: Pick<PasskeyContentV1, 'credentialId' | 'rpId' | 'userHandle' | 'algorithm' | 'privateKey'>
+  }
+
 /** A schema violation (the error class that replaced the zod parse error). */
 export class PlaintextSchemaError extends Error {
   constructor(message: string) {
@@ -229,6 +242,7 @@ export const encodeAgentDiscovery: (value: AgentDiscoveryV1) => Uint8Array = enc
 export const encodeGrantPayload: (value: GrantPayloadV1) => Uint8Array = encode('grantPayload')
 export const encodeGrantPayloadV2: (value: GrantPayloadV2) => Uint8Array = encode('grantPayloadV2')
 export const encodeGrantPayloadV3: (value: GrantPayloadV3) => Uint8Array = encode('grantPayloadV3')
+export const encodeGrantPayloadV5: (value: GrantPayloadV5) => Uint8Array = encode('grantPayloadV5')
 // Script packages carry exact reference IDs (including Discovery fields), not public grant field IDs.
 export const encodeScriptReferencePayload: (value: GrantPayloadV1) => Uint8Array = encode('scriptReferencePayload')
 
@@ -239,6 +253,7 @@ export const parseAgentDiscovery = parse<ReadAgentDiscoveryV1>('agentDiscovery')
 export const parseGrantPayload = parse<GrantPayloadV1>('grantPayload')
 export const parseGrantPayloadV2 = parse<GrantPayloadV2>('grantPayloadV2')
 export const parseGrantPayloadV3 = parse<GrantPayloadV3>('grantPayloadV3')
+export const parseGrantPayloadV5 = parse<GrantPayloadV5>('grantPayloadV5')
 /** The `encodedGrantPayload` of a script execution package entry (exact reference IDs, Discovery fields as runtime values). */
 export const parseScriptReferencePayload = parse<GrantPayloadV1>('scriptReferencePayload')
 
@@ -276,6 +291,11 @@ export async function projectGrantPayloadV2(secret: MemberSecretV1, fieldIds: re
 /** v3 producer: v2 plus custom field labels. Requires a v3-capable Agent runtime. */
 export async function projectGrantPayloadV3(secret: MemberSecretV1, fieldIds: readonly string[]): Promise<GrantPayloadV3> {
   return project('grantPayloadV3', secret, fieldIds)
+}
+
+/** v5 producer: v3 for a Grant that may approve Hermes or Playwright, or a passkey as in v4. Requires a v5-capable Agent runtime. */
+export async function projectGrantPayloadV5(secret: MemberSecretV1, fieldIds: readonly string[]): Promise<GrantPayloadV5> {
+  return project('grantPayloadV5', secret, fieldIds)
 }
 
 /** Exact Script refs may project discovery fields, but only as runtime-only values. */

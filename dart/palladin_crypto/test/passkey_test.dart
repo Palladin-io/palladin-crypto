@@ -21,7 +21,7 @@ void main() {
   String secretWith(Object? content) =>
       jsonEncode({...template, 'content': content});
 
-  test('seals an inject-only passkey Grant only as GrantPayload v4', () {
+  test('seals an inject-only passkey Grant only as GrantPayload v4 or v5', () {
     final agent = generateMemberKeyPair(suiteId: 'palladin-xwing-v1');
     String build(int version, {int methods = 4}) => buildGrantEnvelope(
       inputJson: jsonEncode({
@@ -57,8 +57,10 @@ void main() {
       jsonEncode(envelope),
       isNot(contains((template['content'] as Map)['privateKey'])),
     );
+    expect(jsonDecode(build(5))['fieldIds'], hasLength(5));
     expect(() => build(3), throwsA(isA<PalladinCryptoException>()));
     expect(() => build(4, methods: 5), throwsA(isA<PalladinCryptoException>()));
+    expect(() => build(5, methods: 16), throwsA(isA<PalladinCryptoException>()));
   });
 
   test('selects the algorithm', () {

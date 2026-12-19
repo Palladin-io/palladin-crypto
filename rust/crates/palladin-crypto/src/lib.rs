@@ -15,6 +15,7 @@ mod envelope;
 pub mod extension_connect;
 pub mod generators;
 mod grant;
+pub mod grant_methods;
 pub mod grant_producer;
 pub mod hibp;
 mod hybrid_signing;
