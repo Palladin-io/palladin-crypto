@@ -496,19 +496,27 @@ impl DecryptedCredential {
         &self,
         now: OffsetDateTime,
     ) -> Result<Option<std::time::Duration>, CryptoError> {
-        let Some(expires_at) = self.grant_expires_at else {
-            return Ok(None);
-        };
-        let expires_at = OffsetDateTime::from_unix_timestamp(expires_at.unix_seconds)
-            .and_then(|value| value.replace_nanosecond(expires_at.nanosecond))
-            .map_err(|_| CryptoError::InvalidDescriptor)?;
-        if expires_at <= now {
-            return Err(CryptoError::StaleInput);
-        }
-        std::time::Duration::try_from(expires_at - now)
-            .map(Some)
-            .map_err(|_| CryptoError::StaleInput)
+        remaining_validity(self.grant_expires_at, now)
     }
+}
+
+/// Remaining authenticated grant lifetime at the point of use; `None` for a lifetime grant.
+fn remaining_validity(
+    grant_expires_at: Option<InstantBinding>,
+    now: OffsetDateTime,
+) -> Result<Option<std::time::Duration>, CryptoError> {
+    let Some(expires_at) = grant_expires_at else {
+        return Ok(None);
+    };
+    let expires_at = OffsetDateTime::from_unix_timestamp(expires_at.unix_seconds)
+        .and_then(|value| value.replace_nanosecond(expires_at.nanosecond))
+        .map_err(|_| CryptoError::InvalidDescriptor)?;
+    if expires_at <= now {
+        return Err(CryptoError::StaleInput);
+    }
+    std::time::Duration::try_from(expires_at - now)
+        .map(Some)
+        .map_err(|_| CryptoError::StaleInput)
 }
 
 impl std::fmt::Debug for DecryptedCredential {
@@ -663,6 +671,71 @@ pub fn decrypt_full_credential_at(
     now: OffsetDateTime,
 ) -> Result<DecryptedCredential, CryptoError> {
     validate_full_delivery_policy(outer)?;
+    let (plaintext, grant_expires_at) = open_full_member_secret_at(
+        wrapped_vault_key,
+        entry_key,
+        member_secret,
+        keys,
+        outer,
+        now,
+    )?;
+    let normalized = normalize_full_member_secret(
+        plaintext.expose_secret(),
+        outer.requested_method,
+        outer.delivery_policy,
+    )
+    .map_err(full_grant_member_secret_plaintext_error)?;
+    Ok(DecryptedCredential {
+        plaintext: normalized.plaintext.into(),
+        grant_expires_at,
+    })
+}
+
+/// Opens the passkey of a FULL Grant for signing. Only Inject under the inject-only delivery
+/// policy reaches the key, and the passkey's agent-access policy must allow runtime signing.
+pub fn decrypt_full_passkey_credential_at(
+    wrapped_vault_key: &AgentWrappedVaultKey,
+    entry_key: &VaultEntryKeyEnvelope,
+    member_secret: &MemberSecretEnvelope,
+    keys: &AgentEncryptionKeys,
+    outer: &FullCredentialEnvelopeContext<'_>,
+    now: OffsetDateTime,
+) -> Result<DecryptedPasskey, CryptoError> {
+    if outer.requested_method != 4 || outer.delivery_policy != 2 {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    validate_full_delivery_policy(outer)?;
+    let (plaintext, grant_expires_at) = open_full_member_secret_at(
+        wrapped_vault_key,
+        entry_key,
+        member_secret,
+        keys,
+        outer,
+        now,
+    )?;
+    let secret = crate::vault_plaintext::parse_member_secret(plaintext.expose_secret())
+        .map_err(member_secret_error)
+        .map_err(full_grant_member_secret_plaintext_error)?;
+    if !crate::vault_plaintext::passkey_grant_allowed(&secret) {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    let passkey =
+        crate::passkey::AgentPasskey::from_authenticated_content(&secret.as_value()["content"])
+            .map_err(|_| full_grant_member_secret_plaintext_error(CryptoError::InvalidEncoding))?;
+    Ok(DecryptedPasskey {
+        passkey,
+        grant_expires_at,
+    })
+}
+
+fn open_full_member_secret_at(
+    wrapped_vault_key: &AgentWrappedVaultKey,
+    entry_key: &VaultEntryKeyEnvelope,
+    member_secret: &MemberSecretEnvelope,
+    keys: &AgentEncryptionKeys,
+    outer: &FullCredentialEnvelopeContext<'_>,
+    now: OffsetDateTime,
+) -> Result<(SecretSlice<u8>, Option<InstantBinding>), CryptoError> {
     let grant_expires_at = outer
         .expires_at
         .map(parse_instant)
@@ -785,16 +858,7 @@ pub fn decrypt_full_credential_at(
     let secret_key = XChaChaVaultSuite::derive_key(entry_dek.expose_secret(), &secret_descriptor)?;
     let plaintext = XChaChaVaultSuite::open(&secret_key, &secret_payload, &secret_aad)
         .map_err(full_grant_member_secret_ciphertext_error)?;
-    let normalized = normalize_full_member_secret(
-        plaintext.expose_secret(),
-        outer.requested_method,
-        outer.delivery_policy,
-    )
-    .map_err(full_grant_member_secret_plaintext_error)?;
-    Ok(DecryptedCredential {
-        plaintext: normalized.plaintext.into(),
-        grant_expires_at,
-    })
+    Ok((plaintext, grant_expires_at))
 }
 
 fn full_grant_binding_error(error: CryptoError) -> CryptoError {
@@ -932,6 +996,121 @@ pub fn decrypt_credential_at(
     outer: &CredentialEnvelopeContext<'_>,
     now: OffsetDateTime,
 ) -> Result<DecryptedCredential, CryptoError> {
+    let (plaintext, descriptor) = open_grant_payload_at(envelope, keys, outer, now)?;
+    let normalized = normalize_grant_payload(
+        plaintext.expose_secret(),
+        &envelope.field_ids,
+        outer.requested_method,
+    )
+    .map_err(|error| match error {
+        CryptoError::InvalidEncoding => CryptoError::InvalidGrantPayloadEncoding,
+        error => error,
+    })?;
+    let grant_expires_at = match &descriptor.binding {
+        EnvelopeBinding::Grant { expires_at, .. } => *expires_at,
+        _ => return Err(CryptoError::InvalidDescriptor),
+    };
+    Ok(DecryptedCredential {
+        plaintext: normalized.plaintext.into(),
+        grant_expires_at,
+    })
+}
+
+/// A passkey the Agent received through a GRANULAR Grant, usable only to sign.
+pub struct DecryptedPasskey {
+    passkey: crate::passkey::AgentPasskey,
+    grant_expires_at: Option<InstantBinding>,
+}
+
+impl DecryptedPasskey {
+    #[must_use]
+    pub fn passkey(&self) -> &crate::passkey::AgentPasskey {
+        &self.passkey
+    }
+
+    /// Like [`DecryptedCredential::remaining_validity_at`].
+    pub fn remaining_validity_at(
+        &self,
+        now: OffsetDateTime,
+    ) -> Result<Option<std::time::Duration>, CryptoError> {
+        remaining_validity(self.grant_expires_at, now)
+    }
+}
+
+impl std::fmt::Debug for DecryptedPasskey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("DecryptedPasskey([REDACTED])")
+    }
+}
+
+/// Opens a GRANULAR passkey Grant (GrantPayload v4). Only Inject under the inject-only delivery
+/// policy reaches the key, and the envelope must carry exactly the passkey signing fields.
+pub fn decrypt_passkey_credential_at(
+    envelope: &EncryptedCredential,
+    keys: &AgentEncryptionKeys,
+    outer: &CredentialEnvelopeContext<'_>,
+    now: OffsetDateTime,
+) -> Result<DecryptedPasskey, CryptoError> {
+    if outer.requested_method != 4
+        || envelope.field_ids.len() != crate::vault_plaintext::PASSKEY_GRANT_FIELD_IDS.len()
+        || envelope
+            .field_ids
+            .iter()
+            .zip(crate::vault_plaintext::PASSKEY_GRANT_FIELD_IDS)
+            .any(|(id, expected)| id != expected)
+    {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    let (plaintext, descriptor) = open_grant_payload_at(envelope, keys, outer, now)?;
+    let EnvelopeBinding::Grant {
+        delivery_policy: 2,
+        expires_at,
+        ..
+    } = descriptor.binding
+    else {
+        return Err(CryptoError::InvalidDescriptor);
+    };
+    Ok(DecryptedPasskey {
+        passkey: passkey_grant_payload(plaintext.expose_secret())?,
+        grant_expires_at: expires_at,
+    })
+}
+
+/// The canonical GrantPayload v4 document; anything else fails closed.
+fn passkey_grant_payload(plaintext: &[u8]) -> Result<crate::passkey::AgentPasskey, CryptoError> {
+    let text =
+        std::str::from_utf8(plaintext).map_err(|_| CryptoError::InvalidGrantPayloadEncoding)?;
+    let value = SensitiveJson(
+        serde_json::from_str(text).map_err(|_| CryptoError::InvalidGrantPayloadEncoding)?,
+    );
+    let mut canonical = crate::vault_plaintext::js::canonical(&value.0)
+        .map_err(|_| CryptoError::InvalidGrantPayloadEncoding)?;
+    let is_canonical = canonical == text;
+    canonical.zeroize();
+    let object = value
+        .0
+        .as_object()
+        .ok_or(CryptoError::InvalidGrantPayloadEncoding)?;
+    let passkey = object.get("passkey").and_then(Value::as_object);
+    if !is_canonical
+        || object.len() != 3
+        || object.get("schema").and_then(Value::as_str)
+            != Some(crate::vault_plaintext::PASSKEY_GRANT_PAYLOAD_SCHEMA)
+        || object.get("entryType").and_then(Value::as_str) != Some("passkey")
+        || passkey.is_none_or(|passkey| passkey.len() != 5)
+    {
+        return Err(CryptoError::InvalidGrantPayloadEncoding);
+    }
+    crate::passkey::AgentPasskey::from_authenticated_content(&object["passkey"])
+        .map_err(|_| CryptoError::InvalidGrantPayloadEncoding)
+}
+
+fn open_grant_payload_at(
+    envelope: &EncryptedCredential,
+    keys: &AgentEncryptionKeys,
+    outer: &CredentialEnvelopeContext<'_>,
+    now: OffsetDateTime,
+) -> Result<(SecretSlice<u8>, EnvelopeDescriptor), CryptoError> {
     let descriptor = to_descriptor(envelope, outer, now)?;
     let aad = descriptor.canonical_aad()?;
     let parent_descriptor_hash: [u8; 32] = Sha256::digest(&aad).into();
@@ -987,23 +1166,7 @@ pub fn decrypt_credential_at(
         EncodedSuitePayload::from_bytes(decode_base64url(&envelope.encoded_suite_payload)?)?;
     let payload_key = XChaChaVaultSuite::derive_key(grant_dek.expose_secret(), &descriptor)?;
     let plaintext = XChaChaVaultSuite::open(&payload_key, &payload, &aad)?;
-    let normalized = normalize_grant_payload(
-        plaintext.expose_secret(),
-        &envelope.field_ids,
-        outer.requested_method,
-    )
-    .map_err(|error| match error {
-        CryptoError::InvalidEncoding => CryptoError::InvalidGrantPayloadEncoding,
-        error => error,
-    })?;
-    let grant_expires_at = match &descriptor.binding {
-        EnvelopeBinding::Grant { expires_at, .. } => *expires_at,
-        _ => return Err(CryptoError::InvalidDescriptor),
-    };
-    Ok(DecryptedCredential {
-        plaintext: normalized.plaintext.into(),
-        grant_expires_at,
-    })
+    Ok((plaintext, descriptor))
 }
 
 #[derive(Deserialize)]
@@ -2466,8 +2629,14 @@ mod tests {
         );
     }
 
-    #[test]
-    fn full_grant_unwraps_vault_key_only_inside_native_crypto_and_projects_member_policy() {
+    fn full_grant_fixture(
+        member_plaintext: &[u8],
+    ) -> (
+        AgentEncryptionKeys,
+        AgentWrappedVaultKey,
+        VaultEntryKeyEnvelope,
+        MemberSecretEnvelope,
+    ) {
         const ORGANIZATION_ID: &str = "00112233-4455-4677-8899-aabbccddeeff";
         const VAULT_ID: &str = "11112222-3333-4444-8555-666677778888";
         const GRANT_ID: &str = "12345678-1234-4234-8234-1234567890ab";
@@ -2604,6 +2773,39 @@ mod tests {
             member_key_generation: Some(5),
             binding: EnvelopeBinding::MemberSecret { operation: 2 },
         };
+        let secret_key = XChaChaVaultSuite::derive_key(&entry_dek, &secret_descriptor)
+            .expect("member secret key");
+        let secret_payload = XChaChaVaultSuite::seal(
+            &secret_key,
+            member_plaintext,
+            &secret_descriptor.canonical_aad().expect("secret AAD"),
+        )
+        .expect("secret payload");
+        let secret_envelope = MemberSecretEnvelope {
+            descriptor: MemberSecretDescriptor {
+                protocol_version: 2,
+                crypto_suite_id: VAULT_XCHACHA_V1.to_owned(),
+                purpose: 6,
+                scope: entry_wire_scope,
+                resource_revision: "9".to_owned(),
+                key_version: 4,
+                member_key_generation: Some(5),
+                binding: MemberSecretBinding { operation: 2 },
+            },
+            encoded_suite_payload: URL_SAFE_NO_PAD.encode(secret_payload.as_bytes()),
+        };
+
+        (identity, wrapped_vault_key, entry_envelope, secret_envelope)
+    }
+
+    #[test]
+    fn full_grant_unwraps_vault_key_only_inside_native_crypto_and_projects_member_policy() {
+        const ORGANIZATION_ID: &str = "00112233-4455-4677-8899-aabbccddeeff";
+        const VAULT_ID: &str = "11112222-3333-4444-8555-666677778888";
+        const GRANT_ID: &str = "12345678-1234-4234-8234-1234567890ab";
+        const AGENT_ID: &str = "fedcba98-7654-4321-8765-abcdefabcdef";
+        const ENTRY_ID: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
         let member_plaintext = serde_json::to_vec(&serde_json::json!({
             "agentLabel": null,
             "agentVisibilityPolicy": {
@@ -2632,27 +2834,8 @@ mod tests {
             "memberLabel": "Member-only label"
         }))
         .expect("canonical member secret");
-        let secret_key = XChaChaVaultSuite::derive_key(&entry_dek, &secret_descriptor)
-            .expect("member secret key");
-        let secret_payload = XChaChaVaultSuite::seal(
-            &secret_key,
-            &member_plaintext,
-            &secret_descriptor.canonical_aad().expect("secret AAD"),
-        )
-        .expect("secret payload");
-        let secret_envelope = MemberSecretEnvelope {
-            descriptor: MemberSecretDescriptor {
-                protocol_version: 2,
-                crypto_suite_id: VAULT_XCHACHA_V1.to_owned(),
-                purpose: 6,
-                scope: entry_wire_scope,
-                resource_revision: "9".to_owned(),
-                key_version: 4,
-                member_key_generation: Some(5),
-                binding: MemberSecretBinding { operation: 2 },
-            },
-            encoded_suite_payload: URL_SAFE_NO_PAD.encode(secret_payload.as_bytes()),
-        };
+        let (identity, wrapped_vault_key, entry_envelope, secret_envelope) =
+            full_grant_fixture(&member_plaintext);
 
         let credential = decrypt_full_credential_at(
             &wrapped_vault_key,
@@ -3243,6 +3426,62 @@ mod tests {
                 .expect("legacy normalized plaintext")
                 .as_bytes()
         );
+    }
+
+    #[test]
+    fn a_full_grant_passkey_signs_only_through_inject_under_the_inject_only_policy() {
+        const VAULT_ID: &str = "11112222-3333-4444-8555-666677778888";
+        const ENTRY_ID: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../../../../vectors/local/passkey-v1/vectors.json"
+        ))
+        .expect("passkey vectors");
+        let secret = &vectors["memberSecrets"][0]["memberSecret"];
+        let context = |method: u16, policy: u16| FullCredentialEnvelopeContext {
+            organization_id: "00112233-4455-4677-8899-aabbccddeeff",
+            vault_id: VAULT_ID,
+            grant_id: "12345678-1234-4234-8234-1234567890ab",
+            agent_id: "fedcba98-7654-4321-8765-abcdefabcdef",
+            agent_access_epoch: 7,
+            trusted_agent_access_epoch: 7,
+            entry_id: ENTRY_ID,
+            approved_methods: 7,
+            delivery_policy: policy,
+            expires_at: None,
+            requested_vault_id: VAULT_ID,
+            requested_entry_id: ENTRY_ID,
+            requested_method: method,
+        };
+        let open = |plaintext: &[u8], method: u16, policy: u16| {
+            let (keys, wrapped, entry, member) = full_grant_fixture(plaintext);
+            super::decrypt_full_passkey_credential_at(
+                &wrapped,
+                &entry,
+                &member,
+                &keys,
+                &context(method, policy),
+                OffsetDateTime::now_utc(),
+            )
+        };
+        let plaintext = serde_json::to_vec(secret).expect("plaintext");
+        let passkey = open(&plaintext, 4, 2).expect("FULL passkey");
+        assert_eq!(passkey.passkey().rp_id(), "login.example.com");
+        assert!(
+            passkey
+                .passkey()
+                .sign_assertion("login.example.com", &[3; 32])
+                .is_ok()
+        );
+        for (method, policy) in [(4, 0), (1, 2), (2, 2), (1, 0)] {
+            assert!(open(&plaintext, method, policy).is_err());
+        }
+        let mut never = secret.clone();
+        never["agentFieldAccess"]["passkey.privateKey"] = serde_json::json!("never");
+        let never = serde_json::to_vec(&never).expect("plaintext");
+        assert!(matches!(
+            open(&never, 4, 2),
+            Err(CryptoError::InvalidDescriptor)
+        ));
     }
 
     #[test]

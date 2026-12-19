@@ -85,7 +85,16 @@ export function buildCanonicalGrantEnvelopeV3(input: BuildGrantEnvelopeInput) {
   return buildGrantEnvelope(input, 3)
 }
 
-async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2 | 3) {
+/**
+ * GrantPayload v4: one passkey, for an inject-only Grant (`approvedMethods: 4`, `deliveryPolicy: 2`)
+ * with `approvedFieldIds` exactly `listCanonicalGrantableFieldIds(secret)`. The Agent runtime only
+ * signs with it. Requires a v4-capable Agent runtime; other Entry types keep v3.
+ */
+export function buildCanonicalGrantEnvelopeV4(input: BuildGrantEnvelopeInput) {
+  return buildGrantEnvelope(input, 4)
+}
+
+async function buildGrantEnvelope(input: BuildGrantEnvelopeInput, version: 1 | 2 | 3 | 4) {
   const { secret, ...fields } = input
   // `Date.parse` semantics stay in TypeScript; the core receives the resulting instant.
   // An unparsable expiry is reported by the core at the contract's position in the checks.

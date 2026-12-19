@@ -37,8 +37,31 @@ MemberIndex carries the account in `username` and the rpId in `urlDomain`. Agent
 only `inject` and may show `passkey.rpId` and `passkey.username`.
 
 A passkey is used, never read: `onGrantValue` is refused for every field, and GrantPayload v1-v3,
-Script references, FULL-grant delivery and `palladin.entry-share.v1` refuse the type.
-`passkey.fido2Extensions` is `never`, and its access entry exists exactly when the field does.
+Script references, the ordinary FULL-grant credential delivery and `palladin.entry-share.v1`
+refuse the type. `passkey.fido2Extensions` is `never`, and its access entry exists exactly when the
+field does.
+
+## Agent signing
+
+An Agent may sign in with a passkey but never read it. Its Grant is inject-only: approved methods
+exactly Inject (4) and delivery policy `injectOnly` (2).
+
+- **GRANULAR:** the approver seals GrantPayload v4 (`buildCanonicalGrantEnvelopeV4`, or version 4
+  in the Dart binding): `{"schema":"palladin.grant-payload.v4","entryType":"passkey","passkey":
+  {credentialId, rpId, userHandle, algorithm, privateKey}}` in canonical JSON. `approvedFieldIds`
+  are exactly `PASSKEY_GRANT_FIELD_IDS` (what `listCanonicalGrantableFieldIds` returns for a
+  passkey whose policy allows it). v4 carries only a passkey; other types keep v3.
+- **FULL:** the runtime opens the MemberSecret with the Vault key it already holds.
+- The agent-access policy must make `passkey.algorithm`, `passkey.credentialId`,
+  `passkey.privateKey` and `passkey.userHandle` `onGrantRuntime`, and `passkey.rpId` `discovery`
+  or `onGrantRuntime`; otherwise both paths refuse.
+- The Rust runtime opens it with `decrypt_passkey_credential_at` or
+  `decrypt_full_passkey_credential_at`. The result is an `AgentPasskey`: it reports its `rp_id()`
+  and signs with `sign_assertion(expected_rp_id, client_data_hash)`; the private key never leaves
+  it. As for members, `expected_rp_id` is what the runtime authorized from the browser-reported
+  origin, and another site fails with `rp-id-mismatch`.
+- `vault_plaintext::ENTRY_TYPES` lists every Entry type of this core, so a runtime can test that it
+  handles each one.
 
 ## Private keys
 

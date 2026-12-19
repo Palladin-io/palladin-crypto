@@ -85,9 +85,10 @@ describe('a passkey is used, never read', () => {
   const secret = fixture.memberSecrets[2].memberSecret as MemberSecretV1
   const granted = Object.entries(secret.agentFieldAccess).filter(([, mode]) => mode.startsWith('onGrant')).map(([id]) => id)
 
-  it('has no grantable field in any GrantPayload version or Script reference', async () => {
+  it('has no grantable field in GrantPayload v1-v3 or a Script reference', async () => {
     expect(granted).toContain('passkey.privateKey')
-    expect(plaintext.listGrantableFieldIds(secret)).toEqual([])
+    // Only the inject-only signing set of GrantPayload v4 is offered.
+    expect(plaintext.listGrantableFieldIds(secret)).toEqual(['passkey.algorithm', 'passkey.credentialId', 'passkey.privateKey', 'passkey.rpId', 'passkey.userHandle'])
     const agent = await generateRecipientKeyPair()
     for (const id of granted) {
       for (const project of [plaintext.projectGrantPayload, plaintext.projectGrantPayloadV2, plaintext.projectGrantPayloadV3, plaintext.projectScriptReferencePayload]) {
@@ -100,8 +101,8 @@ describe('a passkey is used, never read', () => {
         agentPublicKey: toBase64(agent.publicKey), agentKeySuiteId: agent.keySuiteId, recipientKeyVersion: 1,
         grantEnvelopeRevision: '1', grantKeyVersion: 1, approvedFieldIds: [id], approvedMethods: 4, secret,
       }
-      await expect(buildCanonicalGrantEnvelope(input)).rejects.toThrow('not registered')
-      await expect(buildCanonicalGrantEnvelopeV2(input)).rejects.toThrow('not registered')
+      await expect(buildCanonicalGrantEnvelope(input)).rejects.toThrow('GrantPayload v4')
+      await expect(buildCanonicalGrantEnvelopeV2(input)).rejects.toThrow('GrantPayload v4')
     }
   })
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Agent signing with a passkey** (`docs/passkeys.md`, CVT-950). GrantPayload v4 carries one
+  passkey for an inject-only GRANULAR Grant (`buildCanonicalGrantEnvelopeV4`; version 4 in the
+  Dart `buildGrantEnvelope`). The Rust runtime opens it, or the passkey of a FULL Grant, with
+  `decrypt_passkey_credential_at` / `decrypt_full_passkey_credential_at` into an `AgentPasskey`
+  that signs for its own rpId and never exposes the key. `listCanonicalGrantableFieldIds` returns
+  the passkey signing fields when the policy allows them.
+- `vault_plaintext::ENTRY_TYPES`: every Entry type of this core.
+
 ## 0.23.0
 
 ### Added
