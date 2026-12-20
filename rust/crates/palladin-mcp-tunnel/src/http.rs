@@ -141,7 +141,12 @@ impl ResponseParser {
                 Err(error) => break Err(error),
             }
         };
+        let trailing = matches!(self.state, State::Done) && offset < self.buffer.len();
         self.buffer.drain(..offset);
+        // Bytes after the end of the response are ambiguous framing, wherever the TLS records split them.
+        if result.is_ok() && trailing {
+            return Err(HttpError::InvalidResponse);
+        }
         result
     }
 
@@ -222,7 +227,7 @@ impl ResponseParser {
             Err(_) => return Err(HttpError::InvalidResponse),
         };
         let status = response.code.ok_or(HttpError::InvalidResponse)?;
-        if response.version != Some(1) {
+        if response.version != Some(1) || !(100..600).contains(&status) {
             return Err(HttpError::InvalidResponse);
         }
         if (100..200).contains(&status) {
@@ -288,13 +293,17 @@ impl ResponseParser {
                 Ok(Some(2))
             }
             Chunk::Trailers(seen) => {
-                let Some(line) = line_end(input, MAX_RESPONSE_HEAD - seen)? else {
+                let Some(line) = line_end(input, MAX_RESPONSE_HEAD.saturating_sub(seen))? else {
                     return Ok(None);
                 };
+                let total = seen + line + 2;
+                if total > MAX_RESPONSE_HEAD {
+                    return Err(HttpError::ResponseTooLarge);
+                }
                 self.state = if line == 0 {
                     State::Done
                 } else {
-                    State::Chunked(Chunk::Trailers(seen + line + 2))
+                    State::Chunked(Chunk::Trailers(total))
                 };
                 Ok(Some(line + 2))
             }
@@ -524,6 +533,37 @@ mod tests {
                 String::from_utf8_lossy(raw)
             );
         }
+    }
+
+    #[test]
+    fn rejects_bytes_after_the_response_and_statuses_outside_http() {
+        let mut parser = ResponseParser::default();
+        assert_eq!(
+            parser.push(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nab"),
+            Err(HttpError::InvalidResponse)
+        );
+        let mut split = ResponseParser::default();
+        split
+            .push(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\na")
+            .unwrap();
+        assert_eq!(split.push(b"b"), Err(HttpError::InvalidResponse));
+        assert_eq!(
+            ResponseParser::default().push(b"HTTP/1.1 600 Odd\r\nContent-Length: 0\r\n\r\n"),
+            Err(HttpError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn trailers_count_their_line_ends_against_the_head_limit() {
+        let mut parser = ResponseParser::default();
+        parser
+            .push(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n")
+            .unwrap();
+        let line = format!("X: {}\r\n", "a".repeat(MAX_RESPONSE_HEAD - 3));
+        let result = parser
+            .push(line.as_bytes())
+            .and_then(|()| parser.push(b"Y: 1\r\n\r\n"));
+        assert_eq!(result, Err(HttpError::ResponseTooLarge));
     }
 
     #[test]

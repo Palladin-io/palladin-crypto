@@ -73,6 +73,8 @@ fn mozilla_roots() -> RootCertStore {
     }
 }
 
+const REQUEST_BUFFER_SLACK: usize = 64 * 1024;
+
 pub struct Exchange {
     connection: ClientConnection,
     request: Option<Vec<u8>>,
@@ -107,8 +109,11 @@ impl Exchange {
         config.enable_early_data = false;
         let name =
             ServerName::try_from(host.to_owned()).map_err(|_| ExchangeError::HostRejected)?;
-        let connection = ClientConnection::new(Arc::new(config), name)
+        let mut connection = ClientConnection::new(Arc::new(config), name)
             .map_err(|_| ExchangeError::HandshakeFailed)?;
+        // The whole request is written at once after the handshake, so the buffer must hold the largest one
+        // (rustls's default 64 KiB would refuse a larger body). The bound stays finite.
+        connection.set_buffer_limit(Some(request.len() + REQUEST_BUFFER_SLACK));
         Ok(Self {
             connection,
             request: Some(request),

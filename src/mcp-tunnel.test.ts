@@ -160,4 +160,17 @@ describe('createMcpTunnelFetch', () => {
     expect(await failure(pending)).toBe('Error: stopped')
     expect(socket.closedWith).toBe(1000)
   })
+
+  it('does not open the tunnel when the request was aborted while the ticket was pending', async () => {
+    FakeSocket.instances = []
+    const controller = new AbortController()
+    let grant: (ticket: typeof TICKET) => void = () => undefined
+    const { fetch } = tunnelFetch({ requestTicket: () => new Promise(resolve => { grant = resolve }) })
+    const pending = fetch('https://mcp.posthog.com/mcp', { signal: controller.signal })
+    await vi.waitFor(() => expect(grant).not.toBe(undefined))
+    controller.abort(new Error('stopped'))
+    grant(TICKET)
+    expect(await failure(pending)).toBe('Error: stopped')
+    expect(FakeSocket.instances).toHaveLength(0)
+  })
 })

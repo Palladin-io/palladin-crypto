@@ -276,3 +276,42 @@ fn rejects_invalid_hosts_and_requests_before_connecting() {
         Some(ExchangeError::RequestInvalid)
     );
 }
+
+#[test]
+fn sends_a_request_body_larger_than_the_default_tls_buffer() {
+    let body = vec![b'x'; 200 * 1024];
+    let request = Request {
+        method: "POST".into(),
+        target: "/mcp".into(),
+        headers: vec![],
+        body: body.clone(),
+    };
+    let mut client =
+        Exchange::with_roots(HOST, &request, Arc::new(Clock(NOW)), test_roots()).unwrap();
+    let mut server = hybrid_server();
+    let mut received = Vec::new();
+    for _ in 0..1000 {
+        let outgoing = client.outgoing();
+        let mut input = outgoing.as_slice();
+        if input.is_empty() && received.len() > body.len() {
+            break;
+        }
+        let mut buffer = [0_u8; 65536];
+        while !input.is_empty() {
+            server.read_tls(&mut input).unwrap();
+            server.process_new_packets().unwrap();
+            while let Ok(read) = server.reader().read(&mut buffer) {
+                if read == 0 {
+                    break;
+                }
+                received.extend_from_slice(&buffer[..read]);
+            }
+        }
+        let mut to_client = Vec::new();
+        while server.wants_write() {
+            server.write_tls(&mut to_client).unwrap();
+        }
+        client.receive(&to_client).unwrap();
+    }
+    assert!(received.ends_with(&body));
+}

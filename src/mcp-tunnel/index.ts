@@ -118,9 +118,10 @@ export function createMcpTunnelFetch(options: McpTunnelFetchOptions): McpTunnelF
   const endpoint = tunnelEndpoint(options.tunnelUrl)
   const Socket = options.WebSocket ?? globalThis.WebSocket
   return async (url, init = {}) => {
-    const { host, path } = target(url)
     init.signal?.throwIfAborted()
+    // The host check below is a module export, so the module loads first.
     await initMcpTunnel()
+    const { host, path } = target(url)
     const body = typeof init.body === 'string' ? new TextEncoder().encode(init.body) : init.body ?? new Uint8Array()
     let exchange: McpTunnelExchange
     try {
@@ -135,6 +136,10 @@ export function createMcpTunnelFetch(options: McpTunnelFetchOptions): McpTunnelF
       exchange.free()
       init.signal?.throwIfAborted()
       throw error instanceof McpTunnelError ? error : new McpTunnelError('ticket-rejected')
+    }
+    if (init.signal?.aborted) {
+      exchange.free()
+      init.signal.throwIfAborted()
     }
     return connect(Socket, endpoint, host, ticket, exchange, init.signal)
   }
@@ -196,8 +201,10 @@ function connect(
             stream = undefined
             end(new McpTunnelError('response-invalid'))
           } })
+        // Built before the promise counts as settled, so invalid metadata rejects the fetch instead of hanging it.
+        const response = new Response(body, { status, headers })
         settled = true
-        resolve(new Response(body, { status, headers }))
+        resolve(response)
       }
       const chunk = exchange.takeBody()
       if (chunk.length > 0) stream?.enqueue(chunk)
