@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.27.0
+
+### Added
+
+- `sealEntryUsage` and `openEntryUsage` (`docs/entry-usage.md`): the account's list of recently used
+  Entries, encrypted under a key derived from the Member private key so clients can synchronize it
+  through the server without revealing Entries, sites or times. Dart has no counterpart yet.
+
 ## 0.26.0
 
 ### Added
