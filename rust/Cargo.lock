@@ -1424,7 +1424,7 @@ dependencies = [
 
 [[package]]
 name = "palladin-crypto"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "base64",
  "bip39",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "palladin-crypto-frb"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "flutter_rust_bridge",
  "palladin-crypto",
@@ -1475,7 +1475,7 @@ dependencies = [
 
 [[package]]
 name = "palladin-crypto-primitives"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "argon2",
  "bip39",
@@ -1501,7 +1501,7 @@ dependencies = [
 
 [[package]]
 name = "palladin-crypto-wasm"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "getrandom 0.4.4",
  "palladin-crypto",
@@ -1516,7 +1516,7 @@ dependencies = [
 
 [[package]]
 name = "palladin-mcp-tunnel"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "base64",
  "getrandom 0.4.4",
@@ -1531,7 +1531,7 @@ dependencies = [
 
 [[package]]
 name = "palladin-mcp-tunnel-wasm"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "getrandom 0.4.4",
  "js-sys",
@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "palladin-mldsa"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "cc",
  "getrandom 0.4.4",
