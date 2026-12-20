@@ -11,6 +11,7 @@ pub mod create_vault;
 pub mod device_pairing;
 pub mod encoding;
 pub mod entry_share;
+pub mod entry_usage;
 mod envelope;
 pub mod extension_connect;
 pub mod generators;
