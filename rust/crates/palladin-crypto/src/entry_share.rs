@@ -18,7 +18,7 @@ const TAG_BYTES: usize = 16;
 const DOMAIN: &[u8] = b"PLDN-ENTRY-SHARE-v1";
 const INVALID: &str = "Invalid Entry sharing snapshot";
 
-const NATIVE_FIELD_TYPES: [(&str, &str); 16] = [
+const NATIVE_FIELD_TYPES: [(&str, &str); 26] = [
     ("credential.username", "text"),
     ("credential.password", "concealed"),
     ("credential.url", "text"),
@@ -33,6 +33,16 @@ const NATIVE_FIELD_TYPES: [(&str, &str); 16] = [
     ("creditCard.expiryMonth", "text"),
     ("creditCard.expiryYear", "text"),
     ("creditCard.billingAddress", "multiline"),
+    ("passkey.credentialId", "text"),
+    ("passkey.rpId", "text"),
+    ("passkey.rpName", "text"),
+    ("passkey.userHandle", "text"),
+    ("passkey.username", "text"),
+    ("passkey.userDisplayName", "text"),
+    ("passkey.algorithm", "text"),
+    ("passkey.privateKey", "concealed"),
+    ("passkey.createdAt", "text"),
+    ("passkey.fido2Extensions", "multiline"),
     ("notes", "multiline"),
     ("description", "multiline"),
 ];
@@ -74,7 +84,12 @@ pub fn snapshot_json(value: &Value) -> Result<Zeroizing<String>, JsError> {
     let entry_type = snapshot
         .get("entryType")
         .and_then(Value::as_str)
-        .filter(|kind| matches!(*kind, "key" | "credential" | "script" | "creditCard"))
+        .filter(|kind| {
+            matches!(
+                *kind,
+                "key" | "credential" | "script" | "creditCard" | "passkey"
+            )
+        })
         .ok_or_else(invalid)?;
     let fields = snapshot
         .get("fields")
@@ -111,7 +126,7 @@ pub fn snapshot_json(value: &Value) -> Result<Zeroizing<String>, JsError> {
                     .is_some_and(|rest| rest.starts_with('.')));
         custom || native
     });
-    if !allowed {
+    if !allowed || (entry_type == "passkey" && !is_complete_passkey(&parsed)) {
         return Err(invalid());
     }
     let mut output = Zeroizing::new(String::from(
@@ -137,6 +152,61 @@ pub fn snapshot_json(value: &Value) -> Result<Zeroizing<String>, JsError> {
     }
     output.push_str("]}");
     Ok(output)
+}
+
+/// A passkey is shared whole: a recipient can save only a passkey that can still sign.
+fn is_complete_passkey(fields: &[(&str, &str, &str, &str)]) -> bool {
+    let value = |id: &str| {
+        fields
+            .iter()
+            .find(|field| field.0 == id)
+            .map(|field| field.3)
+    };
+    ["passkey.credentialId", "passkey.rpId", "passkey.privateKey"]
+        .iter()
+        .all(|id| value(id).is_some_and(|text| !text.is_empty()))
+        && value("passkey.username").is_some()
+        && matches!(value("passkey.algorithm"), Some("-7" | "-49"))
+}
+
+/// The passkey content of a `passkey` snapshot (`passkeyFromEntryShare`), without notes and
+/// custom fields, for a recipient's copy; the MemberSecret encoder checks the key.
+pub fn passkey_from_share(snapshot: &Value) -> Result<Value, JsError> {
+    let text = snapshot_json(snapshot)?;
+    let mut parsed: Value = serde_json::from_str(&text).map_err(|_| invalid())?;
+    if parsed["entryType"] != "passkey" {
+        crate::vault_plaintext::js::zeroize_json(&mut parsed);
+        return Err(invalid());
+    }
+    let mut values = serde_json::Map::new();
+    for field in parsed["fields"].as_array().into_iter().flatten() {
+        if let (Some(id), Some(value)) = (field["id"].as_str(), field["value"].as_str())
+            && let Some(name) = id.strip_prefix("passkey.")
+        {
+            values.insert(name.to_owned(), json!(value));
+        }
+    }
+    crate::vault_plaintext::js::zeroize_json(&mut parsed);
+    let optional = |name: &str| values.get(name).cloned().unwrap_or(Value::Null);
+    let algorithm: i64 = values["algorithm"]
+        .as_str()
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(invalid)?;
+    let mut content = json!({
+        "credentialId": values["credentialId"], "rpId": values["rpId"], "rpName": optional("rpName"),
+        "userHandle": optional("userHandle"), "username": values["username"],
+        "userDisplayName": optional("userDisplayName"), "algorithm": algorithm,
+        "privateKey": values["privateKey"], "createdAt": optional("createdAt"),
+    });
+    if let Some(extensions) = values.get("fido2Extensions").and_then(Value::as_str) {
+        let extensions: Value = serde_json::from_str(extensions).map_err(|_| invalid())?;
+        if !extensions.is_object() {
+            return Err(invalid());
+        }
+        content["fido2Extensions"] = extensions;
+    }
+    crate::vault_plaintext::js::zeroize_json(&mut Value::Object(values));
+    Ok(content)
 }
 
 /// `decodeUuid`: canonical lowercase RFC 4122 text after `String(value)`.
@@ -398,9 +468,44 @@ pub fn share_fields(source: &Value) -> Value {
     };
     let content = &source["content"];
     match source["entryType"].as_str() {
-        // palladin.entry-share.v1 has neither a passkey nor an MCP server, and no part of one is
-        // shareable: an MCP server's OAuth session belongs to one account.
-        Some("passkey" | "mcp") => return json!({ "fields": [], "unsupported": [] }),
+        // An MCP server's OAuth session belongs to one account: no part of one is shareable.
+        Some("mcp") => return json!({ "fields": [], "unsupported": [] }),
+        // The whole passkey: the recipient gets a copy of the same key.
+        Some("passkey") => {
+            for name in [
+                "credentialId",
+                "rpId",
+                "rpName",
+                "userHandle",
+                "username",
+                "userDisplayName",
+            ] {
+                add(&format!("passkey.{name}"), &content[name], "text", "");
+            }
+            if let Some(algorithm) = content["algorithm"].as_i64() {
+                add(
+                    "passkey.algorithm",
+                    &json!(algorithm.to_string()),
+                    "text",
+                    "",
+                );
+            }
+            add(
+                "passkey.privateKey",
+                &content["privateKey"],
+                "concealed",
+                "",
+            );
+            add("passkey.createdAt", &content["createdAt"], "text", "");
+            if content["fido2Extensions"].is_object() {
+                add(
+                    "passkey.fido2Extensions",
+                    &json!(content["fido2Extensions"].to_string()),
+                    "multiline",
+                    "",
+                );
+            }
+        }
         Some("credential") => {
             add("credential.username", &content["username"], "text", "");
             add("credential.password", &content["password"], "concealed", "");
@@ -588,5 +693,56 @@ mod tests {
         let mut foreign = snapshot();
         foreign["fields"][0]["id"] = json!("credential.password");
         assert!(snapshot_json(&foreign).is_err());
+    }
+
+    fn passkey_secret() -> Value {
+        json!({ "entryType": "passkey", "memberLabel": "Example", "description": null,
+            "content": { "credentialId": "Y3JlZA", "rpId": "login.example.com", "rpName": null, "userHandle": "dXNlcg",
+                "username": "alice", "userDisplayName": "Alice", "algorithm": -49, "privateKey": "a2V5",
+                "createdAt": "2026-03-14T09:00:00.000Z", "fido2Extensions": { "credProps": { "rk": true } },
+                "notes": "desk", "customFields": [] } })
+    }
+
+    #[test]
+    fn shares_the_whole_passkey_and_restores_it() {
+        let snapshot = create_snapshot(&passkey_secret()).unwrap();
+        assert_eq!(snapshot["entryType"], "passkey");
+        let restored = passkey_from_share(&snapshot).unwrap();
+        let mut expected = passkey_secret()["content"].clone();
+        let object = expected.as_object_mut().unwrap();
+        object.remove("notes");
+        object.remove("customFields");
+        assert_eq!(restored, expected);
+        let mcp = share_fields(&json!({ "entryType": "mcp", "content": { "notes": "x" } }));
+        assert_eq!(mcp, json!({ "fields": [], "unsupported": [] }));
+    }
+
+    #[test]
+    fn refuses_a_passkey_snapshot_that_could_not_sign() {
+        let snapshot = create_snapshot(&passkey_secret()).unwrap();
+        for id in [
+            "passkey.credentialId",
+            "passkey.rpId",
+            "passkey.privateKey",
+            "passkey.algorithm",
+            "passkey.username",
+        ] {
+            let mut partial = snapshot.clone();
+            partial["fields"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|field| field["id"] != id);
+            assert!(snapshot_json(&partial).is_err(), "{id}");
+        }
+        let mut algorithm = snapshot.clone();
+        for field in algorithm["fields"].as_array_mut().unwrap() {
+            if field["id"] == "passkey.algorithm" {
+                field["value"] = json!("-257");
+            }
+        }
+        assert!(snapshot_json(&algorithm).is_err());
+        let mut credential = snapshot;
+        credential["entryType"] = json!("credential");
+        assert!(snapshot_json(&credential).is_err());
     }
 }

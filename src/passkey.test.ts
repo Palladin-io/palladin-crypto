@@ -6,8 +6,8 @@ import fixture from '../vectors/local/passkey-v1/vectors.json'
 import * as plaintext from './current-vault-plaintext'
 import type { MemberSecretV1, PasskeyContentV1 } from './current-vault-plaintext'
 import { fromBase64Url, toBase64, toBase64Url } from './encoding'
-import { parseEntryShareSnapshot } from './entry-share'
-import { createEntryShareSnapshot, entryShareFields } from './entry-share-selection'
+import { openEntryShare, parseEntryShareSnapshot, prepareEntryShare } from './entry-share'
+import { createEntryShareSnapshot, passkeyFromEntryShare } from './entry-share-selection'
 import { buildCanonicalGrantEnvelope, buildCanonicalGrantEnvelopeV2 } from './grant-protocol'
 import { createPasskey, normalizePasskeyPrivateKey, PasskeyError, selectPasskeyAlgorithm, signPasskeyAssertion, type CreatedPasskey, type CreatePasskeyInput, type PasskeyAssertion } from './passkey'
 import { sha256Digest } from './portable-sha256'
@@ -106,12 +106,36 @@ describe('a passkey is used, never read', () => {
     }
   })
 
-  it('has no shareable field in palladin.entry-share.v1', () => {
-    expect(entryShareFields(secret)).toEqual({ fields: [], unsupported: [] })
-    expect(() => createEntryShareSnapshot(secret)).toThrow('cannot be shared')
-    expect(() => parseEntryShareSnapshot({
-      schema: 'palladin.entry-share.v1', title: 'T', entryType: 'passkey', fields: [{ id: 'notes', label: '', type: 'multiline', value: 'x' }],
-    })).toThrow()
+  it('shares the whole passkey in palladin.entry-share.v1 and restores it for the recipient', async () => {
+    // The imported passkey with FIDO2 extensions, without its TOTP field that has no value.
+    const shared = { ...secret, content: { ...secret.content, customFields: secret.content.customFields.slice(0, 1) } } as MemberSecretV1
+    const snapshot = createEntryShareSnapshot(shared)
+    expect(snapshot.entryType).toBe('passkey')
+    expect(snapshot.fields.find((field) => field.id === 'passkey.privateKey')?.type).toBe('concealed')
+    const scope = {
+      shareId: '11111111-1111-4111-8111-111111111111', organizationId: '22222222-2222-4222-8222-222222222222',
+      vaultId: '33333333-3333-4333-8333-333333333333', entryId: '44444444-4444-4444-8444-444444444444',
+      sourceRevision: '7', expiresAt: '2030-01-02T03:04:05Z',
+    }
+    const prepared = await prepareEntryShare(scope, snapshot)
+    const received = await openEntryShare(prepared, scope, scope.shareId, prepared.key)
+    const { notes: _notes, customFields: _fields, ...passkey } = shared.content as PasskeyContentV1
+    expect(passkeyFromEntryShare(received)).toEqual(passkey)
+    expect(received.fields.filter((field) => field.id === 'notes' || field.id.startsWith('custom:')).map((field) => field.value))
+      .toEqual(['Synthetic note', '0000'])
+  })
+
+  it('refuses a passkey share that could not sign', () => {
+    const snapshot = createEntryShareSnapshot(fixture.memberSecrets[1].memberSecret as MemberSecretV1)
+    const without = (id: string) => ({ ...snapshot, fields: snapshot.fields.filter((field) => field.id !== id) })
+    for (const id of ['passkey.credentialId', 'passkey.rpId', 'passkey.privateKey', 'passkey.algorithm', 'passkey.username']) {
+      expect(() => parseEntryShareSnapshot(without(id)), id).toThrow()
+    }
+    const algorithm = (value: string) => ({ ...snapshot, fields: snapshot.fields.map((field) => field.id === 'passkey.algorithm' ? { ...field, value } : field) })
+    expect(() => parseEntryShareSnapshot(algorithm('-257'))).toThrow()
+    expect(() => parseEntryShareSnapshot({ ...snapshot, entryType: 'key' })).toThrow()
+    expect(() => passkeyFromEntryShare({ ...snapshot, fields: [...snapshot.fields.filter((field) => field.id !== 'passkey.fido2Extensions'),
+      { id: 'passkey.fido2Extensions', label: '', type: 'multiline', value: '[1]' }] })).toThrow()
   })
 
   it('signs only for the authorized rpId and a 32-byte hash', () => {
