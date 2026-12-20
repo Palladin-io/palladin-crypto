@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn rejects_literals_local_names_and_malformed_hosts() {
         let long_label = format!("{}.com", "a".repeat(64));
-        let long_host = format!("{}.com", ["a".repeat(63)].repeat(4).join("."));
+        let long_host = format!("{}.com", vec!["a".repeat(63); 4].join("."));
         for host in [
             "",
             "localhost",

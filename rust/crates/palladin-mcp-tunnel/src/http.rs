@@ -188,11 +188,12 @@ impl ResponseParser {
                 Ok(Some(take))
             }
             State::UntilClose => {
-                if input.is_empty() {
+                let length = input.len();
+                if length == 0 {
                     return Ok(None);
                 }
-                self.emit(offset, input.len())?;
-                Ok(Some(input.len()))
+                self.emit(offset, length)?;
+                Ok(Some(length))
             }
             State::Chunked(chunk) => self.step_chunked(chunk, offset),
         }
@@ -320,18 +321,20 @@ fn chunk_size(line: &[u8]) -> Result<usize, HttpError> {
     usize::from_str_radix(digits, 16).map_err(|_| HttpError::InvalidResponse)
 }
 
+fn header_values<'a>(headers: &'a [(String, String)], name: &str) -> Vec<&'a str> {
+    headers
+        .iter()
+        .filter(|(header, _)| header.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim_matches([' ', '\t']))
+        .collect()
+}
+
 fn body_framing(status: u16, headers: &[(String, String)]) -> Result<State, HttpError> {
     if status == 204 || status == 304 {
         return Ok(State::Done);
     }
-    let values = |name: &str| {
-        headers
-            .iter()
-            .filter(move |(header, _)| header.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.trim_matches([' ', '\t']))
-    };
-    let encodings: Vec<&str> = values("transfer-encoding").collect();
-    let lengths: Vec<&str> = values("content-length").collect();
+    let encodings = header_values(headers, "transfer-encoding");
+    let lengths = header_values(headers, "content-length");
     match (encodings.as_slice(), lengths.as_slice()) {
         ([], []) => Ok(State::UntilClose),
         ([encoding], []) if encoding.eq_ignore_ascii_case("chunked") => {
