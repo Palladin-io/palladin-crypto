@@ -1,13 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { McpTunnelError, createMcpTunnelFetch, initMcpTunnel, type McpTunnelFetchOptions } from './mcp-tunnel/index'
+import { describe, expect, it, vi } from 'vitest'
+import vectors from '../vectors/local/mcp-tunnel-v1/host-commitment.json'
+import { McpTunnelError, createMcpTunnelFetch, type McpTunnelFetchOptions } from './mcp-tunnel/index'
 import { mcpTunnelHostCommitment } from './mcp'
 import { mcpTunnelHostCommitmentWithNonce } from './test-vectors'
-
-const vectors = JSON.parse(readFileSync(new URL('../vectors/local/mcp-tunnel-v1/host-commitment.json', import.meta.url), 'utf8')) as {
-  valid: { host: string, nonce: string, hostCommitment: string }[]
-  rejectedHosts: string[]
-}
 
 class FakeSocket {
   static readonly CONNECTING = 0
@@ -66,10 +61,6 @@ async function failure(promise: Promise<unknown>): Promise<string | undefined> {
   const error = await promise.catch((caught: unknown) => caught)
   return error instanceof McpTunnelError ? error.code : String(error)
 }
-
-beforeAll(async () => {
-  await initMcpTunnel(readFileSync(new URL('./core/generated-mcp-tunnel/palladin_mcp_tunnel_wasm_bg.wasm', import.meta.url)))
-})
 
 describe('MCP tunnel host commitment', () => {
   it('reproduces the shared vectors and rejects local and malformed hosts', () => {
