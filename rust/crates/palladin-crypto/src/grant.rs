@@ -7,7 +7,7 @@ use zeroize::Zeroize;
 
 use crate::{
     AadField, AadProfile, AadValue, CryptoError, EnvelopeHeader, SecretBytes, X25519Identity,
-    decode_base64url, decrypt_envelope, key_fingerprint, open_sealed_box,
+    decode_base64url, decrypt_envelope, grant_methods, key_fingerprint, open_sealed_box,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -86,10 +86,9 @@ pub fn decrypt_grant_payload(
         || envelope.vault_id != expected.vault_id
         || envelope.entry_id != expected.entry_id
         || envelope.agent_id != expected.agent_id
-        || !matches!(expected.requested_method, 1 | 2 | 4)
+        || !grant_methods::is_credential_delivery(expected.requested_method)
         || envelope.approved_methods & expected.requested_method != expected.requested_method
-        || envelope.approved_methods == 0
-        || envelope.approved_methods & !7 != 0
+        || envelope.approved_methods & !grant_methods::CREDENTIAL_DELIVERY_MASK != 0
         || envelope.agent_wrapper_suite != 1
         || envelope.field_ids.is_empty()
         || envelope.field_ids.len() > 256

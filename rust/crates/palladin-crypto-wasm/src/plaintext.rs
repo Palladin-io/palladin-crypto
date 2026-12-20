@@ -36,6 +36,7 @@ pub fn plaintext_encode(kind: &str, value_json: &str) -> Result<Vec<u8>, JsError
         "grantPayload" => plaintext::encode_grant_payload(&value),
         "grantPayloadV2" => plaintext::encode_grant_payload_v2(&value),
         "grantPayloadV3" => plaintext::encode_grant_payload_v3(&value),
+        "grantPayloadV5" => plaintext::encode_grant_payload_v5(&value),
         "scriptReferencePayload" => plaintext::encode_script_reference_payload(&value),
         _ => return Err(error("TypeError", "Unknown Vault plaintext kind")),
     };
@@ -53,6 +54,7 @@ pub fn plaintext_parse(kind: &str, bytes: &[u8]) -> Result<String, JsError> {
         "grantPayload" => plaintext::parse_grant_payload(bytes),
         "grantPayloadV2" => plaintext::parse_grant_payload_v2(bytes),
         "grantPayloadV3" => plaintext::parse_grant_payload_v3(bytes),
+        "grantPayloadV5" => plaintext::parse_grant_payload_v5(bytes),
         "scriptReferencePayload" => plaintext::parse_script_reference_payload(bytes),
         _ => return Err(error("TypeError", "Unknown Vault plaintext kind")),
     };
@@ -80,6 +82,8 @@ pub fn plaintext_project(
             "grantPayloadV2" => plaintext::project_grant_payload_v2(&secret, &field_ids)
                 .map(|value| to_json(&value)),
             "grantPayloadV3" => plaintext::project_grant_payload_v3(&secret, &field_ids)
+                .map(|value| to_json(&value)),
+            "grantPayloadV5" => plaintext::project_grant_payload_v5(&secret, &field_ids)
                 .map(|value| to_json(&value)),
             "scriptReferencePayload" => {
                 plaintext::project_script_reference_payload(&secret, &field_ids, now_ms)

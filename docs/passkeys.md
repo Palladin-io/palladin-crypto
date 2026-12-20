@@ -51,12 +51,16 @@ approve other methods for the Vault's other Entries, but the passkey still opens
   in the Dart binding): `{"schema":"palladin.grant-payload.v4","entryType":"passkey","passkey":
   {credentialId, rpId, userHandle, algorithm, privateKey}}` in canonical JSON. `approvedFieldIds`
   are exactly `PASSKEY_GRANT_FIELD_IDS` (what `listCanonicalGrantableFieldIds` returns for a
-  passkey whose policy allows it). v4 carries only a passkey; other types keep v3.
+  passkey whose policy allows it). v4 carries only a passkey. GrantPayload v5
+  (`buildCanonicalGrantEnvelopeV5`, version 5) carries the same passkey object under
+  `palladin.grant-payload.v5` and every other type as v3 plus Hermes and Playwright; Hermes and
+  Playwright never reach a passkey. Both are palladin-protocol `contracts/grant-payload/v4` and
+  `v5`.
 - **FULL:** the runtime opens the MemberSecret with the Vault key it already holds.
 - The agent-access policy must make `passkey.algorithm`, `passkey.credentialId`,
   `passkey.privateKey` and `passkey.userHandle` `onGrantRuntime`, and `passkey.rpId` `discovery`
   or `onGrantRuntime`; otherwise both paths refuse.
-- The Rust runtime opens it with `decrypt_passkey_credential_at` or
+- The Rust runtime opens it (v4 or v5) with `decrypt_passkey_credential_at` or
   `decrypt_full_passkey_credential_at`. The result is an `AgentPasskey`: it reports its `rp_id()`
   and signs with `sign_assertion(expected_rp_id, client_data_hash)`; the private key never leaves
   it. As for members, `expected_rp_id` is what the runtime authorized from the browser-reported

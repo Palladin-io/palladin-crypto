@@ -100,21 +100,47 @@ fn expiry_instant(input: &Value) -> Result<Option<Value>, JsError> {
     })))
 }
 
+/// The GrantPayload v5 rule for Hermes and Playwright, which the Agent runtime also enforces.
+fn delivers_browser_channels(payload: &Value) -> bool {
+    let fields = payload["fields"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    matches!(payload["entryType"].as_str(), Some("key" | "credential"))
+        && fields.iter().any(|field| {
+            matches!(field["id"].as_str(), Some("key.url" | "credential.url"))
+                && field["value"].as_str().is_some_and(|url| !url.is_empty())
+        })
+}
+
 /// Builds one grant envelope. `version` 1 projects TOTP to its code at `now_ms`; version 2
-/// carries the operation-time TOTP source; version 3 adds the custom field labels.
+/// carries the operation-time TOTP source; version 3 adds the custom field labels; version 4
+/// carries only a passkey; version 5 is version 3 with the Hermes and Playwright methods, or a
+/// passkey in the version 4 shape.
 pub fn build_grant_envelope(
     input: &Value,
     secret: &MemberSecret,
     version: u8,
     now_ms: f64,
 ) -> Result<Value, JsError> {
+    if !(1..=5).contains(&version) {
+        return Err(range_error("Unknown GrantPayload version"));
+    }
+    // A granular Grant never approves Call; only v5 registers Hermes and Playwright.
+    let payload_methods = if version == 5 {
+        crate::grant_methods::CREDENTIAL_DELIVERY_MASK
+    } else {
+        crate::grant_methods::PAYLOAD_V3_MASK
+    };
     let methods = defined(input.get("approvedMethods"))
         .and_then(safe_integer)
-        .filter(|methods| (1..=7).contains(methods));
+        .filter(|methods| *methods >= 1 && *methods & !i64::from(payload_methods) == 0);
     let Some(methods) = methods else {
-        return Err(range_error(
-            "Grant methods must use the registered Get/Exec/Inject mask",
-        ));
+        return Err(range_error(if version == 5 {
+            "Grant methods must use the registered Get/Exec/Inject/Hermes/Playwright mask"
+        } else {
+            "Grant methods must use the registered Get/Exec/Inject mask"
+        }));
     };
     if js_bigint(input.get("grantEnvelopeRevision"))? < 1
         || js_less_than_one(input.get("grantKeyVersion"))
@@ -132,9 +158,9 @@ pub fn build_grant_envelope(
         return Err(error("Grant payload requires at least one approved field"));
     }
     let passkey = secret.as_value()["entryType"] == "passkey";
-    if passkey != (version == 4) {
+    if (version == 4 && !passkey) || (passkey && version < 4) {
         return Err(error(
-            "A passkey Grant uses GrantPayload v4, which carries nothing but a passkey",
+            "A passkey Grant uses GrantPayload v4 or v5, and v4 carries nothing but a passkey",
         ));
     }
     // A passkey is used, never read: the Agent may only sign through Inject.
@@ -157,8 +183,10 @@ pub fn build_grant_envelope(
             )));
         }
     }
-    let payload = if passkey {
+    let payload = if passkey && version == 4 {
         vault_plaintext::project_passkey_grant_payload(secret, &field_ids)
+    } else if version == 5 {
+        vault_plaintext::project_grant_payload_v5(secret, &field_ids)
     } else if version == 3 {
         vault_plaintext::project_grant_payload_v3(secret, &field_ids)
     } else if version == 2 {
@@ -167,6 +195,13 @@ pub fn build_grant_envelope(
         vault_plaintext::project_grant_payload(secret, &field_ids, now_ms)
     }
     .map_err(plaintext_error)?;
+    if methods & i64::from(crate::grant_methods::HERMES | crate::grant_methods::PLAYWRIGHT) != 0
+        && !delivers_browser_channels(payload.as_value())
+    {
+        return Err(range_error(
+            "Hermes and Playwright require a key or credential with a URL",
+        ));
+    }
     let payload_field_ids: Vec<Value> = if passkey {
         field_ids.iter().map(|id| json!(id)).collect()
     } else {
@@ -380,6 +415,32 @@ mod tests {
     }
 
     #[test]
+    fn a_v5_passkey_grant_opens_for_signing_and_stays_inject_only() {
+        let identity =
+            EncryptionIdentity::from_suite_private_key(WrapperSuite::XWingV1, vec![7; 32]).unwrap();
+        let input = passkey_input(&identity);
+        let secret = passkey_secret("discovery");
+        let envelope = build_grant_envelope(&input, &secret, 5, 0.0).unwrap();
+        let envelope: crate::EncryptedCredential = serde_json::from_value(envelope).unwrap();
+        let keys = crate::AgentEncryptionKeys::new(identity, None).unwrap();
+        let now = time::OffsetDateTime::now_utc();
+        let decrypted =
+            crate::decrypt_passkey_credential_at(&envelope, &keys, &passkey_context(4), now)
+                .unwrap();
+        assert_eq!(decrypted.passkey().rp_id(), "login.example.com");
+        assert!(crate::decrypt_credential_at(&envelope, &keys, &passkey_context(4), now).is_err());
+        for methods in [16, 32, 20] {
+            let mut wrong = input.clone();
+            wrong["approvedMethods"] = json!(methods);
+            assert!(
+                build_grant_envelope(&wrong, &secret, 5, 0.0).is_err(),
+                "{methods}"
+            );
+        }
+        assert!(build_grant_envelope(&input, &secret, 6, 0.0).is_err());
+    }
+
+    #[test]
     fn a_passkey_grant_is_inject_only_and_carries_exactly_the_signing_fields() {
         let identity =
             EncryptionIdentity::from_suite_private_key(WrapperSuite::XWingV1, vec![7; 32]).unwrap();
@@ -427,6 +488,36 @@ mod tests {
     }
 
     #[test]
+    fn v5_grant_envelope_approves_hermes_and_playwright_for_a_key_with_a_url() {
+        let identity =
+            EncryptionIdentity::from_suite_private_key(WrapperSuite::XWingV1, vec![7; 32]).unwrap();
+        let secret = vault_plaintext::checked_member_secret(&json!({
+            "schema": "palladin.member-secret.v1", "memberLabel": "Synthetic", "agentLabel": null,
+            "discoverable": false, "description": null, "icon": null, "color": null, "entryType": "key",
+            "agentFieldAccess": {
+                "memberLabel": "never", "agentLabel": "never", "description": "never", "icon": "never",
+                "color": "never", "entryType": "never", "key.value": "onGrantValue", "key.url": "onGrantValue",
+                "notes": "never"
+            },
+            "content": { "value": "synthetic-key", "url": "https://api.example.test", "notes": null, "customFields": [] }
+        }))
+        .unwrap();
+        let input = json!({
+            "organizationId": "11111111-1111-4111-8111-111111111111", "vaultId": "22222222-2222-4222-8222-222222222222",
+            "entryId": "33333333-3333-4333-8333-333333333333", "grantId": "44444444-4444-4444-8444-444444444444",
+            "agentId": "55555555-5555-4555-8555-555555555555", "entryRevision": "9", "memberKeyGeneration": 2,
+            "agentPublicKey": crate::encoding::to_base64(identity.public_key()), "agentKeySuiteId": "palladin-xwing-v1",
+            "recipientKeyVersion": 3, "grantEnvelopeRevision": "4", "grantKeyVersion": 1,
+            "approvedFieldIds": ["key.url", "key.value"], "approvedMethods": 53
+        });
+        let envelope = build_grant_envelope(&input, &secret, 5, 0.0).unwrap();
+        assert_eq!(
+            envelope["descriptor"]["binding"]["approvedMethods"],
+            json!(53)
+        );
+    }
+
+    #[test]
     fn grant_envelope_opens_with_the_agent_key_and_binds_its_descriptor() {
         let identity =
             EncryptionIdentity::from_suite_private_key(WrapperSuite::XWingV1, vec![7; 32]).unwrap();
@@ -467,6 +558,30 @@ mod tests {
         let mut context = model.clone();
         context.as_object_mut().unwrap().remove("resourceRevision");
         assert!(vault_entry::derive_vault_subkey(dek.as_slice(), &context).is_ok());
+        let mut wrong = input.clone();
+        wrong["approvedMethods"] = json!(17);
+        assert_eq!(
+            build_grant_envelope(&wrong, &secret, 3, 0.0)
+                .unwrap_err()
+                .message,
+            "Grant methods must use the registered Get/Exec/Inject mask"
+        );
+        for methods in [8, 9, 64, 65] {
+            wrong["approvedMethods"] = json!(methods);
+            assert_eq!(
+                build_grant_envelope(&wrong, &secret, 5, 0.0)
+                    .unwrap_err()
+                    .message,
+                "Grant methods must use the registered Get/Exec/Inject/Hermes/Playwright mask"
+            );
+        }
+        wrong["approvedMethods"] = json!(17);
+        assert_eq!(
+            build_grant_envelope(&wrong, &secret, 5, 0.0)
+                .unwrap_err()
+                .message,
+            "Hermes and Playwright require a key or credential with a URL"
+        );
         let mut wrong = input.clone();
         wrong["approvedFieldIds"] = json!(["notes"]);
         assert_eq!(

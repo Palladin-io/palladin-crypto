@@ -12,7 +12,8 @@ use crate::{
     AgentEncryptionKeys, CryptoError, EncodedSuitePayload, EnvelopeBinding, EnvelopeDescriptor,
     EnvelopePurpose, EnvelopeScope, InstantBinding, RecipientKeyKind, SecretBytes,
     SignatureProfile, SigningKeyPublication, VAULT_XCHACHA_V1, WrapperContext, WrapperPurpose,
-    WrapperSuite, XChaChaVaultSuite, compute_field_set_commitment, verify_vault_producer_signature,
+    WrapperSuite, XChaChaVaultSuite, compute_field_set_commitment, grant_methods,
+    verify_vault_producer_signature,
 };
 
 const GRANT_PAYLOAD_PURPOSE: u16 = 10;
@@ -905,17 +906,36 @@ fn full_grant_member_secret_plaintext_error(error: CryptoError) -> CryptoError {
 fn validate_full_delivery_policy(
     outer: &FullCredentialEnvelopeContext<'_>,
 ) -> Result<(), CryptoError> {
-    if !matches!(outer.requested_method, 1 | 2 | 4)
-        || outer.approved_methods == 0
-        || outer.approved_methods & !0b111 != 0
-        || outer.approved_methods & outer.requested_method != outer.requested_method
-        || outer.delivery_policy > 2
-        || (outer.delivery_policy == 1 && outer.requested_method != 2)
-        || (outer.delivery_policy == 2 && outer.requested_method != 4)
-    {
+    // A FULL Grant may also approve Call; it still delivers its credential methods.
+    if !accepts_delivery(
+        grant_methods::FULL_GRANT_MASK,
+        outer.approved_methods,
+        outer.requested_method,
+        outer.delivery_policy,
+    ) {
         return Err(CryptoError::InvalidDescriptor);
     }
     Ok(())
+}
+
+/// One credential delivery under a Grant whose type allows `grant_mask`
+/// (palladin-protocol `contracts/grant-methods/v1`). An execOnly Entry delivers only Exec and
+/// an injectOnly Entry only Inject, never Hermes or Playwright.
+fn accepts_delivery(
+    grant_mask: u16,
+    approved_methods: u16,
+    requested_method: u16,
+    delivery_policy: u16,
+) -> bool {
+    grant_methods::is_credential_delivery(requested_method)
+        && approved_methods & !grant_mask == 0
+        && approved_methods & requested_method == requested_method
+        && match delivery_policy {
+            0 => true,
+            1 => requested_method == grant_methods::EXEC,
+            2 => requested_method == grant_methods::INJECT,
+            _ => false,
+        }
 }
 
 fn vault_entry_key_descriptor(
@@ -997,9 +1017,10 @@ pub fn decrypt_credential_at(
     now: OffsetDateTime,
 ) -> Result<DecryptedCredential, CryptoError> {
     let (plaintext, descriptor) = open_grant_payload_at(envelope, keys, outer, now)?;
-    let normalized = normalize_grant_payload(
+    let normalized = normalize_granular_grant_payload(
         plaintext.expose_secret(),
         &envelope.field_ids,
+        outer.approved_methods,
         outer.requested_method,
     )
     .map_err(|error| match error {
@@ -1043,7 +1064,7 @@ impl std::fmt::Debug for DecryptedPasskey {
     }
 }
 
-/// Opens a GRANULAR passkey Grant (GrantPayload v4). Only Inject under the inject-only delivery
+/// Opens a GRANULAR passkey Grant (GrantPayload v4 or v5). Only Inject under the inject-only delivery
 /// policy reaches the key, and the envelope must carry exactly the passkey signing fields.
 pub fn decrypt_passkey_credential_at(
     envelope: &EncryptedCredential,
@@ -1077,7 +1098,7 @@ pub fn decrypt_passkey_credential_at(
     })
 }
 
-/// The canonical GrantPayload v4 document; anything else fails closed.
+/// The canonical GrantPayload v4 or v5 passkey document; anything else fails closed.
 fn passkey_grant_payload(plaintext: &[u8]) -> Result<crate::passkey::AgentPasskey, CryptoError> {
     let text =
         std::str::from_utf8(plaintext).map_err(|_| CryptoError::InvalidGrantPayloadEncoding)?;
@@ -1088,21 +1109,16 @@ fn passkey_grant_payload(plaintext: &[u8]) -> Result<crate::passkey::AgentPasske
         .map_err(|_| CryptoError::InvalidGrantPayloadEncoding)?;
     let is_canonical = canonical == text;
     canonical.zeroize();
-    let object = value
-        .0
-        .as_object()
-        .ok_or(CryptoError::InvalidGrantPayloadEncoding)?;
-    let passkey = object.get("passkey").and_then(Value::as_object);
-    if !is_canonical
-        || object.len() != 3
-        || object.get("schema").and_then(Value::as_str)
-            != Some(crate::vault_plaintext::PASSKEY_GRANT_PAYLOAD_SCHEMA)
-        || object.get("entryType").and_then(Value::as_str) != Some("passkey")
-        || passkey.is_none_or(|passkey| passkey.len() != 5)
-    {
+    let is_passkey = [
+        crate::vault_plaintext::PASSKEY_GRANT_PAYLOAD_SCHEMA,
+        crate::vault_plaintext::GRANT_PAYLOAD_V5_SCHEMA,
+    ]
+    .iter()
+    .any(|schema| crate::vault_plaintext::is_passkey_grant_payload(&value.0, schema));
+    if !is_canonical || !is_passkey {
         return Err(CryptoError::InvalidGrantPayloadEncoding);
     }
-    crate::passkey::AgentPasskey::from_authenticated_content(&object["passkey"])
+    crate::passkey::AgentPasskey::from_authenticated_content(&value.0["passkey"])
         .map_err(|_| CryptoError::InvalidGrantPayloadEncoding)
 }
 
@@ -1194,14 +1210,15 @@ fn present_label<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<St
 }
 
 const GRANT_PAYLOAD_V3: &str = "palladin.grant-payload.v3";
+const GRANT_PAYLOAD_V5: &str = "palladin.grant-payload.v5";
 
-/// GrantPayload v3 carries the Member's label on every custom field and only
+/// GrantPayload v3 and v5 carry the Member's label on every custom field and only
 /// there; older schemas carry none. The label selects among granted fields and
 /// is never an identifier or authorization evidence.
 #[must_use]
 pub fn is_valid_grant_field_label(schema: &str, field_id: &str, label: Option<&str>) -> bool {
     match (
-        schema == GRANT_PAYLOAD_V3 && is_custom_field_id(field_id),
+        matches!(schema, GRANT_PAYLOAD_V3 | GRANT_PAYLOAD_V5) && is_custom_field_id(field_id),
         label,
     ) {
         (true, Some(label)) => {
@@ -1295,6 +1312,8 @@ impl Drop for ScriptReference {
 
 struct NormalizedGrant {
     plaintext: Vec<u8>,
+    /// The GrantMethods the payload schema registers; a granular Grant approves no others.
+    payload_methods: u16,
 }
 
 fn normalize_full_member_secret(
@@ -1981,6 +2000,20 @@ fn normalize_grant_payload(
     )
 }
 
+/// A granular Grant approves only methods its payload schema and fields register.
+fn normalize_granular_grant_payload(
+    plaintext: &[u8],
+    envelope_field_ids: &[String],
+    approved_methods: u16,
+    requested_method: u16,
+) -> Result<NormalizedGrant, CryptoError> {
+    let normalized = normalize_grant_payload(plaintext, envelope_field_ids, requested_method)?;
+    if approved_methods & !normalized.payload_methods != 0 {
+        return Err(CryptoError::InvalidDescriptor);
+    }
+    Ok(normalized)
+}
+
 // Grant payloads carry no labels; a FULL MemberSecret does, and label selectors
 // such as `exec --env NAME=label` depend on them reaching the parsed credential.
 fn normalize_grant_payload_with_labels(
@@ -2007,19 +2040,24 @@ fn normalize_grant_payload_with_labels(
     }
     let mut payload: GrantPayload =
         serde_json::from_str(text).map_err(|_| CryptoError::InvalidEncoding)?;
-    // v3 is v2 plus custom field labels, so it keeps operation-time TOTP sources.
+    // v3 is v2 plus custom field labels and v5 is v3 plus Hermes and Playwright, so both keep
+    // operation-time TOTP sources.
     let runtime_totp = matches!(
         payload.schema.as_str(),
-        "palladin.grant-payload.v2" | GRANT_PAYLOAD_V3
+        "palladin.grant-payload.v2" | GRANT_PAYLOAD_V3 | GRANT_PAYLOAD_V5
     );
+    let origin_bound = grant_methods::is_origin_bound(requested_method);
     if !matches!(
         payload.schema.as_str(),
-        "palladin.grant-payload.v1" | "palladin.grant-payload.v2" | GRANT_PAYLOAD_V3
+        "palladin.grant-payload.v1"
+            | "palladin.grant-payload.v2"
+            | GRANT_PAYLOAD_V3
+            | GRANT_PAYLOAD_V5
     ) || !matches!(payload.entry_type.as_str(), "key" | "credential" | "script")
         || payload.fields.is_empty()
-        || !matches!(requested_method, 1 | 2 | 4)
-        || (payload.entry_type == "script" && requested_method != 2)
-        || (requested_method == 4 && !matches!(payload.entry_type.as_str(), "key" | "credential"))
+        || !grant_methods::is_credential_delivery(requested_method)
+        || (payload.entry_type == "script" && requested_method != grant_methods::EXEC)
+        || (origin_bound && !matches!(payload.entry_type.as_str(), "key" | "credential"))
     {
         return Err(CryptoError::InvalidDescriptor);
     }
@@ -2074,6 +2112,10 @@ fn normalize_grant_payload_with_labels(
                     _ => return Err(CryptoError::InvalidEncoding),
                 };
                 let value = Zeroizing::new(value);
+                // Notes allow only Get: a payload carries them, but no origin-bound channel delivers them.
+                if origin_bound && field.id.ends_with(".notes") {
+                    continue;
+                }
                 if matches!(field.id.as_str(), "key.url" | "credential.url") {
                     has_inject_origin = !value.is_empty();
                 }
@@ -2138,11 +2180,28 @@ fn normalize_grant_payload_with_labels(
             Value::Array(std::mem::take(&mut custom_fields.0)),
         );
     }
-    if requested_method == 4 && !has_inject_origin {
+    if origin_bound && !has_inject_origin {
         return Err(CryptoError::InvalidDescriptor);
     }
+    let payload_methods = if payload.schema == GRANT_PAYLOAD_V5 {
+        // v5 registers Hermes and Playwright only for a key or credential with a URL; v1 to v3
+        // keep their lenient Get/Exec/Inject consumer rules.
+        let browser_channels =
+            matches!(payload.entry_type.as_str(), "key" | "credential") && has_inject_origin;
+        if browser_channels {
+            grant_methods::CREDENTIAL_DELIVERY_MASK
+        } else {
+            grant_methods::CREDENTIAL_DELIVERY_MASK
+                & !(grant_methods::HERMES | grant_methods::PLAYWRIGHT)
+        }
+    } else {
+        grant_methods::PAYLOAD_V3_MASK
+    };
     let plaintext = serde_json::to_vec(&normalized.0).map_err(|_| CryptoError::InvalidEncoding)?;
-    Ok(NormalizedGrant { plaintext })
+    Ok(NormalizedGrant {
+        plaintext,
+        payload_methods,
+    })
 }
 
 #[cfg(test)]
@@ -2152,6 +2211,10 @@ mod runtime_totp_tests;
 #[cfg(test)]
 #[path = "grant_payload_v3_tests.rs"]
 mod grant_payload_v3_tests;
+
+#[cfg(test)]
+#[path = "grant_delivery_channels_tests.rs"]
+mod grant_delivery_channels_tests;
 
 fn normalize_legacy_mobile_grant_payload(
     text: &str,
@@ -2206,7 +2269,10 @@ fn normalize_legacy_mobile_grant_payload(
         return Err(CryptoError::InvalidDescriptor);
     }
     let plaintext = serde_json::to_vec(&normalized.0).map_err(|_| CryptoError::InvalidEncoding)?;
-    Ok(NormalizedGrant { plaintext })
+    Ok(NormalizedGrant {
+        plaintext,
+        payload_methods: grant_methods::PAYLOAD_V3_MASK,
+    })
 }
 
 fn expected_field(entry_type: &str, id: &str, kind: &str) -> Result<&'static str, CryptoError> {
@@ -2357,12 +2423,12 @@ fn to_descriptor(
         || wire.purpose != GRANT_PAYLOAD_PURPOSE
         || WrapperSuite::from_id(&binding.wrapper_suite_id).is_err()
         || binding.approved_methods != outer.approved_methods
-        || outer.requested_method == 0
-        || binding.approved_methods & outer.requested_method != outer.requested_method
-        || binding.approved_methods & !0b111 != 0
-        || binding.delivery_policy > 2
-        || (binding.delivery_policy == 1 && outer.requested_method != 2)
-        || (binding.delivery_policy == 2 && outer.requested_method != 4)
+        || !accepts_delivery(
+            grant_methods::CREDENTIAL_DELIVERY_MASK,
+            binding.approved_methods,
+            outer.requested_method,
+            binding.delivery_policy,
+        )
         || wire.member_key_generation.is_none()
         || envelope.field_ids.is_empty()
     {
@@ -2549,6 +2615,7 @@ fn zeroize_json(value: &mut Value) {
 
 #[cfg(test)]
 mod tests {
+    use crate::grant_methods;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use secrecy::{ExposeSecret, SecretBox};
     use serde_json::Value;
@@ -2868,6 +2935,49 @@ mod tests {
         .expect("projected credential");
         let expected_digest = Sha256::digest(expected_plaintext);
         assert_eq!(credential_digest, expected_digest);
+
+        let full_context = |approved_methods, requested_method| FullCredentialEnvelopeContext {
+            organization_id: ORGANIZATION_ID,
+            vault_id: VAULT_ID,
+            grant_id: GRANT_ID,
+            agent_id: AGENT_ID,
+            agent_access_epoch: 7,
+            trusted_agent_access_epoch: 7,
+            entry_id: ENTRY_ID,
+            approved_methods,
+            delivery_policy: 0,
+            expires_at: None,
+            requested_vault_id: VAULT_ID,
+            requested_entry_id: ENTRY_ID,
+            requested_method,
+        };
+        let decrypt = |approved_methods, requested_method| {
+            decrypt_full_credential_at(
+                &wrapped_vault_key,
+                &entry_envelope,
+                &secret_envelope,
+                &identity,
+                &full_context(approved_methods, requested_method),
+                OffsetDateTime::now_utc(),
+            )
+        };
+        // A FULL Grant that also approves Call still delivers its credential methods.
+        for approved in [9, 15, grant_methods::FULL_GRANT_MASK] {
+            let credential = decrypt(approved, grant_methods::GET).expect("FULL Grant with Call");
+            assert_eq!(
+                Sha256::digest(credential.expose_for_authorized_operation()),
+                expected_digest
+            );
+        }
+        // This key has no URL, so the origin-bound channels refuse it; Call is never a delivery.
+        for requested in [
+            grant_methods::HERMES,
+            grant_methods::PLAYWRIGHT,
+            grant_methods::CALL,
+        ] {
+            assert!(decrypt(grant_methods::FULL_GRANT_MASK, requested).is_err());
+        }
+        assert!(decrypt(64 | grant_methods::GET, grant_methods::GET).is_err());
 
         let script_member_secret = decrypt_full_script_member_secret(
             &wrapped_vault_key,

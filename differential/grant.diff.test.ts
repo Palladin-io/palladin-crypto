@@ -62,7 +62,7 @@ describe('grant envelopes', () => {
     const pair = await reference.generateRecipientKeyPair()
     const recipient = { keySuiteId: pair.keySuiteId, keyKind: 1, keyVersion: 3, publicKey: pair.publicKey, privateKey: pair.privateKey }
     await fc.assert(fc.asyncProperty(
-      fc.string({ maxLength: 16 }), fc.boolean(), fc.constantFrom(1, 2, 3), fc.integer({ min: 0, max: 8 }),
+      fc.string({ maxLength: 16 }), fc.boolean(), fc.constantFrom(1, 2, 3), fc.constantFrom(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17, 32, 48, 64),
       fc.subarray(['credential.username', 'credential.password', 'credential.totp', 'notes', 'credential.url'], { minLength: 0 }),
       fc.option(fc.constantFrom('2030-01-01T00:00:00Z', '2030-01-01T00:00:00.123456789+02:00', 'not a date'), { nil: undefined }),
       fc.option(fc.integer({ min: 0, max: 5 }), { nil: undefined }), fc.constantFrom(0, 1, 2),

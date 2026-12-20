@@ -17,7 +17,7 @@ use crate::{
 const ENCRYPTED_REASON_CONTEXT: &str = "PLDNV2SIG:ENCRYPTED-REASON:";
 const MAXIMUM_REASON_PAYLOAD_BYTES: usize = 4_096;
 /// `GrantMethods.Call`, the only method of an MCP access request.
-pub(crate) const MCP_CALL_METHOD: u16 = 8;
+pub(crate) const MCP_CALL_METHOD: u16 = crate::grant_methods::CALL;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

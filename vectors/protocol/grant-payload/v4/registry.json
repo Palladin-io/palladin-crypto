@@ -1,0 +1,56 @@
+{
+  "contract": "palladin.grant-payload.v4",
+  "schemaVersion": 4,
+  "definedBy": "palladin-crypto 0.24.0 (CVT-950), docs/passkeys.md",
+  "entryTypes": [
+    "passkey"
+  ],
+  "otherEntryTypes": "GrantPayload v3; GrantPayload v1 to v3 refuse a passkey",
+  "canonicalJson": "keys sorted by UTF-16 code units, no whitespace; non-canonical bytes fail closed",
+  "passkey": {
+    "entryType": "passkey",
+    "rootKeys": [
+      "entryType",
+      "passkey",
+      "schema"
+    ],
+    "passkeyKeys": [
+      "algorithm",
+      "credentialId",
+      "privateKey",
+      "rpId",
+      "userHandle"
+    ],
+    "approvedFieldIds": [
+      "passkey.algorithm",
+      "passkey.credentialId",
+      "passkey.privateKey",
+      "passkey.rpId",
+      "passkey.userHandle"
+    ],
+    "approvedMethods": 4,
+    "deliveryPolicy": {
+      "name": "injectOnly",
+      "id": 2
+    },
+    "requestedMethod": 4,
+    "credentialId": {
+      "encoding": "base64url without padding",
+      "minBytes": 16,
+      "maxBytes": 1023
+    },
+    "userHandle": {
+      "encoding": "base64url without padding",
+      "minBytes": 1,
+      "maxBytes": 64,
+      "nullable": true
+    },
+    "rpId": "lower-case ASCII (punycode) domain of at most 253 characters, or localhost; no scheme, port, IP address or trailing dot",
+    "algorithm": {
+      "-7": "ES256: base64url PKCS#8 v1 RFC 5915 ECPrivateKey on P-256",
+      "-49": "ML-DSA-65: base64url PKCS#8 RFC 9881 seed or both"
+    },
+    "agentAccess": "passkey.algorithm, passkey.credentialId, passkey.privateKey and passkey.userHandle onGrantRuntime; passkey.rpId discovery or onGrantRuntime",
+    "use": "the runtime signs assertions in its own process for an rpId it authorized from the browser-reported origin; the key never reaches the model or the page"
+  }
+}

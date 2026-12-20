@@ -1,0 +1,411 @@
+{
+  "vaultProtocolVersion": 2,
+  "methodBits": {
+    "get": 1,
+    "exec": 2,
+    "inject": 4,
+    "hermes": 16,
+    "playwright": 32
+  },
+  "kinds": [
+    "text",
+    "multiline",
+    "concealed",
+    "url",
+    "totp",
+    "script",
+    "refs"
+  ],
+  "modes": [
+    "value",
+    "derived",
+    "runtime"
+  ],
+  "customFieldId": {
+    "pattern": "^custom:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+    "labelIsIdentifier": false
+  },
+  "entryTypes": [
+    {
+      "name": "key",
+      "allowedMethods": [
+        "get",
+        "inject",
+        "hermes",
+        "playwright"
+      ],
+      "builtInFields": [
+        {
+          "id": "key.value",
+          "kind": "concealed",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "key.url",
+          "kind": "url",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ],
+          "nullable": true
+        },
+        {
+          "id": "key.notes",
+          "kind": "multiline",
+          "mode": "value",
+          "allowedMethods": [
+            "get"
+          ],
+          "nullable": true
+        }
+      ],
+      "customFields": [
+        {
+          "kind": "text",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ]
+        },
+        {
+          "kind": "multiline",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ]
+        },
+        {
+          "kind": "concealed",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ]
+        },
+        {
+          "kind": "totp",
+          "mode": "derived",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "credential",
+      "allowedMethods": [
+        "get",
+        "inject",
+        "hermes",
+        "playwright"
+      ],
+      "builtInFields": [
+        {
+          "id": "credential.username",
+          "kind": "text",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "credential.url",
+          "kind": "url",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ],
+          "nullable": true
+        },
+        {
+          "id": "credential.password",
+          "kind": "concealed",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "credential.notes",
+          "kind": "multiline",
+          "mode": "value",
+          "allowedMethods": [
+            "get"
+          ],
+          "nullable": true
+        },
+        {
+          "id": "credential.totp",
+          "kind": "totp",
+          "mode": "derived",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ],
+          "nullable": true
+        }
+      ],
+      "customFields": [
+        {
+          "kind": "text",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ]
+        },
+        {
+          "kind": "multiline",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ]
+        },
+        {
+          "kind": "concealed",
+          "mode": "value",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ]
+        },
+        {
+          "kind": "totp",
+          "mode": "derived",
+          "allowedMethods": [
+            "get",
+            "inject",
+            "hermes",
+            "playwright"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "script",
+      "allowedMethods": [
+        "exec"
+      ],
+      "builtInFields": [
+        {
+          "id": "script.source",
+          "kind": "script",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "script.refs",
+          "kind": "refs",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ],
+          "nullable": false
+        },
+        {
+          "id": "script.notes",
+          "kind": "multiline",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ],
+          "nullable": true
+        }
+      ],
+      "customFields": [
+        {
+          "kind": "text",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ]
+        },
+        {
+          "kind": "multiline",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ]
+        },
+        {
+          "kind": "concealed",
+          "mode": "runtime",
+          "allowedMethods": [
+            "exec"
+          ]
+        },
+        {
+          "kind": "totp",
+          "mode": "derived",
+          "allowedMethods": [
+            "exec"
+          ]
+        }
+      ]
+    }
+  ],
+  "contract": "palladin.grant-payload.v5",
+  "schemaVersion": 5,
+  "totpSource": {
+    "exactKeys": [
+      "source",
+      "secret",
+      "algorithm",
+      "digits",
+      "period"
+    ],
+    "source": "totp",
+    "secretEncoding": "uppercase-unpadded-canonical-RFC4648-base32",
+    "secretMinCharacters": 16,
+    "secretMaxCharacters": 1024,
+    "algorithms": [
+      "SHA1",
+      "SHA256",
+      "SHA512"
+    ],
+    "digits": [
+      6,
+      8
+    ],
+    "periodMinSeconds": 15,
+    "periodMaxSeconds": 120,
+    "secretMinDecodedBytes": 10
+  },
+  "delivery": {
+    "getField": "code-and-expiresIn",
+    "getEntry": "redacted-source",
+    "exec": "fresh-code-in-environment",
+    "inject": "fresh-code-only",
+    "sourceVisibility": "Member-and-native-runtime-memory-only",
+    "hermes": "fresh-code-only",
+    "playwright": "fresh-code-only"
+  },
+  "envelope": {
+    "required": "authenticated-vault-grant-envelope",
+    "fieldSet": "exact-ordered-equality-with-authenticated-plaintext",
+    "outerFieldSetAuthentication": "not-defined-by-this-plaintext-contract; governed-by-the-selected-envelope-profile",
+    "authority": "authenticated-grant-delivery-contract",
+    "legacyV1": "read-only-compatibility; frozen TOTP codes must not be treated as renewable sources"
+  },
+  "customFieldLabel": {
+    "property": "label",
+    "requiredOn": "custom-fields",
+    "forbiddenOn": "built-in-fields",
+    "source": "MemberSecret content.customFields[].label",
+    "normalization": "NFC",
+    "minUtf16CodeUnits": 1,
+    "maxUtf16CodeUnits": 128,
+    "unique": false,
+    "isIdentifier": false,
+    "isAuthorizationEvidence": false
+  },
+  "originBoundDelivery": {
+    "methods": [
+      "inject",
+      "hermes",
+      "playwright"
+    ],
+    "urlFieldIds": [
+      "credential.url",
+      "key.url"
+    ],
+    "payloadRule": "approvedMethods with an origin-bound method require a non-empty URL field",
+    "runtimeRule": "deliver only to an https origin whose host equals the URL host or is its subdomain",
+    "originSentToServer": false
+  },
+  "fieldMethods": {
+    "presence": "a selected field of the Entry type may be carried under any approved methods the Entry type allows",
+    "delivery": "a field reaches only the approved methods its rule allows; other channels skip it"
+  },
+  "grantMethodsRegistry": "contracts/grant-methods/v1/registry.json",
+  "passkey": {
+    "entryType": "passkey",
+    "rootKeys": [
+      "entryType",
+      "passkey",
+      "schema"
+    ],
+    "passkeyKeys": [
+      "algorithm",
+      "credentialId",
+      "privateKey",
+      "rpId",
+      "userHandle"
+    ],
+    "approvedFieldIds": [
+      "passkey.algorithm",
+      "passkey.credentialId",
+      "passkey.privateKey",
+      "passkey.rpId",
+      "passkey.userHandle"
+    ],
+    "approvedMethods": 4,
+    "deliveryPolicy": {
+      "name": "injectOnly",
+      "id": 2
+    },
+    "requestedMethod": 4,
+    "credentialId": {
+      "encoding": "base64url without padding",
+      "minBytes": 16,
+      "maxBytes": 1023
+    },
+    "userHandle": {
+      "encoding": "base64url without padding",
+      "minBytes": 1,
+      "maxBytes": 64,
+      "nullable": true
+    },
+    "rpId": "lower-case ASCII (punycode) domain of at most 253 characters, or localhost; no scheme, port, IP address or trailing dot",
+    "algorithm": {
+      "-7": "ES256: base64url PKCS#8 v1 RFC 5915 ECPrivateKey on P-256",
+      "-49": "ML-DSA-65: base64url PKCS#8 RFC 9881 seed or both"
+    },
+    "agentAccess": "passkey.algorithm, passkey.credentialId, passkey.privateKey and passkey.userHandle onGrantRuntime; passkey.rpId discovery or onGrantRuntime",
+    "use": "the runtime signs assertions in its own process for an rpId it authorized from the browser-reported origin; the key never reaches the model or the page"
+  }
+}
