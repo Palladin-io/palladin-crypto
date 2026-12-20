@@ -30,6 +30,8 @@ describe('embedded core freshness', () => {
     write('rust/crates/palladin-crypto-wasm/src/lib.rs', 'pub fn b() {}')
     write('rust/crates/palladin-crypto-primitives/src/lib.rs', '')
     write('rust/crates/palladin-mldsa/src/lib.rs', '')
+    write('rust/crates/palladin-mcp-tunnel/src/lib.rs', '')
+    write('rust/crates/palladin-mcp-tunnel-wasm/src/lib.rs', '')
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
 
