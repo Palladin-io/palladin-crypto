@@ -29,6 +29,9 @@ MCP-agent clients can decrypt it.
   `dist/palladin_crypto_wasm_bg.wasm` (`npm run build:wasm`), loaded once by
   `init()` from `new URL(…, import.meta.url)` or from bytes the caller passes;
   nothing is fetched from another origin, as the extension's MV3 CSP requires.
+  The blind MCP tunnel's TLS client (`palladin-mcp-tunnel-wasm`) is a second packaged
+  module, `dist/palladin_mcp_tunnel_wasm_bg.wasm`, loaded the same way by `initMcpTunnel()`
+  from the separate entry `@palladin/crypto/mcp-tunnel` so only the MCP connector carries it.
   Synchronous APIs throw until `init()` has resolved. `libsodium-wrappers`, `hash-wasm`, `@noble/*` and
   `@scure/*` are dev-only, as independent references in tests and the
   differential gate (`src/testing/`, `differential/`).
@@ -93,6 +96,7 @@ src/
   totp.ts                  # RFC 6238 TOTP + otpauth parsing
   payload-types.ts         # crypto payload types
   passkey.ts               # WebAuthn registration and assertion with a stored passkey (docs/passkeys.md)
+  mcp-tunnel/              # @palladin/crypto/mcp-tunnel: blind MCP tunnel TLS client, own wasm module
 ```
 
 ## Build & test

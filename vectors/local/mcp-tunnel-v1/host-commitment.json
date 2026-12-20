@@ -1,0 +1,39 @@
+{
+  "description": "Blind MCP tunnel host commitment (contract §14.1): base64url(SHA-256(\"palladin-mcp-tunnel-host-v1\" || 0x00 || nonce || host)), no padding. The panel computes it, the backend signs it into the ticket and the tunnel service recomputes it from the host and nonce.",
+  "valid": [
+    {
+      "host": "mcp.posthog.com",
+      "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "hostCommitment": "jSHkBdVtK9iUyLCMRkob7k1SiEIRpg3M8j3WmiHh54g"
+    },
+    {
+      "host": "oauth.posthog.com",
+      "nonce": "JSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QEFCQ0Q",
+      "hostCommitment": "3Ge9zXIB0-Nuf0MXprGDEd2k83LZyZ2NXqAPwJ0Qkkc"
+    },
+    {
+      "host": "mcp.sentry.dev",
+      "nonce": "SktMTU5PUFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGk",
+      "hostCommitment": "PyA61D68T1Koi_ZLP0vwp886d31nrBACSfGWtXQXS9A"
+    },
+    {
+      "host": "xn--bcher-kva.example",
+      "nonce": "b3BxcnN0dXZ3eHl6e3x9fn-AgYKDhIWGh4iJiouMjY4",
+      "hostCommitment": "6a4dRwcQw8IvpvD3AiJdlRGk5iSgqwAfExDlUjhx3hM"
+    }
+  ],
+  "rejectedHosts": [
+    "localhost",
+    "127.0.0.1",
+    "10.1",
+    "::1",
+    "printer.local",
+    "db.internal",
+    "x.onion",
+    "a.test",
+    "MCP.posthog.com",
+    "mcp.posthog.com.",
+    "a_b.com",
+    "com"
+  ]
+}

@@ -17,6 +17,8 @@ function buildOutputs(tools = TOOLS) {
   write('src/core/generated/palladin_crypto_wasm_bg.wasm', 'wasm')
   write('src/core/generated/palladin_crypto_wasm.js', 'glue')
   write('src/core/generated-test/wasm-bytes.ts', 'bytes')
+  write('src/core/generated-mcp-tunnel/palladin_mcp_tunnel_wasm_bg.wasm', 'tunnel wasm')
+  write('src/core/generated-mcp-tunnel/palladin_mcp_tunnel_wasm.js', 'tunnel glue')
   write(STAMP, `${inputsFingerprint(root, tools)}\n`)
 }
 
@@ -28,6 +30,8 @@ describe('embedded core freshness', () => {
     write('rust/crates/palladin-crypto-wasm/src/lib.rs', 'pub fn b() {}')
     write('rust/crates/palladin-crypto-primitives/src/lib.rs', '')
     write('rust/crates/palladin-mldsa/src/lib.rs', '')
+    write('rust/crates/palladin-mcp-tunnel/src/lib.rs', '')
+    write('rust/crates/palladin-mcp-tunnel-wasm/src/lib.rs', '')
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
 
