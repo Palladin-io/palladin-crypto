@@ -103,7 +103,9 @@ function target(value: string): { host: string, path: string } {
 }
 
 function flatHeaders(headers: HeadersInit | undefined): string[] {
-  return [...new Headers(headers).entries()].flat()
+  const flat: string[] = []
+  new Headers(headers).forEach((value, name) => flat.push(name, value))
+  return flat
 }
 
 function responseHeaders(flat: string[]): Headers {
