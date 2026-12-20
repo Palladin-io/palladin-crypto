@@ -423,3 +423,8 @@ export function signPasskeyAssertionWithRandomness(
 ): PasskeyAssertion {
   return decodePasskeyAssertion(call((vectors) => vectors.passkeySignWithRandomness(toCoreJson(secret), expectedRpId, clientDataHash, randomness), passkeyError), fromBase64Url)
 }
+
+/** {@link mcpTunnelHostCommitment} with a caller-chosen base64url nonce, to reproduce the shared vectors. */
+export function mcpTunnelHostCommitmentWithNonce(host: string, nonce: string): string {
+  return call((core) => core.mcpTunnelHostCommitmentWithNonce(host, nonce))
+}

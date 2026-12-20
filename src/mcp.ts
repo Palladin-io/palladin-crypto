@@ -7,6 +7,7 @@
  * envelope), never from the envelope or package itself.
  */
 import { call } from './core/wasm'
+import { mcpTunnelError } from './mcp-tunnel/error'
 import { SecretKeyHandle, keyHandleError, withKey } from './key-handle'
 import { keyWrapperError } from './key-wrapper/registry'
 import { toCoreJson } from './core/json'
@@ -312,6 +313,21 @@ export function mcpResourceMatches(server: { url: string, host: string }, resour
 /** `https://host[:port]` of a `server.url`, as a token state names it. Throws for a URL that is not a public HTTPS server. */
 export function mcpServerOrigin(url: string): string {
   return call((core) => core.mcpServerOrigin(url), mcpError)
+}
+
+export interface McpTunnelHostCommitment {
+  /** Sent to `POST api/mcp-tunnel/tickets`; the backend never learns the host. */
+  hostCommitment: string
+  /** Handed to the connector with the ticket; never sent to the backend. */
+  nonce: string
+}
+
+/**
+ * A fresh nonce and the blind tunnel commitment to `host` (contract §14.1). The panel calls it only
+ * for a host it approved for the current operation. Throws `McpTunnelError` `host-rejected`.
+ */
+export function mcpTunnelHostCommitment(host: string): McpTunnelHostCommitment {
+  return JSON.parse(call((core) => core.mcpTunnelHostCommitment(host), (kind, detail) => mcpTunnelError(kind, detail) ?? mcpError(kind, detail))) as McpTunnelHostCommitment
 }
 
 export function mcpToolRef(catalogKey: SecretKeyHandle, scope: McpEntryScope, name: string): string {

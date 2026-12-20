@@ -4,6 +4,11 @@ f6512e00fcf5c508138cbf51776aaa72b21b1a6d3f3e1d5d50bebeba8440d327  ./account-reco
 a5c219fd38acf08f060cd04487c9e88f666c039800ebb2753074587c8445cf41  ./entry-share-v1.json
 c0925e4280e77fc1553aa8f4ec6fa70f02c24efafcebf1c4ae2f00379e836c5b  ./envelope-xchacha-hkdf.json
 5137f157ab8b71af770b068d3f9909ac5dce5a0d720c5bab32eb7091f1ace995  ./jcs-fraction-numbers.json
+052b190b0ee38bd9b3e0c47505f209beb45f2b89c44ebef50b7b0ff48a0b873e  ./mcp-tunnel-v1/host-commitment.json
+5aa74b2d45fae1eb577fdb81a46d4c3c73702c000945c3915fa2a540b016b862  ./mcp-tunnel-v1/tls/ca.pem
+105f639241e79554415dd5346db74b9ef6968c4daa9e19e87b64965cb3a088eb  ./mcp-tunnel-v1/tls/leaf.key
+a295ee8afe558df57c690ab0e39b99aa35b95270c59220cce9219dac5b20c50e  ./mcp-tunnel-v1/tls/leaf.pem
+d2837a8e01177f23aae83f83aa48dcf332adddb6cfc511e7a6252048c17d7852  ./mcp-tunnel-v1/tls/self-signed.pem
 a51a79f0a671a50f7a818d4c933b9bd0e32c86915c133f98a792baeeab5bf03e  ./member-search-index-v1/vectors.json
 2ea40665618114dda87b6aa449098f630d780ccacf1bda727b5c4936aff990e8  ./passkey-v1/vectors.json
 495ba55d6b9fd93ce2943b3efd2712770dfaed915c22a49860e9710971c909cd  ./presentation-asset-v1/vectors.json

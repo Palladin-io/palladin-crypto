@@ -49,6 +49,15 @@ pub fn mcp_server_origin(url: &str) -> Result<String, JsError> {
     mcp_json::origin_of_server(url).map_err(core_error)
 }
 
+/// A fresh nonce and the blind tunnel commitment to `host` (contract §14.1), as JSON
+/// `{ hostCommitment, nonce }`. The panel sends only the commitment to the backend.
+#[wasm_bindgen(js_name = mcpTunnelHostCommitment)]
+pub fn mcp_tunnel_host_commitment(host: &str) -> Result<String, JsError> {
+    let (host_commitment, nonce) = palladin_mcp_tunnel::host::new_commitment(host)
+        .map_err(|_| crate::error("McpTunnelError", "host-rejected"))?;
+    Ok(serde_json::json!({ "hostCommitment": host_commitment, "nonce": nonce }).to_string())
+}
+
 #[wasm_bindgen(js_name = mcpGenerateKeys)]
 pub fn mcp_generate_keys() -> Result<String, JsError> {
     mcp_json::generate_keys()

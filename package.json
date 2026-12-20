@@ -23,6 +23,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
+    },
+    "./mcp-tunnel": {
+      "types": "./dist/mcp-tunnel.d.ts",
+      "import": "./dist/mcp-tunnel.js",
+      "require": "./dist/mcp-tunnel.cjs"
     }
   },
   "files": [

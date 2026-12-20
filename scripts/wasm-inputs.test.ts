@@ -17,6 +17,8 @@ function buildOutputs(tools = TOOLS) {
   write('src/core/generated/palladin_crypto_wasm_bg.wasm', 'wasm')
   write('src/core/generated/palladin_crypto_wasm.js', 'glue')
   write('src/core/generated-test/wasm-bytes.ts', 'bytes')
+  write('src/core/generated-mcp-tunnel/palladin_mcp_tunnel_wasm_bg.wasm', 'tunnel wasm')
+  write('src/core/generated-mcp-tunnel/palladin_mcp_tunnel_wasm.js', 'tunnel glue')
   write(STAMP, `${inputsFingerprint(root, tools)}\n`)
 }
 

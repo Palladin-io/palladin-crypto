@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.27.0
+
+### Added
+
+- **Blind MCP tunnel client** (Palladin contract CVT-865 §14), a separate entry
+  `@palladin/crypto/mcp-tunnel` with its own wasm module `palladin_mcp_tunnel_wasm_bg.wasm`, built
+  from the new crates `palladin-mcp-tunnel` and `palladin-mcp-tunnel-wasm`. Only the MCP connector
+  loads it. `createMcpTunnelFetch({ tunnelUrl, requestTicket })` returns a fetch-like function:
+  one HTTP/1.1 request per tunnel connection, a streaming `Response` (SSE works), no redirects
+  followed, no cookies, identity encoding. TLS 1.3 only, ALPN `http/1.1`, no resumption or 0-RTT;
+  key exchange offers X25519MLKEM768 (ML-KEM-768 from libcrux-ml-kem, X25519 from *ring*) and
+  X25519 in one `ClientHello`, so a server without the hybrid falls back without a
+  `HelloRetryRequest`. Certificates are checked against the compiled-in Mozilla roots
+  (`webpki-roots`) with the page clock; there is no option to disable verification. Requests are
+  limited to GET, POST and DELETE with a 1 MiB body; responses to 32 KiB of headers and 16 MiB of
+  body. Errors are `McpTunnelError` with a code (`host-rejected`, `ticket-rejected`,
+  `tls-certificate-invalid`, `tls-handshake-failed`, `response-too-large`, …).
+- `mcpTunnelHostCommitment(host)` in the main core: a fresh nonce and
+  `base64url(SHA-256("palladin-mcp-tunnel-host-v1" || 0x00 || nonce || host))`, which the panel
+  sends to the backend instead of the host. Shared vectors:
+  `vectors/local/mcp-tunnel-v1/host-commitment.json`; the vector build adds
+  `mcpTunnelHostCommitmentWithNonce`. Both reject IP literals, ports, uppercase, trailing dots and
+  special-use names (`localhost`, `.local`, `.internal`, `.home.arpa`, `.onion`, `.test`).
+
 ## 0.26.0
 
 ### Added
