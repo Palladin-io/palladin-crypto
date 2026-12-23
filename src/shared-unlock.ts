@@ -103,6 +103,11 @@ interface OfferOptions {
   transportPolicy?: SharedUnlockTransportPolicy
 }
 
+function deviceAllowed(options: OfferOptions, expected: SharedUnlockContext): boolean {
+  return options.deviceTransfer === true && expected.direction === 'extension-to-web'
+    && expected.apiOrigin.startsWith('https://') && expected.webOrigin.startsWith('https://')
+}
+
 /** One-shot lifecycle shared by both roles: the 30-second offer window, the operation
  * window, single bind and single attempt. assertCurrent MUST synchronously reject
  * changed account/environment/document/generation, lock/logout/off/revoke or stale
@@ -198,7 +203,7 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
             plain = call(() => keys.open(received, expectedJson, hash), sharedUnlockError) as SecretKeyHandle
             check()
             const result = plain
-            opened = options.deviceTransfer === true && expected.direction === 'extension-to-web'
+            opened = deviceAllowed(options, expected)
             plain = undefined
             return result
           } catch (error) { return rethrow(error) }
@@ -283,7 +288,7 @@ export async function createSharedUnlockSourceOffer(options: OfferOptions & { re
               check()
               const key = masterKey
               const sealed = call(() => keys.seal(transcript, expected.direction, key), sharedUnlockError)
-              sealedDeviceReady = options.deviceTransfer === true && expected.direction === 'extension-to-web'
+              sealedDeviceReady = deviceAllowed(options, expected)
               return { protocol: SHARED_UNLOCK_PROTOCOL, suite: SHARED_UNLOCK_SUITE,
                 context: { ...expected }, recipientPublicKey, kemCiphertext,
                 nonce: toBase64Url(sealed.subarray(0, 24)), ciphertext: toBase64Url(sealed.subarray(24)) }

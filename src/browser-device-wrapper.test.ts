@@ -57,12 +57,14 @@ describe('browser device wrapper', () => {
 })
 
 it('never overwrites another key or a removal, even across competing installs', async () => {
-  const { canInstallSharedAccountSecret, declineSharedAccountSecret, installSharedAccountSecret } = await import('./browser-device-wrapper')
+  const accountId = 'c91fab16-e63b-4709-97ea-70144faeb0be'
+  const { canInstallSharedAccountSecret, installSharedAccountSecret } = await import('./browser-device-wrapper')
   const insert = (value: Uint8Array) => installSharedAccountSecret(accountId, value, () => {})
   expect(await canInstallSharedAccountSecret(accountId)).toBe(true)
   const results = await Promise.allSettled([insert(secret), insert(secret.slice().fill(6))])
   expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
-  await declineSharedAccountSecret(accountId)
+  await deleteAccountSecretFromDevice(accountId)
+  expect(await readRecord(accountId)).toEqual({ accountId, declined: true })
   expect(await canInstallSharedAccountSecret(accountId)).toBe(false)
   await expect(insert(secret)).rejects.toThrow()
   expect(await loadAccountSecretFromDevice(accountId)).toBeNull()

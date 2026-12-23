@@ -67,7 +67,7 @@ export async function storeAccountSecretOnDevice(accountId: string, accountSecre
 }
 
 /** Explicit removal leaves a denial in the same slot. A manual enrollment replaces it. */
-export async function declineSharedAccountSecret(accountId: string): Promise<void> {
+export async function deleteAccountSecretFromDevice(accountId: string): Promise<void> {
   decodeUuid(accountId)
   await withStore('readwrite', store => store.put({ accountId, declined: true }))
 }
@@ -121,10 +121,4 @@ export async function loadAccountSecretFromDevice(accountId: string): Promise<Ui
   } catch {
     throw new DeviceWrapperError()
   }
-}
-
-/** Removes the wrapped Account Secret and its key (remove account from this browser, recovery, deletion); sign-out keeps it. */
-export async function deleteAccountSecretFromDevice(accountId: string): Promise<void> {
-  decodeUuid(accountId)
-  await withStore('readwrite', (store) => store.delete(accountId))
 }

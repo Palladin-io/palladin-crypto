@@ -301,7 +301,7 @@ describe('offers before Identity authorization', () => {
   it('requires exact independent HTTP opt-in and transfers without SubtleCrypto', async () => {
     await loadSodium()
     vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) })
-    const context = { ...expected, webOrigin: 'http://panel.example.test:8080' }
+    const context = { ...expected, direction: 'extension-to-web' as const, webOrigin: 'http://panel.example.test:8080' }
     const denied = await createSharedUnlockRecipientOffer({ assertCurrent: () => {}, now: clock })
     expect(await codeOf(() => denied.bind(context, vector.transcriptHash))).toBe('shape')
     const wrongPort = await createSharedUnlockRecipientOffer({ assertCurrent: () => {}, now: clock,
@@ -309,14 +309,16 @@ describe('offers before Identity authorization', () => {
     expect(await codeOf(() => wrongPort.bind(context, vector.transcriptHash))).toBe('shape')
     const approved = ['http://panel.example.test:8080']
     const transportPolicy = { allowHttpOrigins: approved }
-    const recipientOffer = await createSharedUnlockRecipientOffer({ assertCurrent: () => {}, now: clock, transportPolicy })
+    const recipientOffer = await createSharedUnlockRecipientOffer({ assertCurrent: () => {}, now: clock, deviceTransfer: true, transportPolicy })
     const sourceOffer = await createSharedUnlockSourceOffer({ recipientPublicKey: recipientOffer.publicKey,
-      assertCurrent: () => {}, now: clock, transportPolicy })
+      assertCurrent: () => {}, now: clock, deviceTransfer: true, transportPolicy })
     const transcriptHash = await hashSharedUnlockTranscript(context, recipientOffer.publicKey, sourceOffer.kemCiphertext, transportPolicy)
     approved[0] = 'http://attacker.example.test'
     const source = sourceOffer.bind(context, transcriptHash), recipient = recipientOffer.bind(context, transcriptHash)
     const masterKey = bytes(vector.synthetic.masterKey)
     expect(exportKey(await recipient.openHandle(await source.seal(importKey('master-key', masterKey))))).toEqual(masterKey)
+    expect(() => recipient.deviceReceipt()).toThrow()
+    expect(() => source.sealDevice('A'.repeat(43), masterKey)).toThrow()
     masterKey.fill(0)
   })
   it('rejects rebinding an offer and cancels its original participant', async () => {

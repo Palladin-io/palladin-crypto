@@ -112,7 +112,6 @@ export type {
 export {
   DeviceWrapperError,
   canInstallSharedAccountSecret,
-  declineSharedAccountSecret,
   installSharedAccountSecret,
   storeAccountSecretOnDevice,
   loadAccountSecretFromDevice,
