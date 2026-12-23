@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DeviceWrapperError, deleteAccountSecretFromDevice, loadAccountSecretFromDevice, storeAccountSecretOnDevice } from './browser-device-wrapper'
 
 const accountId = '00112233-4455-6677-8899-aabbccddeeff'
@@ -59,7 +59,8 @@ describe('browser device wrapper', () => {
 it('never overwrites another key or a removal, even across competing installs', async () => {
   const accountId = 'c91fab16-e63b-4709-97ea-70144faeb0be'
   const { canInstallSharedAccountSecret, installSharedAccountSecret } = await import('./browser-device-wrapper')
-  const insert = (value: Uint8Array) => installSharedAccountSecret(accountId, value, () => {})
+  const { signal } = new AbortController()
+  const insert = (value: Uint8Array) => installSharedAccountSecret(accountId, value, () => {}, signal)
   expect(await canInstallSharedAccountSecret(accountId)).toBe(true)
   const results = await Promise.allSettled([insert(secret), insert(secret.slice().fill(6))])
   expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
@@ -73,8 +74,30 @@ it('never overwrites another key or a removal, even across competing installs', 
   expect(await loadAccountSecretFromDevice(accountId)).toEqual(secret)
   await deleteAccountSecretFromDevice(accountId)
   let current = true
-  const stale = installSharedAccountSecret(accountId, secret, () => { if (!current) throw new Error('stale') })
+  const stale = installSharedAccountSecret(accountId, secret, () => { if (!current) throw new Error('stale') }, signal)
   current = false
   await expect(stale).rejects.toThrow('stale')
   expect(await loadAccountSecretFromDevice(accountId)).toBeNull()
+})
+
+it.each(['revoked', 'cancelled'])('aborts a queued insert when %s before commit', async mode => {
+  const { installSharedAccountSecret, canInstallSharedAccountSecret } = await import('./browser-device-wrapper')
+  const id = 'a127c6dd-f809-4939-ae3d-984a49633d72'
+  const controller = new AbortController()
+  let current = true
+  const add = IDBObjectStore.prototype.add
+  const spy = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, value) {
+    const result = add.call(this, value)
+    queueMicrotask(() => {
+      if (mode === 'cancelled') controller.abort()
+      else current = false
+    })
+    return result
+  })
+  try {
+    await expect(installSharedAccountSecret(id, secret, () => {
+      if (!current) throw new Error('revoked')
+    }, controller.signal)).rejects.toBeDefined()
+    expect(await canInstallSharedAccountSecret(id)).toBe(true)
+  } finally { spy.mockRestore() }
 })

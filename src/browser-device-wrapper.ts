@@ -80,13 +80,30 @@ export async function canInstallSharedAccountSecret(accountId: string): Promise<
 }
 
 /** Atomic insert only: neither a competing credential nor an explicit denial can be replaced. */
-export async function installSharedAccountSecret(accountId: string, secret: Uint8Array, assertCurrent: () => void): Promise<void> {
+export async function installSharedAccountSecret(accountId: string, secret: Uint8Array, assertCurrent: () => void, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
   assertCurrent()
   const record = await wrap(accountId, secret)
-  await withStore('readwrite', store => {
-    assertCurrent()
-    return store.add(record)
-  })
+  let transaction: IDBTransaction | undefined
+  const cancel = () => {
+    try { transaction?.abort() } catch { /* Already committed or aborted. */ }
+  }
+  try {
+    await withStore('readwrite', store => {
+      signal.throwIfAborted()
+      assertCurrent()
+      transaction = store.transaction
+      signal.addEventListener('abort', cancel, { once: true })
+      const insert = store.add(record)
+      // A competing transaction may have held this request in the queue.
+      insert.addEventListener('success', () => {
+        try { assertCurrent() } catch { cancel() }
+      })
+      return insert
+    })
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
 }
 
 async function wrap(accountId: string, accountSecret: Uint8Array): Promise<StoredAccountSecret> {
