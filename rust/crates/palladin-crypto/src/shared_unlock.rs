@@ -338,10 +338,30 @@ pub fn open_envelope(
     recipient_public_key: &str,
     authorized_hash: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, Code> {
+    open_with_device(
+        seed,
+        envelope,
+        expected,
+        recipient_public_key,
+        authorized_hash,
+        &mut None,
+    )
+}
+
+/// Optional post-install continuation. No v2 MK bytes change.
+pub fn open_with_device(
+    seed: &[u8],
+    envelope: &Value,
+    expected: &Value,
+    recipient_public_key: &str,
+    authorized_hash: &Value,
+    device: &mut Option<DeviceTransfer>,
+) -> Result<Zeroizing<Vec<u8>>, Code> {
     let transcript = check_envelope(envelope, expected, recipient_public_key, authorized_hash)?;
     let direction = expected["direction"].as_str().ok_or("shape")?;
     let bytes = |name: &str, length| fixed_bytes(envelope.get(name), length, "encoding");
-    open(
+    open_inner(
+        device,
         seed,
         &bytes("kemCiphertext", xwing::CIPHERTEXT_BYTES)?,
         &transcript,
@@ -368,6 +388,26 @@ pub fn open(
     nonce: &[u8],
     ciphertext: &[u8],
 ) -> Result<Zeroizing<Vec<u8>>, Code> {
+    open_inner(
+        &mut None,
+        seed,
+        kem_ciphertext,
+        transcript,
+        direction,
+        nonce,
+        ciphertext,
+    )
+}
+
+fn open_inner(
+    device: &mut Option<DeviceTransfer>,
+    seed: &[u8],
+    kem_ciphertext: &[u8],
+    transcript: &[u8],
+    direction: &str,
+    nonce: &[u8],
+    ciphertext: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, Code> {
     let pair = xwing::XWingKeyPair::from_seed(seed).map_err(|_| "authentication")?;
     let shared = pair
         .decapsulate(kem_ciphertext)
@@ -380,7 +420,75 @@ pub fn open(
     if plaintext.len() != 32 {
         return Err("authentication");
     }
+    *device = DeviceTransfer::derive(shared.as_slice(), &plaintext, transcript, direction);
     Ok(plaintext)
+}
+
+/// Single-use, RAM-only continuation of an authorized extension-to-web KEM.
+pub struct DeviceTransfer {
+    material: Zeroizing<Vec<u8>>,
+    digest: [u8; 32],
+}
+
+impl DeviceTransfer {
+    #[must_use]
+    pub fn derive(
+        shared: &[u8],
+        master: &[u8],
+        transcript: &[u8],
+        direction: &str,
+    ) -> Option<Self> {
+        if direction != "extension-to-web" || shared.len() != 32 || master.len() != 32 {
+            return None;
+        }
+        let digest = hash::sha256(transcript);
+        let mut ikm = Zeroizing::new(Vec::with_capacity(64));
+        ikm.extend_from_slice(shared);
+        ikm.extend_from_slice(master);
+        let material = kdf::hkdf_sha256(
+            &ikm,
+            &digest,
+            b"palladin.shared-unlock.device.v1/extension-to-web",
+            64,
+        )
+        .ok()?;
+        Some(Self { material, digest })
+    }
+
+    #[must_use]
+    pub fn receipt(&self) -> &[u8] {
+        &self.material[..32]
+    }
+
+    pub fn seal(self, receipt: &[u8], secret: &[u8]) -> Result<Vec<u8>, Code> {
+        if secret.len() != 32
+            || !palladin_crypto_primitives::constant_time_equal(self.receipt(), receipt)
+        {
+            return Err("authentication");
+        }
+        let nonce = rng::array::<NONCE_BYTES>().map_err(|_| "authentication")?;
+        let ciphertext = aead::xchacha20poly1305_seal(
+            &self.material[32..],
+            nonce.as_slice(),
+            secret,
+            &self.digest,
+        )
+        .map_err(|_| "authentication")?;
+        Ok([nonce.as_slice(), &ciphertext].concat())
+    }
+
+    pub fn open(self, packet: &[u8]) -> Result<Vec<u8>, Code> {
+        if packet.len() != 72 {
+            return Err("shape");
+        }
+        aead::xchacha20poly1305_open(
+            &self.material[32..],
+            &packet[..24],
+            &packet[24..],
+            &self.digest,
+        )
+        .map_err(|_| "authentication")
+    }
 }
 
 #[cfg(test)]

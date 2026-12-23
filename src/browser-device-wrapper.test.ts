@@ -55,3 +55,24 @@ describe('browser device wrapper', () => {
     await deleteAccountSecretFromDevice(accountId)
   })
 })
+
+it('never overwrites another key or a removal, even across competing installs', async () => {
+  const { canInstallSharedAccountSecret, declineSharedAccountSecret, installSharedAccountSecret } = await import('./browser-device-wrapper')
+  const insert = (value: Uint8Array) => installSharedAccountSecret(accountId, value, () => {})
+  expect(await canInstallSharedAccountSecret(accountId)).toBe(true)
+  const results = await Promise.allSettled([insert(secret), insert(secret.slice().fill(6))])
+  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+  await declineSharedAccountSecret(accountId)
+  expect(await canInstallSharedAccountSecret(accountId)).toBe(false)
+  await expect(insert(secret)).rejects.toThrow()
+  expect(await loadAccountSecretFromDevice(accountId)).toBeNull()
+  await storeAccountSecretOnDevice(accountId, secret)
+  await expect(insert(secret.slice().fill(9))).rejects.toThrow()
+  expect(await loadAccountSecretFromDevice(accountId)).toEqual(secret)
+  await deleteAccountSecretFromDevice(accountId)
+  let current = true
+  const stale = installSharedAccountSecret(accountId, secret, () => { if (!current) throw new Error('stale') })
+  current = false
+  await expect(stale).rejects.toThrow('stale')
+  expect(await loadAccountSecretFromDevice(accountId)).toBeNull()
+})

@@ -96,6 +96,8 @@ export async function hashSharedUnlockTranscript(expected: SharedUnlockContext, 
   return toBase64Url(sha256Digest(transcriptOf(context(expected, policy), policy, recipientPublicKey, kemCiphertext)))
 }
 interface OfferOptions {
+  /** Opt into the one-time extension-to-web continuation. Dispose on every exit. */
+  deviceTransfer?: boolean
   assertCurrent: (expected: Readonly<SharedUnlockContext>) => void
   now?: () => number
   transportPolicy?: SharedUnlockTransportPolicy
@@ -114,7 +116,8 @@ function lifecycle(options: OfferOptions, onDispose: () => void) {
   if (!Number.isSafeInteger(createdAt) || createdAt <= 0) invalid('time')
   let bound = false
   let disposed = false
-  function dispose() { if (!disposed) { disposed = true; onDispose() } }
+  const timer = options.deviceTransfer ? setTimeout(dispose, 30_000) : undefined
+  function dispose() { if (!disposed) { disposed = true; clearTimeout(timer); onDispose() } }
   function bind<T>(expectedInput: unknown, participant: (expected: SharedUnlockContext, check: () => void, take: () => void) => T): T {
     try {
       if (disposed) invalid('cancelled')
@@ -150,6 +153,9 @@ function rethrow(error: unknown): never {
 export interface SharedUnlockRecipientParticipant {
   readonly publicKey: string
   /** The Master Key as a handle. */
+  /** Call only after verified Identity commit and local installation. */
+  deviceReceipt(): string
+  openDevice(packet: string): Uint8Array
   openHandle(envelope: unknown): Promise<SecretKeyHandle>
   dispose(): void
 }
@@ -177,6 +183,7 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
     dispose: state.dispose,
     bind(expectedInput, authorizedTranscriptHash) {
       return state.bind(expectedInput, (expected, check, take) => {
+        let opened = false, requested = false
         async function openHandle(envelope: unknown): Promise<SecretKeyHandle> {
           let plain: SecretKeyHandle | undefined
           try {
@@ -191,15 +198,31 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
             plain = call(() => keys.open(received, expectedJson, hash), sharedUnlockError) as SecretKeyHandle
             check()
             const result = plain
+            opened = options.deviceTransfer === true && expected.direction === 'extension-to-web'
             plain = undefined
             return result
           } catch (error) { return rethrow(error) }
-          finally { if (plain) plain.free(); state.dispose() }
+          finally { if (plain) plain.free(); if (!opened) state.dispose() }
         }
         return {
           publicKey,
           dispose: state.dispose,
           openHandle,
+          deviceReceipt() {
+            try {
+              check()
+              if (!opened || requested) invalid('state')
+              requested = true
+              return toBase64Url(call(() => keys.receipt(), sharedUnlockError))
+            } catch (error) { state.dispose(); return rethrow(error) }
+          },
+          openDevice(packet) {
+            try {
+              check()
+              if (!requested) invalid('state')
+              return call(() => keys.openDevice(bytes(packet, 72)), sharedUnlockError)
+            } finally { state.dispose() }
+          },
         }
       })
     },
@@ -208,6 +231,7 @@ export async function createSharedUnlockRecipientOffer(options: OfferOptions): P
 
 export interface SharedUnlockSourceParticipant {
   readonly kemCiphertext: string
+  sealDevice(receipt: string, secret: Uint8Array): string
   seal(masterKey: SecretKeyHandle): Promise<SharedUnlockEnvelope>
   dispose(): void
 }
@@ -239,10 +263,18 @@ export async function createSharedUnlockSourceOffer(options: OfferOptions & { re
     dispose: state.dispose,
     bind(expectedInput, authorizedTranscriptHash) {
       return state.bind(expectedInput, (expected, check, take) => {
+        let sealedDeviceReady = false
         const transcript = transcriptOf(expected, state.policy, recipientPublicKey, kemCiphertext, { hash: authorizedTranscriptHash })
         return {
           kemCiphertext,
           dispose: state.dispose,
+          sealDevice(receipt, secret) {
+            try {
+              check()
+              if (!sealedDeviceReady || secret.length !== 32) invalid('state')
+              return toBase64Url(call(() => keys.sealDevice(bytes(receipt, 32), secret), sharedUnlockError))
+            } finally { state.dispose() }
+          },
           async seal(masterKey) {
             try {
               take()
@@ -251,11 +283,12 @@ export async function createSharedUnlockSourceOffer(options: OfferOptions & { re
               check()
               const key = masterKey
               const sealed = call(() => keys.seal(transcript, expected.direction, key), sharedUnlockError)
+              sealedDeviceReady = options.deviceTransfer === true && expected.direction === 'extension-to-web'
               return { protocol: SHARED_UNLOCK_PROTOCOL, suite: SHARED_UNLOCK_SUITE,
                 context: { ...expected }, recipientPublicKey, kemCiphertext,
                 nonce: toBase64Url(sealed.subarray(0, 24)), ciphertext: toBase64Url(sealed.subarray(24)) }
             } catch (error) { return rethrow(error) }
-            finally { state.dispose() }
+            finally { if (!sealedDeviceReady) state.dispose() }
           },
         }
       })
