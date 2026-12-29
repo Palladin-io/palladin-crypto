@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.28.0
+
+### Added
+
+- **Encrypted MCP call details** (palladin-protocol `contracts/mcp-call-details/v1`, CVT-865): the
+  tool name and arguments of one audited MCP call, sealed by the Agent runtime to the Vault Agent
+  message key and signed by its hybrid key. Envelope purpose 16 and the signature context
+  `PLDNV2SIG:MCP-CALL-DETAILS:` are its own, so details never open as an access reason and a
+  reason never as details; the binding carries `eventId` and `toolRef`. Plaintext is the RFC 8785
+  `{ arguments, tool, truncated }` of at most 4080 bytes; larger or too deeply nested arguments
+  become a prefix of their canonical text with `truncated: true`; arguments nested deeper than 128
+  levels are refused.
+  - Rust (Agent runtime): `mcp_call_details::seal_mcp_call_details` with `McpCallDetailsContext`,
+    and `call_details_plaintext`.
+  - Members: `openMcpCallDetails(envelope, privateKeys, vaultKey, agentSigningKey, expected)`
+    (TypeScript), `mcpOpenCallDetails` (Dart), `mcp_call_details::open_mcp_call_details` (Rust).
+    Every coordinate comes from the audit row (`organizationId`, `vaultId`, `entryId`, `grantId`,
+    `agentId`, `eventId`, `toolRef`) and the verified Vault manifest; the recipient key version and
+    member key generation must belong to a Vault private key the member opened. The envelope is
+    passed in the runtime's wire form, as Palladin returns it.
+  - Vector build: `sealMcpCallDetails` (TypeScript), `mcpSealCallDetails` (Dart).
+- `EnvelopePurpose::McpCallDetails` and `EnvelopeBinding::McpCallDetails` in the Rust core; code
+  that matches these enums exhaustively must add the new variants.
+
 ## 0.27.0
 
 ### Added

@@ -292,19 +292,31 @@ pub fn encrypted_reason_signature_transcript(
     wrapper_suite_id: &str,
     wrapper: &[u8],
 ) -> Result<Vec<u8>, CryptoError> {
+    sealed_message_transcript(
+        ENCRYPTED_REASON_CONTEXT,
+        signing_key,
+        descriptor,
+        payload,
+        wrapper_suite_id,
+        wrapper,
+    )
+}
+
+/// The layout of [`encrypted_reason_signature_transcript`] under another signature context.
+pub(crate) fn sealed_message_transcript(
+    context: &str,
+    signing_key: Option<(&str, u32)>,
+    descriptor: &[u8],
+    payload: &[u8],
+    wrapper_suite_id: &str,
+    wrapper: &[u8],
+) -> Result<Vec<u8>, CryptoError> {
     let suite = wrapper_suite_id.as_bytes();
     let suite_length = u16::try_from(suite.len()).map_err(|_| CryptoError::InvalidLength)?;
     let mut transcript = Vec::with_capacity(
-        ENCRYPTED_REASON_CONTEXT.len()
-            + 2
-            + 64
-            + descriptor.len()
-            + payload.len()
-            + 2
-            + suite.len()
-            + wrapper.len(),
+        context.len() + 2 + 64 + descriptor.len() + payload.len() + 2 + suite.len() + wrapper.len(),
     );
-    transcript.extend_from_slice(ENCRYPTED_REASON_CONTEXT.as_bytes());
+    transcript.extend_from_slice(context.as_bytes());
     transcript.extend_from_slice(&PROTOCOL_VERSION.to_be_bytes());
     if let Some((signature_suite_id, key_version)) = signing_key {
         let signature_suite = signature_suite_id.as_bytes();

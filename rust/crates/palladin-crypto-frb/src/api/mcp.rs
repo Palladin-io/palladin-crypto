@@ -264,3 +264,26 @@ pub fn mcp_open_access_reason(
     .map(|reason| reason.as_value().to_string())
     .map_err(core_error)
 }
+
+/// The `{ arguments, tool, truncated }` of one audited MCP call. The envelope is the runtime's
+/// wire form as Palladin returns it; `expected_json` holds the audit row's `organizationId`,
+/// `vaultId`, `entryId`, `grantId`, `agentId`, `eventId`, `toolRef` and the verified Vault
+/// manifest's `vaultAgentMessageKeySuiteId`; `agent_signing_key_json` is the Agent's current
+/// signing key publication.
+#[frb(sync)]
+pub fn mcp_open_call_details(
+    envelope_json: String,
+    private_keys_json: String,
+    vault_key: &SecretKeyHandle,
+    agent_signing_key_json: String,
+    expected_json: String,
+) -> CryptoResult<String> {
+    palladin_crypto::mcp_json::open_call_details(
+        &json(&envelope_json),
+        &json(&private_keys_json),
+        vault_key.bytes(&[KeyKind::VaultKey])?,
+        &json(&agent_signing_key_json),
+        &json(&expected_json),
+    )
+    .map_err(core_error)
+}

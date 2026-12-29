@@ -294,6 +294,23 @@ pub(crate) fn verify_agent_structure(
         return crate::ed25519_verify_strict(authority.ed25519, transcript, signature);
     };
     let publication = authority.hybrid.ok_or(CryptoError::UnsupportedSuite)?;
+    verify_hybrid_agent_structure(
+        publication,
+        (suite, key_version),
+        signature,
+        context,
+        transcript,
+    )
+}
+
+/// The hybrid branch of [`verify_agent_structure`], for structures that have no frozen format.
+pub(crate) fn verify_hybrid_agent_structure(
+    publication: &SigningKeyPublication,
+    (suite, key_version): (&str, u32),
+    signature: &[u8],
+    context: &str,
+    transcript: &[u8],
+) -> Result<(), CryptoError> {
     if suite == SIGNATURE_SUITE_ED25519_V1
         || suite != publication.signature_suite_id
         || key_version != publication.key_version
