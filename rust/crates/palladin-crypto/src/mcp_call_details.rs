@@ -36,6 +36,8 @@ const KEY_VERSION: u32 = 1;
 pub const MAX_PLAINTEXT_BYTES: usize = 4_080;
 /// The deepest nesting a reader parses; the document object is the first level.
 const MAX_DOCUMENT_DEPTH: usize = 127;
+/// No JSON reader of a runtime passes deeper arguments on.
+const MAX_ARGUMENTS_DEPTH: usize = 128;
 const TOOL_REF_BYTES: usize = 16;
 const NONCE_AND_TAG_BYTES: usize = 24 + 16;
 const MAX_SEALED_KEY_PACKAGE_BYTES: usize = 1_168;
@@ -292,10 +294,11 @@ pub fn call_details_plaintext(
     tool: &str,
     arguments: &Value,
 ) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
-    if !arguments.is_object() {
+    let nesting = depth(arguments);
+    if !arguments.is_object() || nesting > MAX_ARGUMENTS_DEPTH {
         return Err(CryptoError::InvalidProfile);
     }
-    if depth(arguments) < MAX_DOCUMENT_DEPTH {
+    if nesting < MAX_DOCUMENT_DEPTH {
         let full = McpDocument::new(
             json!({ "arguments": arguments, "tool": tool, "truncated": false }),
             schema::call_details,
@@ -893,14 +896,18 @@ mod tests {
         );
 
         let mut deep = json!({});
-        for _ in 0..130 {
+        for _ in 0..127 {
             deep = json!({ "a": deep });
         }
-        let deep = call_details_plaintext("t", &deep).unwrap();
+        let truncated = call_details_plaintext("t", &deep).unwrap();
         assert!(
-            serde_json::from_slice::<Value>(&deep).unwrap()["truncated"]
+            serde_json::from_slice::<Value>(&truncated).unwrap()["truncated"]
                 .as_bool()
                 .unwrap()
+        );
+        assert_eq!(
+            call_details_plaintext("t", &json!({ "a": deep })).unwrap_err(),
+            CryptoError::InvalidProfile
         );
 
         for (tool, arguments) in [

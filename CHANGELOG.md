@@ -10,7 +10,8 @@
   `PLDNV2SIG:MCP-CALL-DETAILS:` are its own, so details never open as an access reason and a
   reason never as details; the binding carries `eventId` and `toolRef`. Plaintext is the RFC 8785
   `{ arguments, tool, truncated }` of at most 4080 bytes; larger or too deeply nested arguments
-  become a prefix of their canonical text with `truncated: true`.
+  become a prefix of their canonical text with `truncated: true`; arguments nested deeper than 128
+  levels are refused.
   - Rust (Agent runtime): `mcp_call_details::seal_mcp_call_details` with `McpCallDetailsContext`,
     and `call_details_plaintext`.
   - Members: `openMcpCallDetails(envelope, privateKeys, vaultKey, agentSigningKey, expected)`
