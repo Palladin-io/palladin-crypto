@@ -81,7 +81,7 @@
     "truncated": "JSON boolean",
     "maximumBytes": 4080,
     "maximumBytesReason": "the ciphertext with its 16-byte tag stays within 4096 bytes",
-    "input": "a JSON object of well-formed Unicode nested at most 128 levels, as a runtime's JSON reader passes it on; a writer refuses any other input and seals no details",
+    "input": "a JSON object of well-formed Unicode and finite numbers nested at most 128 levels, as a runtime's JSON reader passes it on; a writer refuses any other input and seals no details",
     "truncation": "a writer builds the document with truncated false. When it is over maximumBytes, or arguments nest deeper than 126 levels (the document would exceed the reader's 127), arguments becomes the longest prefix of whole Unicode scalar values of their RFC 8785 text whose document with truncated true fits maximumBytes",
     "never": "results, upstream tokens, credentials or protected literals; a call with a protected literal in its arguments is denied before it is sent",
     "display": "plain text only, never HTML or Markdown; a truncated document is shown with a note that it is shortened"
