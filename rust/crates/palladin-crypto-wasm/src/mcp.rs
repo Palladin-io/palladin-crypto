@@ -216,6 +216,43 @@ pub fn mcp_open_access_reason(
     .map_err(core_error)
 }
 
+#[wasm_bindgen(js_name = mcpOpenCallDetails)]
+pub fn mcp_open_call_details(
+    envelope_json: &str,
+    private_keys_json: &str,
+    vault_key: &SecretKeyHandle,
+    agent_signing_key_json: &str,
+    expected_json: &str,
+) -> Result<String, JsError> {
+    let vault_key = vault_key.bytes(&[KeyKind::VaultKey])?;
+    mcp_json::open_call_details(
+        &json(envelope_json),
+        &json(private_keys_json),
+        vault_key,
+        &json(agent_signing_key_json),
+        &json(expected_json),
+    )
+    .map_err(core_error)
+}
+
+#[cfg(feature = "test-vectors")]
+#[wasm_bindgen(js_name = mcpSealCallDetails)]
+pub fn mcp_seal_call_details(
+    tool: &str,
+    arguments_json: &str,
+    context_json: &str,
+    vault_message_public_key: &[u8],
+) -> Result<String, JsError> {
+    mcp_json::test_vectors::seal_call_details(
+        tool,
+        &json(arguments_json),
+        &json(context_json),
+        vault_message_public_key,
+    )
+    .map(|sealed| sealed.to_string())
+    .map_err(core_error)
+}
+
 #[cfg(feature = "test-vectors")]
 #[wasm_bindgen(js_name = mcpOpenAccessPackage)]
 pub fn mcp_open_access_package(

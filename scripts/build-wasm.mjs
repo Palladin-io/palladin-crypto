@@ -61,7 +61,7 @@ if (installed !== `wasm-bindgen ${bindgenVersion}`) {
 
 // Exports that take caller-supplied randomness or nonces, or move keys in or out as bytes,
 // exist only in the test build (decision 34).
-const VECTOR_ONLY_EXPORT = /export function \w*(WithRandomness|WithNonce|Deterministic)\b|\b(importBytes|exportBytes|deriveVaultSubkey|secretboxSeal|secretboxOpen|vaultXChaChaSeal|vaultXChaChaOpen|ed25519Sign|mldsa65Sign|xwingDecapsulate|keyWrapperSuiteOpen|keyWrapperSealBytes|keyWrapperOpenBytes|openVaultEnvelope|openVaultDerivedEnvelope|qrSignInOpen|scriptOpenPackage|mcpOpenAccessPackage|mcpSealAccessReason)\(/
+const VECTOR_ONLY_EXPORT = /export function \w*(WithRandomness|WithNonce|Deterministic)\b|\b(importBytes|exportBytes|deriveVaultSubkey|secretboxSeal|secretboxOpen|vaultXChaChaSeal|vaultXChaChaOpen|ed25519Sign|mldsa65Sign|xwingDecapsulate|keyWrapperSuiteOpen|keyWrapperSealBytes|keyWrapperOpenBytes|openVaultEnvelope|openVaultDerivedEnvelope|qrSignInOpen|scriptOpenPackage|mcpOpenAccessPackage|mcpSealAccessReason|mcpSealCallDetails)\(/
 
 function build(crate, features, outDir) {
   const name = crate.replaceAll('-', '_')

@@ -1,0 +1,92 @@
+{
+  "contract": "palladin-mcp-call-details",
+  "contractVersion": 1,
+  "status": "active",
+  "protocolVersion": 2,
+  "canonicalJson": "RFC8785",
+  "summary": "The tool name and arguments of one audited MCP tool call, sealed by the Agent runtime to the Vault Agent message key and signed by the Agent's hybrid key. Vault members open it next to the audit row; Palladin stores it and cannot read it.",
+  "references": {
+    "envelopeEncoding": "mcp-access/v1 envelopeEncoding (PLDNENV2 AAD, PLDNKDF2 KDF info, XChaCha20-Poly1305 payload)",
+    "keyWrapper": "key-wrapper/v1 purpose 3 (reason-dek), recipient key kind 4 (vault-agent-message)",
+    "signatureSuite": "signature-suite/v1",
+    "agentSigningKey": "agent-structure-signatures/v1 publication",
+    "toolRef": "mcp-access/v1 references.toolRef"
+  },
+  "envelopePurpose": {
+    "id": 16,
+    "name": "mcpCallDetails",
+    "scope": ["organization", "vault", "entry", "grantOrRequest", "agent"],
+    "resourceRevision": "1, constant: a random DEK seals one record once",
+    "keyVersion": "1, constant",
+    "memberKeyGeneration": "present: the memberKeyGeneration of the Vault Agent message private-key envelope of recipientKeyVersion",
+    "binding": "u16 length and ASCII of wrapperSuiteId || u32 recipientKeyVersion || recipientKeyFingerprint[32] || eventId[16] (RFC 9562 network order) || toolRef[16] (the decoded 16 bytes)",
+    "rootKey": "a random 32-byte details DEK, never reused",
+    "domainSeparation": "purpose 16 differs from the encryptedReason purpose 9 in the AAD and the KDF info, and the signature context differs, so a details envelope never opens as a reason and a reason never as details"
+  },
+  "dekWrapper": {
+    "wrapperPurpose": 3,
+    "wrapperPurposeName": "reasonDek",
+    "recipientKeyKind": 4,
+    "recipientKeyKindName": "vaultAgentMessage",
+    "descriptor": "protocolVersion 2, wrapperSuiteId and recipientKeyVersion of the binding, scope of the envelope, resourceRevision \"1\", wrappedKeyVersion 1, memberKeyGeneration of the envelope, recipientFingerprint = binding.recipientKeyFingerprint, parentDescriptorHash = base64url(SHA-256(envelope AAD))",
+    "reuse": "the reason-dek purpose has the scope, recipient and parent hash rules this DEK needs; the parent hash binds the purpose-16 descriptor, so a wrapper of one envelope never opens for another",
+    "sealing": "only a suite whose lifecycle allows sealing (palladin-xwing-v1); a Vault whose message key still uses a read-only suite gets no details until a member republishes it"
+  },
+  "signature": {
+    "suite": "palladin-ed25519-mldsa65-v1; there is no frozen Ed25519 format",
+    "context": "PLDNV2SIG:MCP-CALL-DETAILS:",
+    "transcript": "ASCII(context) || u16be(protocolVersion) || u16be(len(signatureSuiteId)) || ASCII(signatureSuiteId) || u32be(agentSigningKeyVersion) || envelopeAad || encodedSuitePayload || u16be(len(wrapperSuiteId)) || ASCII(wrapperSuiteId) || encodedSealedKeyPackage",
+    "transcriptParts": "envelopeAad is the AAD above; encodedSuitePayload and encodedSealedKeyPackage are the decoded bytes; wrapperSuiteId is the Vault Agent message key suite of the verified Vault manifest",
+    "authority": "the Agent's current signing key publication from an authenticated Palladin response; signatureSuiteId and agentSigningKeyVersion of the envelope must equal it"
+  },
+  "wire": {
+    "fields": ["descriptor", "encodedSuitePayload", "wrappedDetailsDek", "signatureSuiteId", "agentSigningKeyVersion", "agentSignature"],
+    "descriptor": {
+      "fields": ["protocolVersion", "cryptoSuiteId", "purpose", "scope", "resourceRevision", "keyVersion", "memberKeyGeneration", "binding"],
+      "purpose": "the name mcpCallDetails",
+      "scope": ["organizationId", "vaultId", "entryId", "grantOrRequestId", "agentId"],
+      "binding": ["wrapperSuiteId", "recipientKeyVersion", "recipientKeyFingerprint", "eventId", "toolRef"]
+    },
+    "wrappedDetailsDek": {
+      "fields": ["descriptor", "encodedSealedKeyPackage"],
+      "descriptor": ["protocolVersion", "wrapperSuiteId", "purpose", "scope", "resourceRevision", "wrappedKeyVersion", "memberKeyGeneration", "recipientKeyKind", "recipientKeyVersion", "recipientFingerprint", "parentDescriptorHash"],
+      "names": "purpose is the name reasonDek and recipientKeyKind the name vaultAgentMessage"
+    },
+    "encodings": "lowercase hyphenated UUIDs, revisions as decimal strings, versions as JSON integers from 1 to 4294967295, unpadded base64url with one encoding per value",
+    "unknownFields": "reject, also inside nested objects",
+    "maximumBytes": {
+      "encodedSuitePayload": 4120,
+      "encodedSealedKeyPackage": 1168,
+      "agentSignature": 3373,
+      "serializedEnvelope": 16384
+    }
+  },
+  "eventField": {
+    "name": "encryptedDetails",
+    "on": "each event of POST api/agent/vaults/{vaultId}/mcp-servers/{entryId}/events",
+    "presence": "optional; absent from older runtimes and when sealing was not possible. A runtime never sends the tool name or arguments in any other field",
+    "backend": "structural and size checks only. descriptor.purpose, both scopes, binding.eventId and binding.toolRef must equal the authenticated Agent and organization, the route and the event; Palladin stores the envelope unchanged in its own column, never in audit metadata or logs, and returns it as encryptedDetails on the audit row to Vault members"
+  },
+  "expectedValueSources": {
+    "organizationId, vaultId, entryId, grantId, agentId, eventId, toolRef": "the audit row the details are shown in",
+    "vaultAgentMessageKeySuiteId": "the verified Vault manifest",
+    "recipientKeyVersion, memberKeyGeneration": "selected by the envelope, then bound: the member's own opened Vault private-key envelope (purpose 3) of that key version must exist, have that memberKeyGeneration and the public key of recipientKeyFingerprint",
+    "agentSigningKey": "the Agent's current signing key publication from an authenticated Palladin response",
+    "rule": "no expected value is read from the envelope being opened"
+  },
+  "plaintext": {
+    "schema": "{ arguments, tool, truncated } in RFC 8785 bytes, read under mcp-access/v1 plaintext.reader",
+    "tool": "the real tool name, under mcp-access/v1 catalog.namePattern",
+    "arguments": "truncated false: the JSON object of the call's arguments ({} when the call had none). truncated true: a JSON string",
+    "truncated": "JSON boolean",
+    "maximumBytes": 4080,
+    "maximumBytesReason": "the ciphertext with its 16-byte tag stays within 4096 bytes",
+    "truncation": "a writer builds the document with truncated false. When it is over maximumBytes, or arguments nest deeper than 126 levels (the document would exceed the reader's 127), arguments becomes the longest prefix of whole Unicode scalar values of their RFC 8785 text whose document with truncated true fits maximumBytes",
+    "never": "results, upstream tokens, credentials or protected literals; a call with a protected literal in its arguments is denied before it is sent",
+    "display": "plain text only, never HTML or Markdown; a truncated document is shown with a note that it is shortened"
+  },
+  "errors": {
+    "stages": ["shape", "context", "signature", "decrypt", "payload"],
+    "client": "a client shows the audit row without details on any failure and never shows a partial plaintext"
+  }
+}

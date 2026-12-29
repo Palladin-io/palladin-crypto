@@ -45,6 +45,7 @@ pub enum EnvelopePurpose {
     McpToolPolicy = 13,
     McpCatalogProposal = 14,
     McpGrantScope = 15,
+    McpCallDetails = 16,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -77,6 +78,14 @@ pub enum EnvelopeBinding {
         agent_message_key_version: u32,
         recipient_vault_message_key_fingerprint: [u8; 32],
         requested_methods: u16,
+    },
+    /// palladin-protocol `contracts/mcp-call-details/v1`: one audited MCP tool call.
+    McpCallDetails {
+        wrapper_suite_id: String,
+        agent_message_key_version: u32,
+        recipient_vault_message_key_fingerprint: [u8; 32],
+        event_id: [u8; 16],
+        tool_ref: [u8; 16],
     },
     Grant {
         entry_revision: u64,
@@ -376,6 +385,10 @@ fn validate_descriptor(descriptor: &EnvelopeDescriptor) -> Result<(), CryptoErro
         | (EnvelopePurpose::GrantPayload, EnvelopeBinding::Grant { .. }) => {
             actual_scope == entry_scope | SCOPE_GRANT_OR_REQUEST | SCOPE_AGENT
         }
+        (EnvelopePurpose::McpCallDetails, EnvelopeBinding::McpCallDetails { .. }) => {
+            actual_scope == entry_scope | SCOPE_GRANT_OR_REQUEST | SCOPE_AGENT
+                && descriptor.member_key_generation.is_some()
+        }
         _ => false,
     };
     if !valid {
@@ -389,6 +402,12 @@ fn validate_descriptor(descriptor: &EnvelopeDescriptor) -> Result<(), CryptoErro
             wrapping_vault_key_version,
         } if *wrapping_vault_key_version == 0 => return Err(CryptoError::InvalidDescriptor),
         EnvelopeBinding::Reason {
+            wrapper_suite_id,
+            agent_message_key_version,
+            recipient_vault_message_key_fingerprint,
+            ..
+        }
+        | EnvelopeBinding::McpCallDetails {
             wrapper_suite_id,
             agent_message_key_version,
             recipient_vault_message_key_fingerprint,
@@ -487,6 +506,19 @@ fn encode_binding(output: &mut Vec<u8>, binding: &EnvelopeBinding) {
             push_u32(output, *agent_message_key_version);
             output.extend_from_slice(recipient_vault_message_key_fingerprint);
             push_u16(output, *requested_methods);
+        }
+        EnvelopeBinding::McpCallDetails {
+            wrapper_suite_id,
+            agent_message_key_version,
+            recipient_vault_message_key_fingerprint,
+            event_id,
+            tool_ref,
+        } => {
+            push_ascii(output, wrapper_suite_id).expect("validated wrapper suite identifier");
+            push_u32(output, *agent_message_key_version);
+            output.extend_from_slice(recipient_vault_message_key_fingerprint);
+            output.extend_from_slice(event_id);
+            output.extend_from_slice(tool_ref);
         }
         EnvelopeBinding::Grant {
             entry_revision,

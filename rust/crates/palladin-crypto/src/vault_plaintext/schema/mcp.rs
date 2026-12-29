@@ -743,6 +743,18 @@ pub(crate) fn access_reason(value: &Value) -> Checked {
     scope(&object["mcpScope"])
 }
 
+/// palladin-protocol `contracts/mcp-call-details/v1`: the tool and its arguments, or a prefix of
+/// their RFC 8785 text when they did not fit.
+pub(crate) fn call_details(value: &Value) -> Checked {
+    let object = strict(value, &["arguments", "tool", "truncated"], &[])?;
+    tool_name(&object["tool"])?;
+    match object["truncated"].as_bool() {
+        Some(false) => ensure(object["arguments"].is_object()),
+        Some(true) => string(&object["arguments"]).map(|_| ()),
+        None => fail(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

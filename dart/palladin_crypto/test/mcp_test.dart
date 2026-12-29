@@ -842,6 +842,73 @@ void main() {
     );
   });
 
+  test('opens MCP call details only for their audit row', () {
+    const suite = 'palladin-xwing-v1';
+    const eventId = '0194b2c8-7a1e-7c3d-9e2f-0a1b2c3d4e5f';
+    const toolRef = 'AAECAwQFBgcICQoLDA0ODw';
+    final vaultKey = SecretKeyHandle.generate(kindName: 'vault-key');
+    final message = generateAgentMessageKeyPair(suiteId: suite);
+    final vaultScope = {
+      'organizationId': ids['organizationId'],
+      'vaultId': ids['vaultId'],
+    };
+    final row = {
+      ...vaultScope,
+      'entryId': ids['entryId'],
+      'grantId': ids['grantId'],
+      'agentId': ids['agentId'],
+      'eventId': eventId,
+      'toolRef': toolRef,
+    };
+    final privateEnvelope = jsonDecode(
+      sealVaultDerivedKey(
+        vaultKey: vaultKey,
+        descriptorJson: jsonEncode({
+          'protocolVersion': 2,
+          'cryptoSuiteId': 'palladin-vault-xchacha-v1',
+          'purpose': 3,
+          'scope': vaultScope,
+          'resourceRevision': '1',
+          'keyVersion': 4,
+          'memberKeyGeneration': 1,
+          'binding': {'wrappingVaultKeyVersion': 1},
+        }),
+        key: message.takePrivateKey(),
+      ),
+    );
+    final arguments = {'command': 'posthog query run'};
+    final sealed = jsonDecode(
+      mcpSealCallDetails(
+        tool: 'exec',
+        argumentsJson: jsonEncode(arguments),
+        contextJson: jsonEncode({
+          ...row,
+          'memberKeyGeneration': 1,
+          'agentMessageKeyVersion': 4,
+        }),
+        vaultMessagePublicKey: message.publicKey,
+      ),
+    );
+    dynamic open([Map<String, dynamic> expected = const {}]) => jsonDecode(
+      mcpOpenCallDetails(
+        envelopeJson: jsonEncode(sealed['envelope']),
+        privateKeysJson: jsonEncode([privateEnvelope]),
+        vaultKey: vaultKey,
+        agentSigningKeyJson: jsonEncode(sealed['agentSigningKey']),
+        expectedJson: jsonEncode({
+          ...row,
+          'vaultAgentMessageKeySuiteId': suite,
+          ...expected,
+        }),
+      ),
+    );
+    expect(open(), {'arguments': arguments, 'tool': 'exec', 'truncated': false});
+    for (final field in ['entryId', 'grantId', 'agentId', 'eventId']) {
+      expect(() => open({field: ids['otherId']}), throwsCrypto());
+    }
+    expect(() => open({'toolRef': 'DwAAAAAAAAAAAAAAAAAAAA'}), throwsCrypto());
+  });
+
   test('opens every MCP proposal and refuses every negative one', () {
     final v3 = readVector('protocol/agent-submission/v3/fixture.json');
     final approver = v3['keys']['approverMessage'];
