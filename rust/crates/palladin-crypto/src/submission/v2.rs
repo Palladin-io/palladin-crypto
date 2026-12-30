@@ -2,6 +2,8 @@
 use super::*;
 
 const SCHEMA: &str = "palladin.agent-submission-payload.v2";
+/// Payload v2 whose URL is any address an Entry can hold and whose values may be Agent literals.
+const SCHEMA_V4: &str = "palladin.agent-submission-payload.v4";
 const DESCRIPTION_MAX_BYTES: usize = 4096;
 
 /// Values are memory-only. For TOTP, value contains a JSON object; other kinds use raw text.
@@ -103,14 +105,18 @@ fn validate_totp(value: &Value) -> Result<(), SubmissionError> {
     Ok(())
 }
 
-fn validate(payload: &Value, identity: &SubmissionIdentity) -> Result<(), SubmissionError> {
+fn validate(
+    payload: &Value,
+    identity: &SubmissionIdentity,
+    schema: &str,
+) -> Result<(), SubmissionError> {
     let object = payload.as_object().ok_or(SubmissionError::InvalidField)?;
     check_fields(
         object,
         &["schema", "identity", "content"],
         &["label", "description"],
     )?;
-    if object["schema"].as_str() != Some(SCHEMA) {
+    if object["schema"].as_str() != Some(schema) {
         return Err(SubmissionError::InvalidField);
     }
     if canonical_json(&object["identity"])? != identity.canonical()? {
@@ -153,7 +159,8 @@ fn validate(payload: &Value, identity: &SubmissionIdentity) -> Result<(), Submis
             string(value, content_limit(key))?;
         }
     }
-    if identity.entry_type == SubmissionEntryType::Credential
+    if schema == SCHEMA
+        && identity.entry_type == SubmissionEntryType::Credential
         && let Some(url) = content.get("url")
         && !is_https_url(url.as_str().ok_or(SubmissionError::InvalidField)?)
     {
@@ -260,6 +267,26 @@ pub fn build_agent_submission_v2(
     description: Option<&str>,
     content: &SubmissionContentV2,
 ) -> Result<AgentEntrySubmission, SubmissionError> {
+    build(context, label, description, content, SCHEMA)
+}
+
+/// Payload v4: the fields of v2 with any URL an Entry can hold.
+pub fn build_agent_submission_v4(
+    context: &SubmissionBuildContext<'_>,
+    label: Option<&str>,
+    description: Option<&str>,
+    content: &SubmissionContentV2,
+) -> Result<AgentEntrySubmission, SubmissionError> {
+    build(context, label, description, content, SCHEMA_V4)
+}
+
+fn build(
+    context: &SubmissionBuildContext<'_>,
+    label: Option<&str>,
+    description: Option<&str>,
+    content: &SubmissionContentV2,
+    schema: &str,
+) -> Result<AgentEntrySubmission, SubmissionError> {
     if context.identity.entry_type != content.entry_type {
         return Err(SubmissionError::InvalidInput);
     }
@@ -267,7 +294,7 @@ pub fn build_agent_submission_v2(
         return Err(SubmissionError::ContextMismatch);
     }
     let mut payload = Map::new();
-    payload.insert("schema".into(), Value::String(SCHEMA.into()));
+    payload.insert("schema".into(), Value::String(schema.into()));
     payload.insert("identity".into(), context.identity.to_value());
     payload.insert("content".into(), content.to_value()?);
     if let Some(label) = label {
@@ -277,7 +304,7 @@ pub fn build_agent_submission_v2(
         payload.insert("description".into(), Value::String(description.to_owned()));
     }
     let mut payload = Value::Object(payload);
-    let valid = validate(&payload, &context.identity);
+    let valid = validate(&payload, &context.identity, schema);
     let plaintext = canonical_json(&payload).map(Zeroizing::new);
     zeroize_json(&mut payload);
     valid.map_err(|_| SubmissionError::InvalidInput)?;
@@ -292,9 +319,80 @@ pub fn open_agent_submission_v2(
     submission: &AgentEntrySubmission,
     authority: &SubmissionAuthority<'_>,
 ) -> Result<OpenedSubmissionV2, SubmissionError> {
+    open(submission, authority, SCHEMA)
+}
+
+pub fn open_agent_submission_v4(
+    submission: &AgentEntrySubmission,
+    authority: &SubmissionAuthority<'_>,
+) -> Result<OpenedSubmissionV2, SubmissionError> {
+    open(submission, authority, SCHEMA_V4)
+}
+
+/// Opens the Agent's own submission for pre-approval Inject: payload v1, or the login fields of v4.
+pub fn open_agent_submission_for_inject(
+    submission: &AgentEntrySubmission,
+    authority: &SubmissionAuthority<'_>,
+) -> Result<OpenedSubmission, SubmissionError> {
+    let mut payload = decrypt_submission_payload(submission, authority)?;
+    let opened = if payload.get("schema").and_then(Value::as_str) == Some(SCHEMA_V4) {
+        validate(&payload, &submission.identity, SCHEMA_V4)
+            .and_then(|()| login_fields(&payload, &submission.identity))
+    } else {
+        parse_payload(&payload, &submission.identity)
+    };
+    zeroize_json(&mut payload);
+    opened
+}
+
+fn login_fields(
+    payload: &Value,
+    identity: &SubmissionIdentity,
+) -> Result<OpenedSubmission, SubmissionError> {
+    let field = |key: &str| {
+        payload["content"]
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    };
+    let secret = |key: &str| {
+        field(key)
+            .map(SecretString::from)
+            .ok_or(SubmissionError::MissingField)
+    };
+    let content = match identity.entry_type {
+        SubmissionEntryType::Credential => SubmissionContent::Credential {
+            username: field("username").map(SecretString::from),
+            password: secret("password")?,
+            url: field("url"),
+            notes: None,
+        },
+        SubmissionEntryType::Key => SubmissionContent::Key {
+            value: secret("value")?,
+            url: field("url"),
+            notes: None,
+        },
+        SubmissionEntryType::Mcp => return Err(SubmissionError::UnsupportedEntryType),
+    };
+    Ok(OpenedSubmission {
+        identity: identity.clone(),
+        label: payload
+            .get("label")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        content,
+    })
+}
+
+fn open(
+    submission: &AgentEntrySubmission,
+    authority: &SubmissionAuthority<'_>,
+    schema: &str,
+) -> Result<OpenedSubmissionV2, SubmissionError> {
     let mut payload = decrypt_submission_payload(submission, authority)?;
     let result = (|| {
-        validate(&payload, &submission.identity)?;
+        validate(&payload, &submission.identity, schema)?;
         let content = &payload["content"];
         let optional = |key: &str| {
             content
@@ -379,7 +477,7 @@ mod tests {
         let identity = identity();
         for content in [json!({"username":"alice"}), json!({})] {
             let payload = json!({"schema":"palladin.agent-submission-payload.v2", "identity":identity.to_value(), "description":"New description", "content":content});
-            assert!(validate(&payload, &identity).is_ok());
+            assert!(validate(&payload, &identity, SCHEMA).is_ok());
             assert!(
                 parse_payload(&payload, &identity).is_err(),
                 "v1 must remain closed"
@@ -396,7 +494,21 @@ mod tests {
             json!({"password":42}),
         ] {
             let payload = json!({"schema":"palladin.agent-submission-payload.v2", "identity":identity.to_value(), "content":content});
-            assert!(validate(&payload, &identity).is_err());
+            assert!(validate(&payload, &identity, SCHEMA).is_err());
+        }
+    }
+
+    #[test]
+    fn only_v4_accepts_any_address_an_entry_can_hold() {
+        let identity = identity();
+        let payload = |schema: &str, url: Value| json!({"schema":schema,"identity":identity.to_value(),"content":{"url":url}});
+        for url in ["ftp://192.0.2.1", "vnc://host", "192.0.2.1:8291", ""] {
+            assert!(validate(&payload(SCHEMA_V4, json!(url)), &identity, SCHEMA_V4).is_ok());
+            assert!(validate(&payload(SCHEMA, json!(url)), &identity, SCHEMA).is_err());
+        }
+        assert!(validate(&payload(SCHEMA_V4, json!("vnc://host")), &identity, SCHEMA).is_err());
+        for url in [json!(42), json!("u".repeat(2049)), json!("Cafe\u{301}")] {
+            assert!(validate(&payload(SCHEMA_V4, url), &identity, SCHEMA_V4).is_err());
         }
     }
 
@@ -404,8 +516,15 @@ mod tests {
     fn description_respects_member_secret_byte_limit_while_notes_keep_their_limit() {
         let identity = identity();
         let payload = |description: &str| json!({"schema":SCHEMA,"identity":identity.to_value(),"description":description,"content":{"notes":"x".repeat(8192)}});
-        assert!(validate(&payload(&"é".repeat(2048)), &identity).is_ok());
-        assert!(validate(&payload(&format!("{}x", "é".repeat(2048))), &identity).is_err());
+        assert!(validate(&payload(&"é".repeat(2048)), &identity, SCHEMA).is_ok());
+        assert!(
+            validate(
+                &payload(&format!("{}x", "é".repeat(2048))),
+                &identity,
+                SCHEMA
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -428,8 +547,15 @@ mod tests {
         let identity = identity();
         let field = json!({"id":"custom:11112222-4333-8444-9555-666677778888","type":"totp","value":{"secret":"JBSWY3DPEHPK3PXP","algorithm":"SHA1","digits":6,"period":30}});
         let payload = |fields: Value| json!({"schema":"palladin.agent-submission-payload.v2","identity":identity.to_value(),"content":{"customFields":fields}});
-        assert!(validate(&payload(json!([field.clone()])), &identity).is_ok());
-        assert!(validate(&payload(json!([field.clone(), field.clone()])), &identity).is_err());
+        assert!(validate(&payload(json!([field.clone()])), &identity, SCHEMA).is_ok());
+        assert!(
+            validate(
+                &payload(json!([field.clone(), field.clone()])),
+                &identity,
+                SCHEMA
+            )
+            .is_err()
+        );
         for bad in [
             json!({"type":"unknown"}),
             json!({"value":"raw seed"}),
@@ -440,11 +566,11 @@ mod tests {
             for (key, value) in bad.as_object().unwrap() {
                 changed[key] = value.clone();
             }
-            assert!(validate(&payload(json!([changed])), &identity).is_err());
+            assert!(validate(&payload(json!([changed])), &identity, SCHEMA).is_err());
         }
         let mut changed = field;
         changed["value"]["digits"] = json!(7);
-        assert!(validate(&payload(json!([changed])), &identity).is_err());
+        assert!(validate(&payload(json!([changed])), &identity, SCHEMA).is_err());
     }
 
     #[test]
@@ -455,9 +581,9 @@ mod tests {
         };
         for content in [json!({"username":"alice"}), json!({"password":"synthetic"})] {
             let payload = json!({"schema":"palladin.agent-submission-payload.v2", "identity":identity.to_value(), "label":"Example", "content":content});
-            assert!(validate(&payload, &identity).is_err());
+            assert!(validate(&payload, &identity, SCHEMA).is_err());
         }
         let payload = json!({"schema":"palladin.agent-submission-payload.v2", "identity":identity.to_value(), "label":"Example", "content":{"username":"alice","password":"synthetic"}});
-        assert!(validate(&payload, &identity).is_ok());
+        assert!(validate(&payload, &identity, SCHEMA).is_ok());
     }
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.29.0
+
+### Added
+
+- **Agent submission payload v4** (palladin-protocol `contracts/agent-submission/v4`, CVT-983): the
+  fields of payload v2 with a URL in any form an Entry can hold (any scheme, a host or `host:port`).
+  Payloads v1 and v2 are unchanged and still require an https URL.
+  - Rust: `build_agent_submission_v4`, `open_agent_submission_v4`, and
+    `open_agent_submission_for_inject`, which opens payload v1 or the login fields of v4 for the
+    Agent's pre-approval Inject.
+  - Approver clients (TypeScript, Dart): opening a submission returns a v4 payload with
+    `schema: "palladin.agent-submission-payload.v4"`. Clients that branch on the v2 schema must
+    treat v4 the same way.
+
 ## 0.28.0
 
 ### Added

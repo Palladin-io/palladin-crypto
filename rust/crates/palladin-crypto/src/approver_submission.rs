@@ -22,6 +22,7 @@ pub const SUBMISSION_SCHEMA_V2: &str = "palladin.agent-entry-submission.v2";
 pub const SUBMISSION_SCHEMA_V3: &str = "palladin.agent-entry-submission.v3";
 const PAYLOAD_SCHEMA: &str = "palladin.agent-submission-payload.v1";
 const PAYLOAD_SCHEMA_V2: &str = "palladin.agent-submission-payload.v2";
+const PAYLOAD_SCHEMA_V4: &str = "palladin.agent-submission-payload.v4";
 pub const MANIFEST_SCHEMA: &str = "palladin.organization-approver-manifest.v1";
 pub const MANIFEST_SCHEMA_V2: &str = "palladin.organization-approver-manifest.v2";
 pub const MANIFEST_SCHEMA_V3: &str = "palladin.organization-approver-manifest.v3";
@@ -740,7 +741,10 @@ fn assert_payload_v3(payload: &Value, plaintext: &[u8]) -> Result<(), JsError> {
 /// Payload v1 and v2, which exist only for Key and Credential.
 fn assert_payload_shape(payload: &Value) -> Result<(), JsError> {
     let object = object(payload)?;
-    if text(object.get("schema")) == Some(PAYLOAD_SCHEMA_V2) {
+    if matches!(
+        text(object.get("schema")),
+        Some(PAYLOAD_SCHEMA_V2 | PAYLOAD_SCHEMA_V4)
+    ) {
         return if payload_v2_is_valid(object) {
             Ok(())
         } else {
@@ -901,7 +905,7 @@ fn custom_field_is_valid(value: &Value) -> bool {
         && typed
 }
 
-/// The `palladin.agent-submission-payload.v2` schema and its cross-field rules.
+/// The `palladin.agent-submission-payload.v2` and `.v4` schemas and their cross-field rules.
 fn payload_v2_is_valid(payload: &Map<String, Value>) -> bool {
     let Some(identity) = payload.get("identity").and_then(Value::as_object) else {
         return false;
@@ -963,6 +967,7 @@ fn payload_v2_is_valid(payload: &Map<String, Value>) -> bool {
         return false;
     }
     if credential
+        && payload.get("schema").and_then(Value::as_str) == Some(PAYLOAD_SCHEMA_V2)
         && let Some(url) = present("url")
         && !https_url(url)
     {
@@ -1826,4 +1831,31 @@ pub fn build_approver_key_set_change(
         &challenge["approverSetRevision"],
     )?;
     Ok(json!({ "manifest": manifest, "wraps": wraps }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn approver_accepts_any_address_only_in_payload_v4() {
+        let payload = |schema: &str, url: Value| {
+            json!({
+                "schema": schema,
+                "identity": { "entryType": 1, "submissionKind": 1 },
+                "label": "Router",
+                "content": { "username": "admin", "password": "synthetic", "url": url },
+            })
+        };
+        for url in ["ftp://192.0.2.1", "vnc://host", "192.0.2.1:8291"] {
+            assert!(assert_payload_shape(&payload(PAYLOAD_SCHEMA_V4, json!(url))).is_ok());
+            for schema in [PAYLOAD_SCHEMA, PAYLOAD_SCHEMA_V2] {
+                assert!(assert_payload_shape(&payload(schema, json!(url))).is_err());
+            }
+        }
+        for url in [json!(42), json!("u".repeat(2049))] {
+            assert!(assert_payload_shape(&payload(PAYLOAD_SCHEMA_V4, url)).is_err());
+        }
+    }
 }
