@@ -6,7 +6,7 @@ use zeroize::Zeroizing;
 use crate::js_value::defined;
 
 use super::js::{canonical, is_nfc, js_length, js_sort, js_trim, safe_integer};
-use super::{PlaintextError, sign_in};
+use super::{ENTRY_TYPES, PlaintextError, sign_in};
 
 pub(crate) mod mcp;
 
@@ -17,16 +17,8 @@ pub const AGENT_FIELD_ACCESS: [&str; 5] = [
     "onGrantDerived",
     "onGrantRuntime",
 ];
-const ENTRY_TYPES: [&str; 6] = [
-    "key",
-    "credential",
-    "script",
-    "creditCard",
-    "passkey",
-    "mcp",
-];
-/// A passkey is used by its holder, never read, and an MCP server is granted only by an McpAccess
-/// package: no GrantPayload version carries either.
+/// A passkey is used by its holder, never read, an MCP server is granted only by an McpAccess
+/// package, and a bank account is never granted: no GrantPayload version carries any of them.
 const GRANT_ENTRY_TYPES: [&str; 4] = ["key", "credential", "script", "creditCard"];
 /// What a read reports for an Entry type added after this core was released.
 pub const UNSUPPORTED_ENTRY_TYPE: &str = "unsupported";
@@ -522,8 +514,68 @@ fn content(entry_type: &str, value: &mut Value) -> Checked {
         }
         "passkey" => passkey_content(value),
         "mcp" => mcp::content(value),
+        "bankAccount" => bank_account_content(value),
         _ => fail(),
     }
+}
+
+/// ISO 13616 in electronic format: upper case without spaces, 15 to 34 characters, checksum 1
+/// (ISO 7064 MOD 97-10). Country-specific lengths are not checked, so a new country never makes a
+/// stored Entry unreadable.
+fn is_iban(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    (15..=34).contains(&bytes.len())
+        && bytes[..2].iter().all(u8::is_ascii_uppercase)
+        && bytes[2..4].iter().all(u8::is_ascii_digit)
+        && bytes[4..]
+            .iter()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+        && bytes[4..]
+            .iter()
+            .chain(&bytes[..4])
+            .fold(0_u32, |rest, byte| {
+                if byte.is_ascii_digit() {
+                    (rest * 10 + u32::from(byte - b'0')) % 97
+                } else {
+                    (rest * 100 + u32::from(byte - b'A') + 10) % 97
+                }
+            })
+            == 1
+}
+
+/// ISO 9362: 8 or 11 upper-case characters.
+fn is_bic(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    matches!(bytes.len(), 8 | 11)
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+        && bytes[4..6].iter().all(u8::is_ascii_uppercase)
+}
+
+fn bank_account_content(value: &Value) -> Checked {
+    let object = strict(
+        value,
+        &[
+            "iban",
+            "accountHolder",
+            "bankName",
+            "bic",
+            "notes",
+            "customFields",
+        ],
+        &[],
+    )?;
+    ensure(object["iban"].as_str().is_some_and(is_iban))?;
+    nullable(&object["accountHolder"], |holder| {
+        value_text(holder, 1, 256)
+    })?;
+    nullable(&object["bankName"], |name| value_text(name, 1, 256))?;
+    nullable(&object["bic"], |bic| {
+        ensure(bic.as_str().is_some_and(is_bic))
+    })?;
+    nullable(&object["notes"], value_any)?;
+    custom_fields(&object["customFields"])
 }
 
 const MAX_FIDO2_EXTENSIONS_BYTES: usize = 16 * 1024;
@@ -703,11 +755,28 @@ fn builtin_fields(entry_type: &str) -> &'static [&'static str] {
             "passkey.createdAt",
             "notes",
         ],
+        "bankAccount" => &[
+            "memberLabel",
+            "agentLabel",
+            "description",
+            "icon",
+            "color",
+            "entryType",
+            "bankAccount.iban",
+            "bankAccount.accountHolder",
+            "bankAccount.bankName",
+            "bankAccount.bic",
+            "notes",
+        ],
         _ => &[],
     }
 }
 
 fn allowed_builtin_access(entry_type: &str, field: &str) -> Option<&'static [&'static str]> {
+    // A bank account is for its members only: no Agent sees that it exists or gets a value.
+    if entry_type == "bankAccount" {
+        return Some(&["never"]);
+    }
     Some(match field {
         "memberLabel" | "icon" | "color" | "creditCard.cvv" | "passkey.fido2Extensions" => {
             &["never"]
@@ -815,6 +884,7 @@ fn assert_policy(secret: &Value) -> Checked {
             })
             .flatten();
         let allowed: Option<&[&str]> = match custom {
+            Some(_) if entry_type == "bankAccount" => Some(&["never"]),
             Some(custom) => Some(match custom["type"].as_str().unwrap_or_default() {
                 sign_in::SIGN_IN_FIELD_TYPE_V2 => sign_in::v2_allowed_access(entry_type, custom),
                 sign_in::SIGN_IN_FIELD_TYPE => sign_in::allowed_access(entry_type, custom),

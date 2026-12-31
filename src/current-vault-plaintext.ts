@@ -21,13 +21,13 @@ export const AGENT_FIELD_ACCESS = [
   'onGrantRuntime',
 ] as const
 export type AgentFieldAccess = (typeof AGENT_FIELD_ACCESS)[number]
-export type VaultEntryTypeName = 'key' | 'credential' | 'script' | 'creditCard' | 'passkey' | 'mcp'
+export type VaultEntryTypeName = 'key' | 'credential' | 'script' | 'creditCard' | 'passkey' | 'mcp' | 'bankAccount'
 /**
  * A passkey is used, never read: only GrantPayload v4 and v5 carry its signing material for an
  * Inject-only Grant, and no Entry share carries it. An MCP server
- * is granted only by an McpAccess package.
+ * is granted only by an McpAccess package. A bank account is never granted.
  */
-export type GrantEntryTypeName = Exclude<VaultEntryTypeName, 'passkey' | 'mcp'>
+export type GrantEntryTypeName = Exclude<VaultEntryTypeName, 'passkey' | 'mcp' | 'bankAccount'>
 /**
  * What `parseMemberIndex`, `openMemberIndex` and `parseAgentDiscovery` report for an Entry type
  * added after this release. Such an Entry can be listed, but its MemberSecret and grants do not
@@ -73,6 +73,16 @@ export interface PasskeyContentV1 {
   fido2Extensions?: Record<string, unknown>
   /** RFC 3339 UTC instant. */
   createdAt: string | null
+  notes: string | null
+  customFields: CustomFieldV1[]
+}
+export interface BankAccountContentV1 {
+  /** Electronic format: upper case, no spaces, valid checksum. */
+  iban: string
+  accountHolder: string | null
+  bankName: string | null
+  /** 8 or 11 upper-case characters. */
+  bic: string | null
   notes: string | null
   customFields: CustomFieldV1[]
 }
@@ -123,6 +133,7 @@ export type MemberSecretV1 = MemberSecretCommonV1 & (
     customFields: CustomFieldV1[]
   } }
   | { entryType: 'passkey', content: PasskeyContentV1 }
+  | { entryType: 'bankAccount', content: BankAccountContentV1 }
   | { entryType: 'mcp', content: McpKeyValues & {
     server: { url: string, host: string }
     auth: McpAuth

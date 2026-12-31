@@ -18,7 +18,7 @@ const TAG_BYTES: usize = 16;
 const DOMAIN: &[u8] = b"PLDN-ENTRY-SHARE-v1";
 const INVALID: &str = "Invalid Entry sharing snapshot";
 
-const NATIVE_FIELD_TYPES: [(&str, &str); 26] = [
+const NATIVE_FIELD_TYPES: [(&str, &str); 30] = [
     ("credential.username", "text"),
     ("credential.password", "concealed"),
     ("credential.url", "text"),
@@ -43,6 +43,10 @@ const NATIVE_FIELD_TYPES: [(&str, &str); 26] = [
     ("passkey.privateKey", "concealed"),
     ("passkey.createdAt", "text"),
     ("passkey.fido2Extensions", "multiline"),
+    ("bankAccount.iban", "text"),
+    ("bankAccount.accountHolder", "text"),
+    ("bankAccount.bankName", "text"),
+    ("bankAccount.bic", "text"),
     ("notes", "multiline"),
     ("description", "multiline"),
 ];
@@ -87,7 +91,7 @@ pub fn snapshot_json(value: &Value) -> Result<Zeroizing<String>, JsError> {
         .filter(|kind| {
             matches!(
                 *kind,
-                "key" | "credential" | "script" | "creditCard" | "passkey"
+                "key" | "credential" | "script" | "creditCard" | "passkey" | "bankAccount"
             )
         })
         .ok_or_else(invalid)?;
@@ -519,6 +523,11 @@ pub fn share_fields(source: &Value) -> Value {
         Some("key") => {
             add("key.value", &content["value"], "concealed", "");
             add("key.url", &content["url"], "text", "");
+        }
+        Some("bankAccount") => {
+            for name in ["iban", "accountHolder", "bankName", "bic"] {
+                add(&format!("bankAccount.{name}"), &content[name], "text", "");
+            }
         }
         Some("creditCard") => {
             add(

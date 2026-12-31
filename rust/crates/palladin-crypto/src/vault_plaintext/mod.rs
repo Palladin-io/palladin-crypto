@@ -474,6 +474,17 @@ fn raw_field_value<'a>(secret: &'a MemberSecret, id: &str) -> Option<&'a Value> 
     }
 }
 
+/// `PL61 •••• 2874`: what a list shows and searches without opening the MemberSecret. An IBAN that
+/// passed the schema is ASCII with at least 15 characters.
+fn masked_iban(iban: &Value) -> String {
+    let iban = iban.as_str().unwrap_or_default();
+    format!(
+        "{} •••• {}",
+        iban.get(..4).unwrap_or_default(),
+        iban.get(iban.len().saturating_sub(4)..).unwrap_or_default()
+    )
+}
+
 const MAX_MEMBER_INDEX_CUSTOM_FIELDS: usize = 20;
 
 pub fn project_member_index(secret: &MemberSecret) -> Result<VaultJson, PlaintextError> {
@@ -494,6 +505,7 @@ pub fn project_member_index(secret: &MemberSecret) -> Result<VaultJson, Plaintex
         "credential" => (content["username"].clone(), content["urlDomain"].clone()),
         "passkey" => (content["username"].clone(), content["rpId"].clone()),
         "mcp" => (Value::Null, content["server"]["host"].clone()),
+        "bankAccount" => (json!(masked_iban(&content["iban"])), Value::Null),
         _ => (Value::Null, Value::Null),
     };
     let mut index = Sensitive(json!({
@@ -606,13 +618,14 @@ pub fn project_grant_payload_v3(
 
 /// Every Entry type this core reads and writes, in `EntryType` code order. An Agent runtime checks
 /// that it handles each of them.
-pub const ENTRY_TYPES: [&str; 6] = [
+pub const ENTRY_TYPES: [&str; 7] = [
     "key",
     "credential",
     "script",
     "creditCard",
     "passkey",
     "mcp",
+    "bankAccount",
 ];
 
 /// The only field set of a passkey Grant: what signing needs, nothing an Agent could read.
@@ -746,6 +759,11 @@ fn project_payload(
     if entry_type == "passkey" {
         return Err(PlaintextError::Rule(
             "Entry type passkey is not registered in any GrantPayload",
+        ));
+    }
+    if entry_type == "bankAccount" {
+        return Err(PlaintextError::Rule(
+            "Entry type bankAccount is not registered in any GrantPayload",
         ));
     }
     let mut distinct = field_ids.to_vec();
