@@ -130,7 +130,12 @@ pub fn snapshot_json(value: &Value) -> Result<Zeroizing<String>, JsError> {
                     .is_some_and(|rest| rest.starts_with('.')));
         custom || native
     });
-    if !allowed || (entry_type == "passkey" && !is_complete_passkey(&parsed)) {
+    let complete = match entry_type {
+        "passkey" => is_complete_passkey(&parsed),
+        "bankAccount" => is_valid_bank_account(&parsed),
+        _ => true,
+    };
+    if !allowed || !complete {
         return Err(invalid());
     }
     let mut output = Zeroizing::new(String::from(
@@ -171,6 +176,21 @@ fn is_complete_passkey(fields: &[(&str, &str, &str, &str)]) -> bool {
         .all(|id| value(id).is_some_and(|text| !text.is_empty()))
         && value("passkey.username").is_some()
         && matches!(value("passkey.algorithm"), Some("-7" | "-49"))
+}
+
+/// A recipient can save only an account the MemberSecret schema can store.
+fn is_valid_bank_account(fields: &[(&str, &str, &str, &str)]) -> bool {
+    let value = |name: &str| {
+        fields
+            .iter()
+            .find(|field| field.0.strip_prefix("bankAccount.") == Some(name))
+            .map_or(Value::Null, |field| json!(field.3))
+    };
+    let mut content = json!({ "iban": value("iban"), "accountHolder": value("accountHolder"),
+        "bankName": value("bankName"), "bic": value("bic"), "notes": null, "customFields": [] });
+    let valid = crate::vault_plaintext::validate_bank_account_content(&content).is_ok();
+    crate::vault_plaintext::js::zeroize_json(&mut content);
+    valid
 }
 
 /// The passkey content of a `passkey` snapshot (`passkeyFromEntryShare`), without notes and

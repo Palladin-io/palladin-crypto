@@ -176,3 +176,39 @@ fn a_share_carries_the_whole_account() {
     );
     entry_share::snapshot_json(&snapshot).unwrap();
 }
+
+#[test]
+fn a_share_without_a_valid_account_is_refused() {
+    let snapshot = entry_share::create_snapshot(&account()).unwrap();
+    let replace = |id: &str, value: &str| {
+        let mut changed = snapshot.clone();
+        for field in changed["fields"].as_array_mut().unwrap() {
+            if field["id"] == id {
+                field["value"] = json!(value);
+            }
+        }
+        changed
+    };
+    let mut without_iban = snapshot.clone();
+    without_iban["fields"].as_array_mut().unwrap().remove(0);
+    for refused in [
+        without_iban,
+        replace("bankAccount.iban", "PL61109010140000071219812875"),
+        replace("bankAccount.bic", "WBKPPL"),
+        replace("bankAccount.accountHolder", ""),
+    ] {
+        assert!(entry_share::snapshot_json(&refused).is_err());
+    }
+}
+
+#[test]
+fn a_discovery_document_never_names_a_bank_account() {
+    let discovery = |entry_type: &str| {
+        json!({ "schema": "palladin.agent-discovery.v1", "entryType": entry_type, "agentLabel": "Konto",
+            "capabilities": ["get"], "fields": [{ "id": "bankAccount.iban", "value": IBAN }] })
+    };
+    assert!(plaintext::encode_agent_discovery(&discovery("key")).is_ok());
+    assert!(plaintext::encode_agent_discovery(&discovery("bankAccount")).is_err());
+    let bytes = serde_json::to_vec(&discovery("bankAccount")).unwrap();
+    assert!(plaintext::parse_agent_discovery(&bytes).is_err());
+}

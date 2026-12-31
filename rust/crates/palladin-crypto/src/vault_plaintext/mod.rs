@@ -9,6 +9,7 @@
 pub(crate) mod js;
 
 pub use js::reject_unpaired_surrogates;
+pub(crate) use schema::bank_account_content as validate_bank_account_content;
 pub(crate) use schema::is_zod_uuid;
 pub(crate) use schema::passkey_content as validate_passkey_content;
 pub(crate) mod schema;

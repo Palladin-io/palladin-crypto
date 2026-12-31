@@ -553,7 +553,7 @@ fn is_bic(text: &str) -> bool {
         && bytes[4..6].iter().all(u8::is_ascii_uppercase)
 }
 
-fn bank_account_content(value: &Value) -> Checked {
+pub(crate) fn bank_account_content(value: &Value) -> Checked {
     let object = strict(
         value,
         &[
@@ -1026,6 +1026,8 @@ fn agent_discovery_shape(value: &mut Value) -> Checked {
         &["execution"],
     )?;
     literal(&object["schema"], "palladin.agent-discovery.v1")?;
+    // No Agent may learn that a bank account exists, so such a document has no valid producer.
+    ensure(object["entryType"] != "bankAccount")?;
     nfc(&object["agentLabel"], 1, usize::MAX)?;
     array(&object["capabilities"])?
         .iter()
