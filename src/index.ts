@@ -111,6 +111,8 @@ export type {
 // --- Browser device wrapper for the Account Secret (web panel and extension) ---
 export {
   DeviceWrapperError,
+  canInstallSharedAccountSecret,
+  installSharedAccountSecret,
   storeAccountSecretOnDevice,
   loadAccountSecretFromDevice,
   deleteAccountSecretFromDevice,

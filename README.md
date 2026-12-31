@@ -420,7 +420,9 @@ Account Secret in IndexedDB `palladin-device`/`account-secrets` as AES-256-GCM
 ciphertext under a non-extractable key. Sign-out and session expiry keep it, so
 signing in again in that browser needs only the password. Call
 `deleteAccountSecretFromDevice` only for an explicit "Remove account from this
-browser", account recovery and account deletion. Same-origin script or malware in the
+browser", account recovery and account deletion. Removal replaces the wrapper and key
+with an account-scoped denial until manual enrollment. Automatic shared-unlock
+enrollment uses an atomic insert and cannot replace a denial or existing wrapper. Same-origin script or malware in the
 browser profile can still use the key; the wrapper keeps the raw secret out of
 storage dumps and off the backend.
 

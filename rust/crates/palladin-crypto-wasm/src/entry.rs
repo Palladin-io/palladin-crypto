@@ -926,6 +926,7 @@ pub fn shared_unlock_check_envelope(
 /// consumed by `open` (or zeroed by `free()`).
 #[wasm_bindgen]
 pub struct SharedUnlockRecipientKeys {
+    device: Option<shared_unlock::DeviceTransfer>,
     seed: Option<Zeroizing<Vec<u8>>>,
     public_key: String,
 }
@@ -938,6 +939,7 @@ impl SharedUnlockRecipientKeys {
             .to_vec();
         Ok(Self {
             seed: Some(seed),
+            device: None,
             public_key: palladin_crypto::encoding::to_base64_url(&public_key),
         })
     }
@@ -965,6 +967,24 @@ impl SharedUnlockRecipientKeys {
         self.public_key.clone()
     }
 
+    pub fn receipt(&self) -> Result<Vec<u8>, JsError> {
+        Ok(self
+            .device
+            .as_ref()
+            .ok_or_else(|| shared_unlock_error("state"))?
+            .receipt()
+            .to_vec())
+    }
+
+    #[wasm_bindgen(js_name = openDevice)]
+    pub fn open_device(&mut self, packet: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.device
+            .take()
+            .ok_or_else(|| shared_unlock_error("state"))?
+            .open(packet)
+            .map_err(shared_unlock_error)
+    }
+
     /// The Master Key of a checked envelope; the seed is consumed whether or not it opens.
     pub fn open(
         &mut self,
@@ -976,12 +996,13 @@ impl SharedUnlockRecipientKeys {
             .seed
             .take()
             .ok_or_else(|| shared_unlock_error("state"))?;
-        shared_unlock::open_envelope(
+        shared_unlock::open_with_device(
             &seed,
             &json(envelope_json),
             &json(expected_json),
             &self.public_key,
             &json(authorized_hash_json),
+            &mut self.device,
         )
         .map_err(shared_unlock_error)
         .and_then(|plaintext| SecretKeyHandle::wrap(KeyKind::MasterKey, plaintext))
@@ -992,6 +1013,7 @@ impl SharedUnlockRecipientKeys {
 /// consumed by `seal` (or zeroed by `free()`).
 #[wasm_bindgen]
 pub struct SharedUnlockSourceKeys {
+    device: Option<shared_unlock::DeviceTransfer>,
     shared_secret: Option<Zeroizing<[u8; 32]>>,
     kem_ciphertext: String,
 }
@@ -1009,6 +1031,7 @@ impl SharedUnlockSourceKeys {
         let (ciphertext, shared) = encapsulated.map_err(|_| shared_unlock_error("public-key"))?;
         Ok(Self {
             shared_secret: Some(shared),
+            device: None,
             kem_ciphertext: palladin_crypto::encoding::to_base64_url(&ciphertext),
         })
     }
@@ -1049,6 +1072,16 @@ impl SharedUnlockSourceKeys {
         self.kem_ciphertext.clone()
     }
 
+    #[wasm_bindgen(js_name = sealDevice)]
+    pub fn seal_device(&mut self, receipt: &[u8], secret: Vec<u8>) -> Result<Vec<u8>, JsError> {
+        let secret = Zeroizing::new(secret);
+        self.device
+            .take()
+            .ok_or_else(|| shared_unlock_error("state"))?
+            .seal(receipt, &secret)
+            .map_err(shared_unlock_error)
+    }
+
     /// `nonce || ciphertext` of the Master Key; the shared secret is consumed.
     pub fn seal(
         &mut self,
@@ -1060,6 +1093,12 @@ impl SharedUnlockSourceKeys {
             .shared_secret
             .take()
             .ok_or_else(|| shared_unlock_error("state"))?;
+        self.device = shared_unlock::DeviceTransfer::derive(
+            shared.as_slice(),
+            master_key.bytes(&[KeyKind::MasterKey])?,
+            transcript,
+            direction,
+        );
         shared_unlock::seal(
             shared.as_slice(),
             transcript,

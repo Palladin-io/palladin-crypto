@@ -11,11 +11,14 @@ export interface SharedUnlockMasterKey {
 }
 export interface SharedUnlockRecipientKeys {
   readonly publicKey: string
+  receipt(): Uint8Array
+  openDevice(packet: Uint8Array): Uint8Array
   open(envelopeJson: string, expectedJson: string, authorizedHashJson: string): SharedUnlockMasterKey
   free(): void
 }
 export interface SharedUnlockSourceKeys {
   readonly kemCiphertext: string
+  sealDevice(receipt: Uint8Array, secret: Uint8Array): Uint8Array
   seal(transcript: Uint8Array, direction: string, masterKey: SharedUnlockMasterKey): Uint8Array
   free(): void
 }
