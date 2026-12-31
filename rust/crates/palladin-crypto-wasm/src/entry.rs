@@ -1198,6 +1198,7 @@ pub fn shared_unlock_identity_proof(
 }
 
 use palladin_crypto::browser_session;
+use palladin_crypto::entry_usage;
 
 fn allowed_urls(allow_json: &str) -> Vec<String> {
     serde_json::from_str(allow_json).unwrap_or_default()
@@ -1241,6 +1242,39 @@ pub fn browser_session_open(
         master_key.bytes(&[KeyKind::MasterKey])?,
         &allowed_urls(allow_json),
         &json(now_json),
+    )
+    .map(|plaintext| plaintext.to_vec())
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = entryUsageSeal)]
+pub fn entry_usage_seal(
+    plaintext: &[u8],
+    member_private_key: &SecretKeyHandle,
+    account_id: &str,
+    member_key_version: u32,
+) -> Result<Vec<u8>, JsError> {
+    entry_usage::seal(
+        plaintext,
+        member_private_key.bytes(&[KeyKind::MemberPrivateKey])?,
+        account_id,
+        member_key_version,
+    )
+    .map_err(core_error)
+}
+
+#[wasm_bindgen(js_name = entryUsageOpen)]
+pub fn entry_usage_open(
+    payload: &[u8],
+    member_private_key: &SecretKeyHandle,
+    account_id: &str,
+    member_key_version: u32,
+) -> Result<Vec<u8>, JsError> {
+    entry_usage::open(
+        payload,
+        member_private_key.bytes(&[KeyKind::MemberPrivateKey])?,
+        account_id,
+        member_key_version,
     )
     .map(|plaintext| plaintext.to_vec())
     .map_err(core_error)

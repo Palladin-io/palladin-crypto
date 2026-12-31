@@ -14,6 +14,14 @@
     `schema: "palladin.agent-submission-payload.v4"`. Clients that branch on the v2 schema must
     treat v4 the same way.
 
+## 0.31.0
+
+### Added
+
+- `sealEntryUsage` and `openEntryUsage` (`docs/entry-usage.md`): the account's list of recently used
+  Entries, encrypted under a key derived from the Member private key so clients can synchronize it
+  through the server without revealing Entries, sites or times. Dart has no counterpart yet.
+
 ## 0.30.0
 
 ### Added
