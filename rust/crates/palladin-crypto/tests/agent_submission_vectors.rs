@@ -1722,7 +1722,7 @@ fn v2_sparse_custom_update_roundtrips_and_retains_authenticated_bindings() {
 }
 
 #[test]
-fn v4_carries_any_address_and_opens_for_inject_without_extra_fields() {
+fn v4_carries_any_address_and_only_login_fields_open_for_inject() {
     use palladin_crypto::{
         SubmissionContentV2, build_agent_submission_v2, build_agent_submission_v4,
         open_agent_submission_for_inject, open_agent_submission_v2, open_agent_submission_v4,
@@ -1779,6 +1779,24 @@ fn v4_carries_any_address_and_opens_for_inject_without_extra_fields() {
     assert!(opened.content.url.unwrap().expose_secret() == "192.0.2.1:8291");
     let inject = open_agent_submission_for_inject(&built, &authority).unwrap();
     assert_eq!(inject.content.url(), Some("192.0.2.1:8291"));
+    let SubmissionContent::Credential {
+        password, notes, ..
+    } = inject.content
+    else {
+        panic!("credential");
+    };
+    assert!(password.expose_secret() == "synthetic-password");
+    assert!(notes.is_none());
+
+    let v1 = SubmissionContent::Credential {
+        username: secret("admin"),
+        password: SecretString::from("synthetic-password".to_owned()),
+        url: Some("https://example.invalid/login".into()),
+        notes: secret("synthetic-notes"),
+    };
+    let built = build_agent_submission(&context, Some("Router"), &v1).unwrap();
+    let inject = open_agent_submission_for_inject(&built, &authority).unwrap();
+    assert_eq!(inject.content.url(), Some("https://example.invalid/login"));
     let SubmissionContent::Credential {
         password, notes, ..
     } = inject.content

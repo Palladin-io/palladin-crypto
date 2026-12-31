@@ -329,7 +329,7 @@ pub fn open_agent_submission_v4(
     open(submission, authority, SCHEMA_V4)
 }
 
-/// Opens the Agent's own submission for pre-approval Inject: payload v1, or the login fields of v4.
+/// Opens the Agent's own submission for pre-approval Inject: the login fields of payload v1 or v4.
 pub fn open_agent_submission_for_inject(
     submission: &AgentEntrySubmission,
     authority: &SubmissionAuthority<'_>,
@@ -340,6 +340,7 @@ pub fn open_agent_submission_for_inject(
             .and_then(|()| login_fields(&payload, &submission.identity))
     } else {
         parse_payload(&payload, &submission.identity)
+            .and_then(|_| login_fields(&payload, &submission.identity))
     };
     zeroize_json(&mut payload);
     opened
