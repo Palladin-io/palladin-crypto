@@ -22,7 +22,8 @@ mod v2;
 mod v3;
 pub use v2::{
     OpenedSubmissionV2, SubmissionContentV2, SubmissionCustomFieldV2, build_agent_submission_v2,
-    open_agent_submission_v2,
+    build_agent_submission_v4, open_agent_submission_for_inject, open_agent_submission_v2,
+    open_agent_submission_v4,
 };
 pub use v3::build_agent_submission_v3;
 pub(crate) use v3::payload_shape_v3;

@@ -135,7 +135,8 @@ pub use submission::{
     SubmissionContentV2, SubmissionCustomFieldV2, SubmissionEntryType, SubmissionError,
     SubmissionIdentity, SubmissionKind, SubmissionRecipient, SubmissionTarget,
     approver_reintroduction_candidate, build_agent_submission, build_agent_submission_v2,
-    build_agent_submission_v3, open_agent_submission, open_agent_submission_v2,
+    build_agent_submission_v3, build_agent_submission_v4, open_agent_submission,
+    open_agent_submission_for_inject, open_agent_submission_v2, open_agent_submission_v4,
     reintroduce_approver_manifest, rewrap_agent_submission, verify_approver_manifest_chain,
     verify_rewrap,
 };

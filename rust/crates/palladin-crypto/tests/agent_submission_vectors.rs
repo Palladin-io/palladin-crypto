@@ -1722,6 +1722,92 @@ fn v2_sparse_custom_update_roundtrips_and_retains_authenticated_bindings() {
 }
 
 #[test]
+fn v4_carries_any_address_and_only_login_fields_open_for_inject() {
+    use palladin_crypto::{
+        SubmissionContentV2, build_agent_submission_v2, build_agent_submission_v4,
+        open_agent_submission_for_inject, open_agent_submission_v2, open_agent_submission_v4,
+    };
+    let fixture = fixture();
+    let signing = AgentSigningIdentity::new(
+        Ed25519Identity::from_seed(seed(&fixture, "agentEd25519Seed").to_vec()).unwrap(),
+        None,
+    );
+    let agent_keys =
+        AgentEncryptionKeys::new(EncryptionIdentity::generate().unwrap(), None).unwrap();
+    let agent_public = agent_keys.current().recipient_public_key();
+    let approver_key = EncryptionIdentity::generate().unwrap();
+    let pin = PinnedApproverTrust {
+        message_public_key: approver_key.recipient_public_key(),
+        ..verify_chain(
+            &fixture,
+            &fixture["approverManifests"].as_array().unwrap()[..1],
+        )
+        .unwrap()
+    };
+    let context = SubmissionBuildContext {
+        identity: SubmissionIdentity {
+            organization_id: organization(&fixture),
+            submission_id: Uuid::from_u128(100),
+            agent_id: uuid(&fixture["context"]["agentId"]),
+            entry_type: SubmissionEntryType::Credential,
+            target: SubmissionTarget::New {
+                suggested_vault_id: None,
+            },
+        },
+        agent_access_epoch: 4,
+        agent_key_version: 3,
+        agent_encryption_key: &agent_public,
+        agent_signing: &signing,
+        approver: &pin,
+    };
+    let secret = |value: &str| Some(SecretString::from(value.to_owned()));
+    let content = SubmissionContentV2 {
+        entry_type: SubmissionEntryType::Credential,
+        username: secret("admin"),
+        password: secret("synthetic-password"),
+        value: None,
+        url: secret("192.0.2.1:8291"),
+        notes: secret("synthetic-notes"),
+        custom_fields: Vec::new(),
+    };
+    assert!(build_agent_submission_v2(&context, Some("Router"), None, &content).is_err());
+    let built = build_agent_submission_v4(&context, Some("Router"), None, &content).unwrap();
+    let authority = agent_authority(&fixture, signing.public_key(), &agent_keys);
+    assert!(open_agent_submission(&built, &authority).is_err());
+    assert!(open_agent_submission_v2(&built, &authority).is_err());
+    let opened = open_agent_submission_v4(&built, &authority).unwrap();
+    assert!(opened.content.url.unwrap().expose_secret() == "192.0.2.1:8291");
+    let inject = open_agent_submission_for_inject(&built, &authority).unwrap();
+    assert_eq!(inject.content.url(), Some("192.0.2.1:8291"));
+    let SubmissionContent::Credential {
+        password, notes, ..
+    } = inject.content
+    else {
+        panic!("credential");
+    };
+    assert!(password.expose_secret() == "synthetic-password");
+    assert!(notes.is_none());
+
+    let v1 = SubmissionContent::Credential {
+        username: secret("admin"),
+        password: SecretString::from("synthetic-password".to_owned()),
+        url: Some("https://example.invalid/login".into()),
+        notes: secret("synthetic-notes"),
+    };
+    let built = build_agent_submission(&context, Some("Router"), &v1).unwrap();
+    let inject = open_agent_submission_for_inject(&built, &authority).unwrap();
+    assert_eq!(inject.content.url(), Some("https://example.invalid/login"));
+    let SubmissionContent::Credential {
+        password, notes, ..
+    } = inject.content
+    else {
+        panic!("credential");
+    };
+    assert!(password.expose_secret() == "synthetic-password");
+    assert!(notes.is_none());
+}
+
+#[test]
 fn generated_v2_fixture_opens_cross_language_sparse_and_typed_values() {
     use palladin_crypto::open_agent_submission_v2;
     let fixture: Value = serde_json::from_str(include_str!(
@@ -1761,6 +1847,39 @@ fn generated_v2_fixture_opens_cross_language_sparse_and_typed_values() {
         assert_eq!(
             totp,
             json!({"secret":"JBSWY3DPEHPK3PXP","algorithm":"SHA1","digits":6,"period":30,"issuer":"Synthetic","account":null})
+        );
+    }
+}
+
+#[test]
+fn generated_v4_fixture_opens_with_its_address_only_as_v4() {
+    use palladin_crypto::{open_agent_submission_v2, open_agent_submission_v4};
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../vectors/protocol/agent-submission/v4/fixture.json"
+    ))
+    .unwrap();
+    let keys = keys(&fixture);
+    let signing = AgentSigningIdentity::new(
+        Ed25519Identity::from_seed(seed(&fixture, "agentEd25519Seed").to_vec()).unwrap(),
+        None,
+    );
+    let expected = &fixture["expectedPlaintext"];
+    for value in fixture["submissions"].as_array().unwrap() {
+        let submission = AgentEntrySubmission::from_value(value).unwrap();
+        let authority = agent_authority(&fixture, signing.public_key(), &keys.agent_keys);
+        assert!(open_agent_submission_v2(&submission, &authority).is_err());
+        let opened = open_agent_submission_v4(&submission, &authority).unwrap();
+        assert_eq!(
+            opened.description.as_deref(),
+            expected["description"].as_str()
+        );
+        assert!(
+            opened.content.url.unwrap().expose_secret() == expected["content"]["url"],
+            "address differs from synthetic fixture"
+        );
+        assert!(
+            opened.content.custom_fields[0].value.expose_secret() == "synthetic-Prompted-Only-9!q",
+            "proposed value differs from synthetic fixture"
         );
     }
 }
