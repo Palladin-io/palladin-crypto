@@ -7,6 +7,7 @@
  * envelope), never from the envelope or package itself.
  */
 import { call } from './core/wasm'
+import { mcpTunnelError } from './mcp-tunnel/error'
 import { SecretKeyHandle, keyHandleError, withKey } from './key-handle'
 import { keyWrapperError } from './key-wrapper/registry'
 import { toCoreJson } from './core/json'
@@ -314,6 +315,21 @@ export function mcpServerOrigin(url: string): string {
   return call((core) => core.mcpServerOrigin(url), mcpError)
 }
 
+export interface McpTunnelHostCommitment {
+  /** Sent to `POST api/mcp-tunnel/tickets`; the backend never learns the host. */
+  hostCommitment: string
+  /** Handed to the connector with the ticket; never sent to the backend. */
+  nonce: string
+}
+
+/**
+ * A fresh nonce and the blind tunnel commitment to `host` (contract §14.1). The panel calls it only
+ * for a host it approved for the current operation. Throws `McpTunnelError` `host-rejected`.
+ */
+export function mcpTunnelHostCommitment(host: string): McpTunnelHostCommitment {
+  return JSON.parse(call((core) => core.mcpTunnelHostCommitment(host), (kind, detail) => mcpTunnelError(kind, detail) ?? mcpError(kind, detail))) as McpTunnelHostCommitment
+}
+
 export function mcpToolRef(catalogKey: SecretKeyHandle, scope: McpEntryScope, name: string): string {
   return withKey(catalogKey, (key) => call((core) => core.mcpToolRef(key, json(scope), name), mcpError))
 }
@@ -412,4 +428,58 @@ export function openMcpAccessReason(
   return JSON.parse(withKey(vaultKey, (key) => call((core) => core.mcpOpenAccessReason(
     toCoreJson(envelope), toCoreJson(privateKeys), key, toCoreJson(agentSigning), toCoreJson(expected),
   ), mcpError))) as { reason: string, mcpScope: McpScope }
+}
+
+/** One audited MCP call in the wire form the Agent runtime sealed and Palladin returns verbatim. */
+export interface McpCallDetailsEnvelope {
+  descriptor: {
+    protocolVersion: 2
+    cryptoSuiteId: string
+    purpose: 'mcpCallDetails'
+    scope: { organizationId: string, vaultId: string, entryId: string, grantOrRequestId: string, agentId: string }
+    resourceRevision: string
+    keyVersion: number
+    memberKeyGeneration: number
+    binding: { wrapperSuiteId: string, recipientKeyVersion: number, recipientKeyFingerprint: string, eventId: string, toolRef: string }
+  }
+  encodedSuitePayload: string
+  wrappedDetailsDek: { descriptor: Record<string, unknown>, encodedSealedKeyPackage: string }
+  signatureSuiteId: string
+  agentSigningKeyVersion: number
+  agentSignature: string
+}
+
+/** The audit row the details are shown in and the verified Vault manifest; never the envelope. */
+export interface ExpectedMcpCallDetails {
+  organizationId: string
+  vaultId: string
+  entryId: string
+  grantId: string
+  agentId: string
+  eventId: string
+  toolRef: string
+  /** Suite of the Vault Agent message key from the verified VaultManifest. */
+  vaultAgentMessageKeySuiteId: string
+}
+
+/** The tool and its arguments; when `truncated`, `arguments` is a prefix of their RFC 8785 text. */
+export type McpCallDetails =
+  | { tool: string, arguments: Record<string, unknown>, truncated: false }
+  | { tool: string, arguments: string, truncated: true }
+
+/**
+ * Opens the details of one MCP call after every coordinate, the Vault Agent message key and the
+ * Agent's signature verify. `agentSigningKey` is the Agent's current signing key publication from an
+ * authenticated Palladin response. Show the result as plain text only.
+ */
+export function openMcpCallDetails(
+  envelope: McpCallDetailsEnvelope,
+  privateKeys: VaultPrivateKeyEnvelopeContract[],
+  vaultKey: SecretKeyHandle,
+  agentSigningKey: SigningKeyPublication,
+  expected: ExpectedMcpCallDetails,
+): McpCallDetails {
+  return JSON.parse(withKey(vaultKey, (key) => call((core) => core.mcpOpenCallDetails(
+    toCoreJson(envelope), toCoreJson(privateKeys), key, toCoreJson(agentSigningKey), toCoreJson(expected),
+  ), mcpError))) as McpCallDetails
 }

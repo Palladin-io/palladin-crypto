@@ -508,6 +508,20 @@ String mcpSealAccessReason({
   vaultMessagePublicKey: vaultMessagePublicKey,
 );
 
+/// `{ envelope, agentSigningKey }`: the details of one MCP call sealed by a fresh hybrid Agent key,
+/// for `mcpOpenCallDetails`.
+String mcpSealCallDetails({
+  required String tool,
+  required String argumentsJson,
+  required String contextJson,
+  required List<int> vaultMessagePublicKey,
+}) => RustLib.instance.api.crateApiTestVectorsMcpSealCallDetails(
+  tool: tool,
+  argumentsJson: argumentsJson,
+  contextJson: contextJson,
+  vaultMessagePublicKey: vaultMessagePublicKey,
+);
+
 /// The payload of an McpAccess package as its Agent opens it, for tests of member clients; a
 /// member app never acts as an Agent. `agent_private_key` is the Agent's X-Wing seed.
 String mcpOpenAccessPackage({

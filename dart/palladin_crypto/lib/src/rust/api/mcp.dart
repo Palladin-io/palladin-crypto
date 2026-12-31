@@ -239,3 +239,22 @@ String mcpOpenAccessReason({
   agentSigningJson: agentSigningJson,
   expectedJson: expectedJson,
 );
+
+/// The `{ arguments, tool, truncated }` of one audited MCP call. The envelope is the runtime's
+/// wire form as Palladin returns it; `expected_json` holds the audit row's `organizationId`,
+/// `vaultId`, `entryId`, `grantId`, `agentId`, `eventId`, `toolRef` and the verified Vault
+/// manifest's `vaultAgentMessageKeySuiteId`; `agent_signing_key_json` is the Agent's current
+/// signing key publication.
+String mcpOpenCallDetails({
+  required String envelopeJson,
+  required String privateKeysJson,
+  required SecretKeyHandle vaultKey,
+  required String agentSigningKeyJson,
+  required String expectedJson,
+}) => RustLib.instance.api.crateApiMcpMcpOpenCallDetails(
+  envelopeJson: envelopeJson,
+  privateKeysJson: privateKeysJson,
+  vaultKey: vaultKey,
+  agentSigningKeyJson: agentSigningKeyJson,
+  expectedJson: expectedJson,
+);

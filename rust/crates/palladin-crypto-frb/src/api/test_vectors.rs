@@ -993,6 +993,30 @@ pub fn mcp_seal_access_reason(
     unavailable()
 }
 
+/// `{ envelope, agentSigningKey }`: the details of one MCP call sealed by a fresh hybrid Agent key,
+/// for `mcpOpenCallDetails`.
+#[frb(sync)]
+pub fn mcp_seal_call_details(
+    tool: String,
+    arguments_json: String,
+    context_json: String,
+    vault_message_public_key: Vec<u8>,
+) -> CryptoResult<String> {
+    #[cfg(feature = "test-vectors")]
+    {
+        palladin_crypto::mcp_json::test_vectors::seal_call_details(
+            &tool,
+            &json(&arguments_json),
+            &json(&context_json),
+            &vault_message_public_key,
+        )
+        .map(|sealed| sealed.to_string())
+        .map_err(core_error)
+    }
+    #[cfg(not(feature = "test-vectors"))]
+    unavailable()
+}
+
 /// The payload of an McpAccess package as its Agent opens it, for tests of member clients; a
 /// member app never acts as an Agent. `agent_private_key` is the Agent's X-Wing seed.
 #[frb(sync)]

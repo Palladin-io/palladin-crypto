@@ -490,6 +490,34 @@ fn signer<'a>(
     })
 }
 
+/// The `{ arguments, tool, truncated }` of one audited MCP call as RFC 8785 text. The envelope is
+/// the wire form the runtime sealed; `expected` holds the audit row's `organizationId`, `vaultId`,
+/// `entryId`, `grantId`, `agentId`, `eventId`, `toolRef` and the verified Vault manifest's
+/// `vaultAgentMessageKeySuiteId`; `agent_signing_key` is the Agent's current publication.
+pub fn open_call_details(
+    envelope: &Value,
+    private_keys: &Value,
+    vault_key: &[u8],
+    agent_signing_key: &Value,
+    expected: &Value,
+) -> Result<String, JsError> {
+    let agent_signing_key: SigningKeyPublication = typed(agent_signing_key, "agentSigningKey")?;
+    let expected: crate::mcp_call_details::ExpectedMcpCallDetails = typed(expected, "expected")?;
+    let private_keys = private_keys
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    crate::mcp_call_details::open_mcp_call_details(
+        envelope,
+        private_keys,
+        vault_key,
+        &agent_signing_key,
+        &expected,
+    )
+    .map(|document| document.as_value().to_string())
+    .map_err(core_error)
+}
+
 /// The Agent's side of a package and of an access reason, for consumers' tests.
 #[cfg(feature = "test-vectors")]
 pub mod test_vectors {
@@ -575,5 +603,46 @@ pub mod test_vectors {
         wrapper["purpose"] = 3.into();
         wrapper["recipientKeyKind"] = 4.into();
         Ok(sealed)
+    }
+
+    /// `{ envelope, agentSigningKey }`: the details of one MCP call in the runtime's wire form,
+    /// from a fresh hybrid Agent key. `context` holds the scope, `grantId`, `agentId`, `eventId`,
+    /// `toolRef`, `memberKeyGeneration` and `agentMessageKeyVersion`.
+    pub fn seal_call_details(
+        tool: &str,
+        arguments: &Value,
+        context: &Value,
+        vault_message_public_key: &[u8],
+    ) -> Result<Value, JsError> {
+        let recipient = RecipientPublicKey::new(
+            WrapperSuite::XWingV1.id(),
+            vault_message_public_key.to_vec(),
+        )
+        .map_err(|code| core_error(code.into()))?;
+        let scope = entry_scope(context)?;
+        let hybrid = HybridSigningIdentity::generate().map_err(core_error)?;
+        let publication = hybrid.publication();
+        let ed25519 = Ed25519Identity::generate().map_err(core_error)?;
+        let envelope = crate::mcp_call_details::seal_mcp_call_details(
+            tool,
+            arguments,
+            crate::mcp_call_details::McpCallDetailsContext {
+                organization_id: scope.organization_id,
+                vault_id: scope.vault_id,
+                entry_id: scope.entry_id,
+                grant_id: id(context, "grantId")?,
+                agent_id: id(context, "agentId")?,
+                event_id: id(context, "eventId")?,
+                tool_ref: text_field(context, "toolRef")?.to_owned(),
+                agent_message_key_version: u32_field(context, "agentMessageKeyVersion")?,
+                member_key_generation: u32_field(context, "memberKeyGeneration")?,
+                recipient_agent_message_key_fingerprint: recipient
+                    .fingerprint(RecipientKeyKind::VaultAgentMessage),
+                recipient_agent_message_public_key: recipient,
+            },
+            &AgentSigningIdentity::new(ed25519, Some(hybrid)),
+        )
+        .map_err(core_error)?;
+        Ok(serde_json::json!({ "envelope": envelope, "agentSigningKey": publication }))
     }
 }

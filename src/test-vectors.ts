@@ -17,7 +17,7 @@ import { AgentSubmissionCryptoError, type AgentSubmissionErrorCode } from './app
 import { decodeCreatedPasskey, decodePasskeyAssertion, passkeyError, type CreatedPasskey, type CreatePasskeyInput, type PasskeyAssertion } from './passkey'
 import type { SigningKeyPublication } from './signature-suite/signature-suite'
 import { ExtensionConnectError, type ExtensionConnectErrorCode } from './extension-connect'
-import type { McpAccessPackageV1, McpEntryScope, McpKeyValues, McpScope } from './mcp'
+import type { McpAccessPackageV1, McpCallDetailsEnvelope, McpEntryScope, McpKeyValues, McpScope } from './mcp'
 import type { EncryptedReasonContract } from './reason-protocol'
 
 // No import of the X-Wing suite modules: tests mock them and load this module from the mock.
@@ -183,6 +183,20 @@ export function sealMcpAccessReason(
 ): { envelope: EncryptedReasonContract, agentSigningKey: SigningKeyPublication } {
   return JSON.parse(call((vectors) => vectors.mcpSealAccessReason(reason, toCoreJson(scope), toCoreJson(context), vaultMessagePublicKey))) as {
     envelope: EncryptedReasonContract, agentSigningKey: SigningKeyPublication
+  }
+}
+
+/** The details of one MCP call from a fresh hybrid Agent key, sealed to the Vault Agent message key. */
+export function sealMcpCallDetails(
+  tool: string,
+  args: Record<string, unknown>,
+  context: McpEntryScope & {
+    grantId: string, agentId: string, eventId: string, toolRef: string, memberKeyGeneration: number, agentMessageKeyVersion: number
+  },
+  vaultMessagePublicKey: Uint8Array,
+): { envelope: McpCallDetailsEnvelope, agentSigningKey: SigningKeyPublication } {
+  return JSON.parse(call((vectors) => vectors.mcpSealCallDetails(tool, toCoreJson(args), toCoreJson(context), vaultMessagePublicKey))) as {
+    envelope: McpCallDetailsEnvelope, agentSigningKey: SigningKeyPublication
   }
 }
 
@@ -422,4 +436,9 @@ export function signPasskeyAssertionWithRandomness(
   randomness: Uint8Array,
 ): PasskeyAssertion {
   return decodePasskeyAssertion(call((vectors) => vectors.passkeySignWithRandomness(toCoreJson(secret), expectedRpId, clientDataHash, randomness), passkeyError), fromBase64Url)
+}
+
+/** {@link mcpTunnelHostCommitment} with a caller-chosen base64url nonce, to reproduce the shared vectors. */
+export function mcpTunnelHostCommitmentWithNonce(host: string, nonce: string): string {
+  return call((core) => core.mcpTunnelHostCommitmentWithNonce(host, nonce))
 }

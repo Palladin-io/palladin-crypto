@@ -75,7 +75,7 @@ for (const { name, path, entry } of dependencies) {
   }
 }
 
-// Rust crates compiled into the embedded core (palladin-crypto-wasm for wasm32).
+// Rust crates compiled into the two wasm32 modules: the core and the MCP tunnel's TLS client.
 const rustManifest = join(root, 'rust', 'Cargo.toml');
 const crates = [];
 let cargoLock = '';
@@ -87,9 +87,10 @@ if (existsSync(rustManifest)) {
   const cargoPackages = new Map(cargo.packages.map((pkg) => [pkg.id, pkg]));
   const cargoNodes = new Map(cargo.resolve.nodes.map((node) => [node.id, node]));
   cargoLock = readFileSync(join(root, 'rust', 'Cargo.lock'), 'utf8');
-  const cargoRoot = cargo.packages.find((pkg) => pkg.name === 'palladin-crypto-wasm');
   const cargoSelected = new Map();
-  const cargoPending = [cargoRoot.id];
+  const cargoPending = cargo.packages
+    .filter((pkg) => pkg.name === 'palladin-crypto-wasm' || pkg.name === 'palladin-mcp-tunnel-wasm')
+    .map((pkg) => pkg.id);
   while (cargoPending.length > 0) {
     const id = cargoPending.shift();
     if (cargoSelected.has(id)) continue;
@@ -109,8 +110,9 @@ function crateChecksum(name, version) {
 }
 
 if (existsSync(rustManifest)) notice.push('## Rust crates in the embedded core', '',
-  'The WebAssembly core (`rust/crates/palladin-crypto-wasm`) is compiled from the crates',
-  'below (versions from `rust/Cargo.lock`) and from mldsa-native, vendored in',
+  'The WebAssembly core (`rust/crates/palladin-crypto-wasm`) and the MCP tunnel module',
+  '(`rust/crates/palladin-mcp-tunnel-wasm`) are compiled from the crates below (versions from',
+  '`rust/Cargo.lock`); the core also from mldsa-native, vendored in',
   '`rust/crates/palladin-mldsa/third_party/mldsa-native`.', '');
 if (existsSync(rustManifest)) notice.push('### mldsa-native 2.1.0 — Apache-2.0 OR ISC OR MIT', '',
   readFileSync(join(root, 'rust/crates/palladin-mldsa/third_party/mldsa-native/LICENSE'), 'utf8').replace(/\r\n/g, '\n').trimEnd(), '');

@@ -1,12 +1,72 @@
 # Changelog
 
-## 0.27.0
+## 0.31.0
 
 ### Added
 
 - `sealEntryUsage` and `openEntryUsage` (`docs/entry-usage.md`): the account's list of recently used
   Entries, encrypted under a key derived from the Member private key so clients can synchronize it
   through the server without revealing Entries, sites or times. Dart has no counterpart yet.
+
+## 0.30.0
+
+### Added
+
+- **Bank account Entry** (`entryType: "bankAccount"`, CVT-985): `iban` in electronic format (upper
+  case, no spaces, ISO 7064 checksum), optional `accountHolder`, `bankName` and `bic`, notes and
+  custom fields. MemberIndex carries only the masked IBAN (`PL61 •••• 2874`) in `username`.
+  - No Agent sees or receives a bank account: every `agentFieldAccess` entry must be `never`,
+    `discoverable` must be `false`, and no GrantPayload or Script reference carries the type.
+  - `palladin.entry-share.v1` carries the whole account; releases before this one refuse such a
+    snapshot and list the Entry as `unsupported`.
+
+## 0.28.0
+
+### Added
+
+- **Encrypted MCP call details** (palladin-protocol `contracts/mcp-call-details/v1`, CVT-865): the
+  tool name and arguments of one audited MCP call, sealed by the Agent runtime to the Vault Agent
+  message key and signed by its hybrid key. Envelope purpose 16 and the signature context
+  `PLDNV2SIG:MCP-CALL-DETAILS:` are its own, so details never open as an access reason and a
+  reason never as details; the binding carries `eventId` and `toolRef`. Plaintext is the RFC 8785
+  `{ arguments, tool, truncated }` of at most 4080 bytes; larger or too deeply nested arguments
+  become a prefix of their canonical text with `truncated: true`; arguments nested deeper than 128
+  levels are refused.
+  - Rust (Agent runtime): `mcp_call_details::seal_mcp_call_details` with `McpCallDetailsContext`,
+    and `call_details_plaintext`.
+  - Members: `openMcpCallDetails(envelope, privateKeys, vaultKey, agentSigningKey, expected)`
+    (TypeScript), `mcpOpenCallDetails` (Dart), `mcp_call_details::open_mcp_call_details` (Rust).
+    Every coordinate comes from the audit row (`organizationId`, `vaultId`, `entryId`, `grantId`,
+    `agentId`, `eventId`, `toolRef`) and the verified Vault manifest; the recipient key version and
+    member key generation must belong to a Vault private key the member opened. The envelope is
+    passed in the runtime's wire form, as Palladin returns it.
+  - Vector build: `sealMcpCallDetails` (TypeScript), `mcpSealCallDetails` (Dart).
+- `EnvelopePurpose::McpCallDetails` and `EnvelopeBinding::McpCallDetails` in the Rust core; code
+  that matches these enums exhaustively must add the new variants.
+
+## 0.27.0
+
+### Added
+
+- **Blind MCP tunnel client** (Palladin contract CVT-865 §14), a separate entry
+  `@palladin/crypto/mcp-tunnel` with its own wasm module `palladin_mcp_tunnel_wasm_bg.wasm`, built
+  from the new crates `palladin-mcp-tunnel` and `palladin-mcp-tunnel-wasm`. Only the MCP connector
+  loads it. `createMcpTunnelFetch({ tunnelUrl, requestTicket })` returns a fetch-like function:
+  one HTTP/1.1 request per tunnel connection, a streaming `Response` (SSE works), no redirects
+  followed, no cookies, identity encoding. TLS 1.3 only, ALPN `http/1.1`, no resumption or 0-RTT;
+  key exchange offers X25519MLKEM768 (ML-KEM-768 from libcrux-ml-kem, X25519 from *ring*) and
+  X25519 in one `ClientHello`, so a server without the hybrid falls back without a
+  `HelloRetryRequest`. Certificates are checked against the compiled-in Mozilla roots
+  (`webpki-roots`) with the page clock; there is no option to disable verification. Requests are
+  limited to GET, POST and DELETE with a 1 MiB body; responses to 32 KiB of headers and 16 MiB of
+  body. Errors are `McpTunnelError` with a code (`host-rejected`, `ticket-rejected`,
+  `tls-certificate-invalid`, `tls-handshake-failed`, `response-too-large`, …).
+- `mcpTunnelHostCommitment(host)` in the main core: a fresh nonce and
+  `base64url(SHA-256("palladin-mcp-tunnel-host-v1" || 0x00 || nonce || host))`, which the panel
+  sends to the backend instead of the host. Shared vectors:
+  `vectors/local/mcp-tunnel-v1/host-commitment.json`; the vector build adds
+  `mcpTunnelHostCommitmentWithNonce`. Both reject IP literals, ports, uppercase, trailing dots and
+  special-use names (`localhost`, `.local`, `.internal`, `.home.arpa`, `.onion`, `.test`).
 
 ## 0.26.0
 

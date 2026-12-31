@@ -411,3 +411,11 @@ pub fn extension_connect_seal_material_with_randomness(
     .map(|envelope| envelope.to_string())
     .map_err(connect_error)
 }
+
+#[wasm_bindgen(js_name = mcpTunnelHostCommitmentWithNonce)]
+pub fn mcp_tunnel_host_commitment_with_nonce(host: &str, nonce: &str) -> Result<String, JsError> {
+    let nonce = palladin_mcp_tunnel::host::decode_nonce(nonce)
+        .ok_or_else(|| error("RangeError", "Invalid MCP tunnel nonce length"))?;
+    palladin_mcp_tunnel::host::commitment(host, &nonce)
+        .map_err(|_| error("McpTunnelError", "host-rejected"))
+}

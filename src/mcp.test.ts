@@ -12,14 +12,14 @@ import { fingerprint32ByteKey, SIGNING_KEY_KIND } from './signing-key-fingerprin
 import { toBase64Url } from './encoding'
 import type { SecretKeyHandle } from './key-handle'
 import {
-  generateMcpKeys, listMcpTools, mcpCheckMemberSecretSuccessor, mcpResourceMatches, mcpApprovedToolsDigest, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpServerOrigin, mcpToolAccess, mcpToolChanged, mcpToolDigest, mcpToolRef, openApprovedMcpCatalog, openMcpAccessReason,
+  generateMcpKeys, listMcpTools, mcpCheckMemberSecretSuccessor, mcpResourceMatches, mcpApprovedToolsDigest, mcpCatalogRef, mcpKeyHandles, mcpScopeIncludes, mcpServerOrigin, mcpToolAccess, mcpToolChanged, mcpToolDigest, mcpToolRef, openApprovedMcpCatalog, openMcpAccessReason, openMcpCallDetails,
   openMcpCatalog, openMcpCatalogProposal, openMcpGrantScope, openMcpTokenState, openMcpToolPolicy, reduceMcpCatalog,
   sealMcpAccessPackage, sealMcpCatalog, sealMcpCatalogProposal, sealMcpGrantScope, sealMcpTokenState, sealMcpToolPolicy,
   type McpAccessPackageV1, type McpCatalogV1, type McpObjectEnvelope, type McpListedTool, type McpToolList, type McpScope, type McpToolAccess, type McpAccessPackageInput, type McpReducedTool, type McpGrantScopeV1,
 } from './mcp'
 import { createEntryShareSnapshot, entryShareFields } from './entry-share-selection'
 import { openEncryptedReason, type VaultPrivateKeyEnvelopeContract } from './reason-protocol'
-import { openMcpAccessPackageAsAgent, sealMcpAccessReason } from './test-vectors'
+import { openMcpAccessPackageAsAgent, sealMcpAccessReason, sealMcpCallDetails } from './test-vectors'
 import { importKey } from './testing/legacy/bytes'
 import { generateAgentMessageKeyPair, sealVaultDerivedKey } from './vault-keys'
 
@@ -509,6 +509,42 @@ describe('MCP access reason', () => {
 
   it('refuses a scope that does not fit the reason limit', async () => {
     await expect(request({ kind: 'selected', tools: Array.from({ length: 900 }, (_, index) => `tool-${String(index).padStart(4, '0')}`) })).rejects.toThrow()
+  })
+})
+
+describe('MCP call details', () => {
+  const eventId = '0194b2c8-7a1e-7c3d-9e2f-0a1b2c3d4e5f'
+  const toolRef = 'AAECAwQFBgcICQoLDA0ODw'
+
+  async function call(args: Record<string, unknown>) {
+    const vaultKey: SecretKeyHandle = importKey('vault-key', new Uint8Array(32).fill(5))
+    const message = await generateAgentMessageKeyPair()
+    const privateEnvelope = sealVaultDerivedKey(vaultKey, {
+      protocolVersion: 2, cryptoSuiteId: 'palladin-vault-xchacha-v1', purpose: 3, scope: { organizationId: ids.organizationId, vaultId: ids.vaultId },
+      resourceRevision: '1', keyVersion: 4, memberKeyGeneration: 1, binding: { wrappingVaultKeyVersion: 1 },
+    } as never, message.privateKey) as VaultPrivateKeyEnvelopeContract
+    const { envelope, agentSigningKey } = sealMcpCallDetails('exec', args,
+      { ...entry, grantId: ids.grantId, agentId: ids.agentId, eventId, toolRef, memberKeyGeneration: 1, agentMessageKeyVersion: 4 }, message.publicKey)
+    const expected = { ...entry, grantId: ids.grantId, agentId: ids.agentId, eventId, toolRef, vaultAgentMessageKeySuiteId: message.keySuiteId }
+    return { envelope, privateEnvelope, vaultKey, agentSigningKey, expected }
+  }
+
+  it('opens the tool and arguments only for the audit row they were sealed for', async () => {
+    const args = { command: 'posthog query run' }
+    const { envelope, privateEnvelope, vaultKey, agentSigningKey, expected } = await call(args)
+    expect(openMcpCallDetails(envelope, [privateEnvelope], vaultKey, agentSigningKey, expected)).toEqual({ tool: 'exec', arguments: args, truncated: false })
+    for (const field of ['entryId', 'grantId', 'agentId', 'eventId'] as const) {
+      expect(() => openMcpCallDetails(envelope, [privateEnvelope], vaultKey, agentSigningKey, { ...expected, [field]: ids.otherId })).toThrow()
+    }
+    expect(() => openMcpCallDetails(envelope, [privateEnvelope], vaultKey, agentSigningKey, { ...expected, toolRef: 'DwAAAAAAAAAAAAAAAAAAAA' })).toThrow()
+    await expect(openEncryptedReason(envelope as never, [privateEnvelope], vaultKey, { publicKey: '', keyVersion: 1, keyFingerprint: '', current: agentSigningKey }, expected)).rejects.toThrow()
+  })
+
+  it('carries a prefix of arguments that do not fit', async () => {
+    const { envelope, privateEnvelope, vaultKey, agentSigningKey, expected } = await call({ query: 'x'.repeat(5000) })
+    const opened = openMcpCallDetails(envelope, [privateEnvelope], vaultKey, agentSigningKey, expected)
+    expect(opened.truncated).toBe(true)
+    expect(typeof opened.arguments === 'string' && '{"query":"xxx'.startsWith(opened.arguments.slice(0, 13))).toBe(true)
   })
 })
 

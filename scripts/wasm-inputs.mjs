@@ -6,10 +6,13 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
-const CRATES = ['palladin-crypto', 'palladin-crypto-primitives', 'palladin-crypto-wasm', 'palladin-mldsa']
+const CRATES = ['palladin-crypto', 'palladin-crypto-primitives', 'palladin-crypto-wasm', 'palladin-mcp-tunnel', 'palladin-mcp-tunnel-wasm', 'palladin-mldsa']
 const FILES = ['rust/Cargo.toml', 'rust/Cargo.lock', 'rust/rust-toolchain.toml', 'scripts/build-wasm.mjs', 'scripts/wasm-inputs.mjs']
 export const STAMP = 'src/core/generated/inputs.sha256'
-const OUTPUTS = ['src/core/generated/palladin_crypto_wasm_bg.wasm', 'src/core/generated/palladin_crypto_wasm.js', 'src/core/generated-test/wasm-bytes.ts']
+const OUTPUTS = [
+  'src/core/generated/palladin_crypto_wasm_bg.wasm', 'src/core/generated/palladin_crypto_wasm.js', 'src/core/generated-test/wasm-bytes.ts',
+  'src/core/generated-mcp-tunnel/palladin_mcp_tunnel_wasm_bg.wasm', 'src/core/generated-mcp-tunnel/palladin_mcp_tunnel_wasm.js',
+]
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

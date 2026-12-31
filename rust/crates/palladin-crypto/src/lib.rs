@@ -29,6 +29,7 @@ pub mod key_wrapper_api;
 mod manifest;
 pub mod mcp_access;
 pub mod mcp_access_producer;
+pub mod mcp_call_details;
 pub mod mcp_json;
 pub mod mcp_objects;
 pub mod mcp_tool_list;

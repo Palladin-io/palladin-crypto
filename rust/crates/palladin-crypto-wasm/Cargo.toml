@@ -23,6 +23,7 @@ test-vectors = [
 [dependencies]
 palladin-crypto.workspace = true
 palladin-crypto-primitives = { workspace = true, features = ["std"] }
+palladin-mcp-tunnel.workspace = true
 palladin-mldsa.workspace = true
 secrecy.workspace = true
 serde_json.workspace = true
