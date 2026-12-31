@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.30.0
+
+### Added
+
+- **Bank account Entry** (`entryType: "bankAccount"`, CVT-985): `iban` in electronic format (upper
+  case, no spaces, ISO 7064 checksum), optional `accountHolder`, `bankName` and `bic`, notes and
+  custom fields. MemberIndex carries only the masked IBAN (`PL61 •••• 2874`) in `username`.
+  - No Agent sees or receives a bank account: every `agentFieldAccess` entry must be `never`,
+    `discoverable` must be `false`, and no GrantPayload or Script reference carries the type.
+  - `palladin.entry-share.v1` carries the whole account; releases before this one refuse such a
+    snapshot and list the Entry as `unsupported`.
+
 ## 0.28.0
 
 ### Added
