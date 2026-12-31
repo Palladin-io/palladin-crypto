@@ -1834,6 +1834,39 @@ fn generated_v2_fixture_opens_cross_language_sparse_and_typed_values() {
 }
 
 #[test]
+fn generated_v4_fixture_opens_with_its_address_only_as_v4() {
+    use palladin_crypto::{open_agent_submission_v2, open_agent_submission_v4};
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../vectors/protocol/agent-submission/v4/fixture.json"
+    ))
+    .unwrap();
+    let keys = keys(&fixture);
+    let signing = AgentSigningIdentity::new(
+        Ed25519Identity::from_seed(seed(&fixture, "agentEd25519Seed").to_vec()).unwrap(),
+        None,
+    );
+    let expected = &fixture["expectedPlaintext"];
+    for value in fixture["submissions"].as_array().unwrap() {
+        let submission = AgentEntrySubmission::from_value(value).unwrap();
+        let authority = agent_authority(&fixture, signing.public_key(), &keys.agent_keys);
+        assert!(open_agent_submission_v2(&submission, &authority).is_err());
+        let opened = open_agent_submission_v4(&submission, &authority).unwrap();
+        assert_eq!(
+            opened.description.as_deref(),
+            expected["description"].as_str()
+        );
+        assert!(
+            opened.content.url.unwrap().expose_secret() == expected["content"]["url"],
+            "address differs from synthetic fixture"
+        );
+        assert!(
+            opened.content.custom_fields[0].value.expose_secret() == "synthetic-Prompted-Only-9!q",
+            "proposed value differs from synthetic fixture"
+        );
+    }
+}
+
+#[test]
 fn a_pending_v1_submission_opens_with_the_previous_key_and_rewraps_as_v2() {
     let fixture = fixture();
     let agent_signing = AgentSigningIdentity::new(

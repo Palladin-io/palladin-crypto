@@ -8,6 +8,7 @@ b769046407c05f33da6070c3a65af590864d524c342f63d89b84badc2d04916b  ./agent-submis
 4778ca29b0bee27e8d73c71838f9c51d51ecd59962f7f263272370e53dcf4101  ./agent-submission/v1/fixture.json
 646f98bc2597f74321e8be6cc2ac82d0a25c1dfd7371751feca40b288f4bcfec  ./agent-submission/v2/fixture.json
 8b0bc5d305a968b426d7d881c7aece3e8bb501a5f6bb4b4eb573b6e0e9475e28  ./agent-submission/v3/fixture.json
+1fe9ab6a20c651cec2e889aa96ba08fb27df08207646710a9ab4cfaae676b244  ./agent-submission/v4/fixture.json
 8ca7c259cc0ecd1ac23ad0b07d1b1849a8cad36f341609977df08344809c3c4c  ./client-signing-keys/v1/contract.json
 50015a348073656c69a2d9027bdc32da45f34ae849ab0f998bd157a4e3c08f94  ./client-signing-keys/v1/fixture.json
 ad4b5ba333dc9d671458d097ab04248cf18cfd009ed600e5b9d425ccb59071e8  ./extension-connect/v1/contract.json
